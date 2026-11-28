@@ -493,6 +493,30 @@ automated message, replies are not read.
     return {"subject": subject, "html": html_body, "text": text}
 
 
+def registration_for_review(*, school_name, npsn, review_url) -> dict:
+    subject = _header_line(f"[ScanGrade] New school registration: {school_name}")
+    approve_url = f"{review_url}?decision=approve"
+    reject_url = f"{review_url}?decision=reject"
+    html_body = layout(
+        title="Pendaftaran Sekolah / School Registration",
+        preheader=subject,
+        indonesian=(
+            "<p>Pendaftaran sekolah baru menunggu keputusan Super Admin.</p>"
+            + details([("Sekolah", school_name), ("NPSN", npsn)])
+            + button(approve_url, "Setujui / Approve")
+            + button(reject_url, "Tolak / Decline")
+            + "<p>Masuk sebagai Super Admin untuk mengonfirmasi keputusan.</p>"
+        ),
+        english="<p>A new school registration awaits your decision. Sign in as Super Admin to confirm it.</p>",
+    )
+    text = (
+        f"Sekolah / School: {school_name}\nNPSN: {npsn}\n\n"
+        f"Setujui / Approve: {approve_url}\nTolak / Decline: {reject_url}\n"
+        "Konfirmasi dengan akun Super Admin / Confirm with a Super Admin account."
+    )
+    return {"subject": subject, "html": html_body, "text": text}
+
+
 def registration_received(*, name, school_name, npsn, position=None) -> dict:
     """The acknowledgement `/auth/register` sends the school that just signed up.
 

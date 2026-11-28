@@ -33,7 +33,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.routes import auth as routes_auth
-from app.services import email_bodies
+from app.services import email_bodies, notification_service
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "app" / "templates" / "auth" / "register.html"
@@ -178,7 +178,16 @@ def box(app, monkeypatch):
     monkeypatch.setattr(routes_auth, "check_account_limit", lambda scope, account, ip=None: (True, 0))
     monkeypatch.setattr(routes_auth, "log_activity", lambda *a, **k: None)
     monkeypatch.setattr(routes_auth, "_send_email", _record)
-    return SimpleNamespace(store=store, sent=sent, app=app)
+    admin_alerts = []
+    whatsapp = []
+    monkeypatch.setenv("REGISTRATION_NOTIFY_EMAIL", "super-admin@example.test")
+    monkeypatch.setenv("REGISTRATION_NOTIFY_WHATSAPP", "6281234567890")
+    monkeypatch.setattr(notification_service, "send_email",
+                        lambda to, subject, body, **options: admin_alerts.append((to, body, options)))
+    monkeypatch.setattr(notification_service, "send_whatsapp",
+                        lambda to, body: whatsapp.append((to, body)) or True)
+    return SimpleNamespace(store=store, sent=sent, app=app,
+                           admin_alerts=admin_alerts, whatsapp=whatsapp)
 
 
 def _post(client, csrf, **extra):
@@ -305,3 +314,25 @@ class TestTheForm:
         option = re.search(r'<option value="other"[^>]*>.*?</option>', html, re.S)
         assert option, "no option submits the other sentinel"
         assert "t('" in option.group(0), "the other option reads in one language only"
+
+
+def test_new_school_reaches_admin_channels_with_links_to_its_request(client, csrf, box):
+    assert _post(client, csrf, position="Guru").status_code == 200
+    req = box.store.row_for("school_registration_requests")
+    review_url = f"https://scangrade.web.id/admin/registration-requests/{req['id']}"
+    (email, html, options), = box.admin_alerts
+    (phone, whatsapp), = box.whatsapp
+    assert email == "super-admin@example.test"
+    assert review_url + "?decision=approve" in html
+    assert review_url + "?decision=reject" in options["text"]
+    assert phone == "6281234567890"
+    assert review_url in whatsapp
+    assert FORM["password"] not in html + whatsapp
+
+
+def test_email_review_links_preserve_decision_at_admin_login(client):
+    route = "/admin/registration-requests/22ea7e3e-c18e-481e-bd3d-792584b9a669?decision=reject"
+    response = client.get(route)
+    assert response.status_code == 302
+    login = client.get(response.location)
+    assert f'name="next" value="{route}"'.encode() in login.data

@@ -3,7 +3,7 @@ import io
 import random
 import string
 from datetime import datetime, timedelta, timezone
-from flask import Blueprint, render_template, g, request, jsonify, redirect, send_file, current_app
+from flask import Blueprint, render_template, g, request, jsonify, redirect, send_file, current_app, flash
 from app.utils.auth import admin_required, super_admin_required, get_supabase, get_auth_client
 from app.decorators.security import require_school_access
 from app.services.notification_service import notify_approval
@@ -495,10 +495,11 @@ def approve_request(request_id):
         if expires_at:
             update_data["expires_at"] = expires_at.isoformat()
 
-        supabase.table("school_registration_requests") \
-            .update(update_data) \
-            .eq("id", request_id) \
-            .execute()
+        updated = (supabase.table("school_registration_requests")
+                   .update(update_data).eq("id", request_id)
+                   .eq("status", "pending").execute())
+        if not updated.data:
+            return jsonify({"error": "Registration has already been reviewed"}), 409
 
         # ── Create school record ──
         school_res = supabase.table("schools").insert({
@@ -564,15 +565,17 @@ def reject_request(request_id):
     notes = request.form.get("notes", "").strip()
 
     try:
-        supabase.table("school_registration_requests") \
+        updated = supabase.table("school_registration_requests") \
             .update({
                 "status": "rejected",
                 "review_notes": notes,
                 "approved_by": g.user_id,
                 "approved_at": datetime.now(timezone.utc).isoformat(),
             }) \
-            .eq("id", request_id) \
+            .eq("id", request_id).eq("status", "pending") \
             .execute()
+        if not updated.data:
+            return jsonify({"error": "Registration has already been reviewed"}), 409
 
         log_activity("reject", "registration_request", request_id, new_data={"notes": notes}, user_id=g.user_id)
 
@@ -599,7 +602,8 @@ def registration_request_detail(request_id):
     if not req:
         flash("Data tidak ditemukan", "error")
         return redirect("/admin/registration-requests")
-    return render_template("admin/registration_request_detail.html", req=req)
+    return render_template("admin/registration_request_detail.html", req=req,
+                           decision=request.args.get("decision"))
 
 
 @admin_bp.route("/registration-requests/<request_id>/delete", methods=["POST"])
