@@ -1,4 +1,4 @@
-"""Fullscreen is optional on every device and rotation is audit evidence."""
+"""Desktop fullscreen departures are charged and rotation is audit evidence."""
 
 from pathlib import Path
 
@@ -7,12 +7,12 @@ from app.services.anti_cheat_service import _as_event
 EXAM = Path(__file__).resolve().parents[2] / "app/templates/student/take_exam.html"
 
 
-def test_exam_never_requests_or_enforces_fullscreen():
+def test_desktop_fullscreen_leaves_use_the_existing_penalty_ladder():
     page = EXAM.read_text(encoding="utf-8")
-    for marker in ("requestFullscreen", "fullscreenchange", "fullscreenBlocked",
-                   "fullscreen_required", "fullscreen_exit"):
-        assert marker not in page
-    assert "Layar penuh opsional." in page
+    assert "await document.documentElement.requestFullscreen()" in page
+    assert "this.fullscreenRequired = this.fullscreenCapable;" in page
+    assert "startAwayGrace('focus_lost', 'fullscreen_exit')" in page
+    assert "startAwayGrace('tab_switch', 'visibilitychange')" in page
 
 
 def test_rotation_is_an_event_without_a_penalty():

@@ -112,8 +112,9 @@ GRACE_RE = re.compile(r"graceSeconds:\s*(\d+)")
 #: Each marker is a fact about the page rather than a spelling of it: an `x-show`
 #: that no longer names the flag is a panel nothing would ever reveal, and a panel
 #: whose sentence was dropped is a blurred screen with nothing to read.
-WINDOWED_WORDS = "Layar penuh opsional."
-AWAY_PANEL = 'x-show="awayBlurred && !submitted"'
+FULLSCREEN_WORDS = "Gunakan layar penuh."
+FULLSCREEN_WATCH = "addEventListener('fullscreenchange'"
+AWAY_PANEL = 'x-show="paperBlocked && !locked"'
 AWAY_WORDS = "soal diburamkan sampai Anda kembali"
 FOCUS_WATCH = "addEventListener('blur'"
 AWAY_WATCH = "addEventListener('visibilitychange'"
@@ -635,17 +636,15 @@ def check_exam_sitting(session: requests.Session, base: str, res: Result) -> Non
 
     found = ANTI_CHEAT_RE.search(html)
     settings = json.loads(found.group(1)) if found else {}
-    if settings.get("enabled") and not settings.get("fullscreen_required"):
-        res.ok("murid: the page enables anti-cheat with optional fullscreen")
+    if settings.get("enabled"):
+        res.ok("murid: the page enables anti-cheat")
     else:
-        res.fail("murid: expected anti-cheat with optional fullscreen", role="murid")
+        res.fail("murid: expected anti-cheat", role="murid")
 
-    if any(marker not in html for marker in (AWAY_PANEL, AWAY_WORDS, WINDOWED_WORDS)):
+    if any(marker not in html for marker in (AWAY_PANEL, AWAY_WORDS, FULLSCREEN_WORDS, FULLSCREEN_WATCH)):
         res.fail("murid: missing the away overlay or its exam rules", role="murid")
-    elif any(marker in html for marker in ("requestFullscreen", "fullscreenBlocked", "fullscreenchange")):
-        res.fail("murid: the page still enforces fullscreen", role="murid")
     else:
-        res.ok("murid: the away overlay and windowed exam rules are present")
+        res.ok("murid: the away overlay and desktop fullscreen rules are present")
 
     grace = GRACE_RE.search(html)
     if not grace or int(grace.group(1)) <= 0:

@@ -382,6 +382,28 @@ function log(body, i) {
   await settle();
   out.backAtDeadline = { charged: posts.length, used: k.graceUsed };
 
+  posts.length = 0;
+  const desktop = fresh();
+  desktop.fullscreenRequired = true;
+  desktop.examFullscreen = true;
+  document.hidden = true;
+  desktop.startAwayGrace('tab_switch', 'visibilitychange');
+  desktop.examFullscreen = false;
+  desktop.startAwayGrace('focus_lost', 'fullscreen_exit');
+  out.desktopMinimize = { logs: posts.map(({body}) => log(body, 0)),
+                          blurred: desktop.awayBlurred, left: desktop.graceLeft };
+
+  BACK();
+  document.documentElement = { requestFullscreen: async () => {
+    document.fullscreenElement = document.documentElement;
+  }};
+  await desktop.returnToExam();
+  out.desktopRestored = { fullscreen: desktop.examFullscreen, blurred: desktop.awayBlurred };
+
+  desktop.examFullscreen = false;
+  desktop.startAwayGrace('focus_lost', 'fullscreen_exit');
+  out.desktopExit = log(posts[1].body, 0);
+
   console.log(JSON.stringify(out));
 })();
 """
@@ -395,7 +417,7 @@ class TestTheCountdownItself:
         page = source(EXAM_PAGE)
         methods = slice_between(page, "        _graceChancesLeft() {",
                                 "        setupAntiCheat() {")
-        back = slice_between(page, "        returnToExam() {",
+        back = slice_between(page, "        async returnToExam() {",
                              "        _graceChancesLeft() {")
         handle = slice_between(
             page, "        handleViolation(vtype = 'tab_switch'",
@@ -416,6 +438,17 @@ class TestTheCountdownItself:
         assert out == {"gcd": "function", "tick": "function", "end": "function",
                        "charge": "function", "left": "function", "awayOver": "function",
                        "back": "function", "violation": "function"}, out
+
+    @needs_node
+    def test_desktop_departures_charge_immediately_once_per_absence(self, tmp_path):
+        out = self.run(tmp_path)
+        assert out["desktopMinimize"] == {
+            "logs": [{"kind": "tab_switch", "trigger": "visibilitychange", "away": 0}],
+            "blurred": True,
+            "left": 0,
+        }
+        assert out["desktopRestored"] == {"fullscreen": True, "blurred": False}
+        assert out["desktopExit"] == {"kind": "focus_lost", "trigger": "fullscreen_exit", "away": 0}
 
     @needs_node
     def test_an_absence_blurs_the_paper_and_charges_nothing(self, tmp_path):

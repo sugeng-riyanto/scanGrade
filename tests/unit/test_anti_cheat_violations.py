@@ -458,9 +458,9 @@ def test_leaving_the_exam_blurs_the_paper_too():
     """
     src = _src()
 
-    assert 'x-show="awayBlurred && !submitted"' in src, \
+    assert 'x-show="paperBlocked && !locked"' in src, \
         "the away panel must disappear with the exam, not outlive the submission"
-    panel = src.split('x-show="awayBlurred && !submitted"', 1)[1].split('>', 1)[0]
+    panel = src.split('x-show="paperBlocked && !locked"', 1)[1].split('>', 1)[0]
     assert "backdrop-blur" in panel, "and it has to be the blur, not a plain scrim"
     assert '@click="returnToExam()"' in src, "with one deliberate way back"
 
@@ -486,8 +486,8 @@ def test_the_away_blur_cannot_fire_before_the_terms_are_accepted():
     armed = src.split("armAntiCheat() {", 1)[1]
     assert "this.setupAntiCheat()" in armed, \
         "the handlers live in what arming installs"
-    assert armed.count("this.startAwayGrace(") == 2, \
-        "both of them, so neither can be reached from somewhere that is not armed"
+    assert armed.count("this.startAwayGrace(") == 4, \
+        "all departure paths must live in the armed handlers"
 
 
 def test_the_second_tab_of_the_same_exam_does_not_blur_the_tab_in_front():
