@@ -559,6 +559,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
 .sg-exam-tone { color: var(--text); background: var(--bg-card); }
 </style>
 {% endblock %}
+{% from "shared/_pdf_page_reader.html" import page_reader %}
 {% block content %}
 {# `preview` is the teacher's own read of this paper — the same components, the
    same question types, the same media, with none of the machinery that makes a
@@ -1531,7 +1532,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                             </div>
                                                         <span class="text-[10px] font-bold text-stone-400 ml-auto" x-text="((hasDrawn[i]||{})[page-1] ? '✏️ ' : '') + ((textBoxes[i]||{})[page-1]?.length || 0) + ' ' + t('teks','text')"></span>
                         </div>
-                        <div class="flex items-center justify-end gap-2 px-4 py-2 bg-gradient-to-r from-stone-50 to-orange-50/30 border-b border-stone-100" x-show="pages.length > 0">
+                        <div class="flex flex-wrap items-center justify-end gap-2 px-4 py-2 bg-gradient-to-r from-stone-50 to-orange-50/30 border-b border-stone-100" x-show="pages.length > 0">
+                            {{ page_reader("pages", "page", "turnPaperPage") }}
                             <button type="button" @click="prevPage" :disabled="page <= 1"
                                     class="px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 disabled:opacity-40 border-stone-200 text-stone-600 transition flex items-center gap-1">
                                 <i class="fas fa-chevron-left text-[9px]"></i>
@@ -1554,7 +1556,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                      magnified copy is an overlay inside this page — no
                                      second tab, no browser zoom — so neither press can
                                      be mistaken for leaving the exam. -->
-                                <img x-show="pages.length > 0" :src="pages[page - 1]" class="w-full" alt="PDF page" style="display:block"
+                                <img x-show="pages.length > 0" :src="paperSource"
+                                     @load="paperPageError = false" @error="paperPageError = true" class="w-full" alt="PDF page" style="display:block"
                                      data-lightbox
                                      @click="essayCanvasMode[i]==='text' ? onPdfClick(i, $event) : openPageZoom(pages[page - 1])">
                                 <div x-show="pages.length === 0" class="flex items-center justify-center text-stone-300 border-2 border-dashed rounded-xl mb-3" style="height:300px">
@@ -1564,7 +1567,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     </div>
                                 </div>
                                 <canvas :id="'ec-canvas-' + i"
-                                        class="absolute inset-0 w-full ec-canvas-layer"></canvas>
+                                        class="absolute inset-0 w-full ec-canvas-layer"
+                                        :style="canvasRestoring[i] === page - 1 ? {pointerEvents: 'none'} : {}"></canvas>
                                 <!-- Ruler overlay -->
                                   <div x-show="showRuler[i]" class="tool-overlay" :id="'ruler-overlay-' + i">
                                      <svg :id="'ruler-svg-' + i" style="overflow:visible;pointer-events:none"
@@ -1700,6 +1704,12 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     </div>
                                 </template>
                             </div>
+                        </div>
+                        <div x-show="pages.length > 0 && paperPageError" class="px-4 py-2 text-sm" role="status">
+                            <span x-text="t('Halaman gagal dimuat','Page could not load') + ' · ' + page"></span>
+                            <button type="button" class="tap-44 px-3 underline font-bold"
+                                    @click="paperRetry = Date.now()"
+                                    x-text="t('Coba lagi','Retry')"></button>
                         </div>
                         <!-- Bottom page nav for Essay -->
                         <div class="flex items-center justify-end gap-2 px-4 py-3 bg-gradient-to-r from-orange-50/30 to-stone-50 border-t border-stone-100" x-show="pages.length > 0">
@@ -2989,6 +2999,14 @@ function examApp(duration, totalQ) {
         page: 1,
         totalPages: {{ (exam.pdf_page_urls or []) | length }},
         pages: {{ (exam.pdf_page_urls or []) | tojson | safe }},
+        canvasRestoring: {},
+        paperPageError: false,
+        paperRetry: 0,
+        get paperSource() {
+            const url = this.pages[this.page - 1];
+            if (!url || !this.paperRetry) return url;
+            return url + (url.includes('?') ? '&' : '?') + 'retry=' + this.paperRetry;
+        },
         currentQ: 0,
         totalQ: totalQ,
         // Declared, not just assigned. The submit button reads this *before*
@@ -4655,10 +4673,11 @@ function examApp(duration, totalQ) {
         // means "this part of the booklet", so the question follows the page —
         // which is also why the currentQ watcher leaves the page alone when it is
         // already inside the question's range.
-        goToPage(p) {
+        turnPaperPage(p) { this.goToPage(p, false); },
+        goToPage(p, followQuestion = true) {
             const last = this.totalPages || 1;
             p = Math.max(1, Math.min(parseInt(p, 10) || 1, last));
-            const owner = this.pageOwner(p);
+            const owner = followQuestion ? this.pageOwner(p) : -1;
             if (owner >= 0 && owner !== this.currentQ) {
                 this._saveCurrentPage();
                 this.page = p;
@@ -4672,6 +4691,7 @@ function examApp(duration, totalQ) {
             if (p === this.page) return;
             this._saveCurrentPage();
             this.page = p;
+            this.activeBox[this.currentQ] = null;
             this._ev('question_changed');
             this.closeAllTools();
             this.$nextTick(() => this._restorePage());
@@ -5192,6 +5212,7 @@ function examApp(duration, totalQ) {
             if (!this.textBoxes[i]) this.textBoxes[i] = {};
             if (!this.textBoxes[i][p]) this.textBoxes[i][p] = [];
             this._captureBoxes(i);
+            if (this.canvasRestoring[i] === p) return;
             const d = this.canvasDraw[i];
             if (d && d.el) {
                 if (!this.canvasData[i]) this.canvasData[i] = {};
@@ -5222,35 +5243,26 @@ function examApp(duration, totalQ) {
                 this.textBoxes[i][p] = [];
                 this.textBoxes[i] = { ...this.textBoxes[i] };
             }
-            // Restore canvas
             const saved = this.canvasData[i]?.[p];
             const d = this.canvasDraw[i];
-            if (saved && d && d.ctx) {
-                const img = new Image();
-                img.onload = () => { d.ctx.clearRect(0, 0, d.el.width, d.el.height); d.ctx.drawImage(img, 0, 0, d.el.width, d.el.height); };
-                img.src = saved;
-            } else if (d && d.ctx) {
-                d.ctx.clearRect(0, 0, d.el.width, d.el.height);
-            }
+            delete this.canvasRestoring[i];
+            if (!d?.ctx) return;
+            d.ctx.clearRect(0, 0, d.el.width, d.el.height);
+            if (!saved) return;
+            this.canvasRestoring[i] = p;
+            const img = new Image();
+            img.onload = () => {
+                if (this.currentQ !== i || this.page - 1 !== p || this.canvasRestoring[i] !== p) return;
+                d.ctx.drawImage(img, 0, 0, d.el.width, d.el.height);
+                delete this.canvasRestoring[i];
+            };
+            img.onerror = () => {
+                if (this.canvasRestoring[i] === p) delete this.canvasRestoring[i];
+            };
+            img.src = saved;
         },
-        prevPage() {
-            this._saveCurrentPage();
-            if (this.page > 1) {
-                this.page--;
-                this.activeBox[this.currentQ] = null;
-                this.$nextTick(() => this._restorePage());
-            }
-            this.closeAllTools();
-        },
-        nextPage() {
-            this._saveCurrentPage();
-            if (this.page < this.totalPages) {
-                this.page++;
-                this.activeBox[this.currentQ] = null;
-                this.$nextTick(() => this._restorePage());
-            }
-            this.closeAllTools();
-        },
+        prevPage() { if (this.page > 1) this.turnPaperPage(this.page - 1); },
+        nextPage() { if (this.page < this.totalPages) this.turnPaperPage(this.page + 1); },
         closeAllTools(i) {
             const idx = (i !== undefined && i !== null) ? i : this.currentQ;
             this.showRuler[idx] = false;

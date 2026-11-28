@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "shared/_pdf_page_reader.html" import page_reader %}
 {% macro schedule_controls() %}
 <div data-schedule-controls hidden class="exam-schedule-controls">
     <label>
@@ -96,7 +97,7 @@
                 </div>
             </div>
             <div class="flex flex-wrap gap-2">
-                <a href="{{ url_for('teacher.preview_exam', exam_id=exam.id) }}"
+                <a href="{{ url_for('teacher.exam_preview', exam_id=exam.id) }}"
                    class="h-10 px-3 rounded-xl bg-primary-600 text-white hover:bg-primary-700 text-xs font-extrabold inline-flex items-center gap-1.5 transition">
                     <i class="fas fa-eye"></i><span x-text="t('Pratinjau','Preview')"></span>
                 </a>
@@ -326,7 +327,7 @@
                         </div>
                         <p class="text-sm font-bold text-surface-600"><span x-text="t('Seret PDF ke sini atau','Drag a PDF here or')"></span> <span class="text-primary-600 underline underline-offset-2" x-text="t('klik untuk upload','click to upload')"></span></p>
                         <p class="text-[10px] text-surface-400 mt-1" x-text="t('PDF soal ujian — maksimal 20MB','Exam PDF — 20MB maximum')"></p>
-                        <input type="file" name="pdf" accept=".pdf" x-ref="pdfInput" @change="uploadPDF($event.target.files[0])" class="hidden">
+                        <input type="file" accept=".pdf" x-ref="pdfInput" @change="uploadPDF($event.target.files[0])" class="hidden">
                     </div>
                 </div>
 
@@ -363,13 +364,13 @@
                 </div>
 
                 <!-- Success state -->
-                <div x-show="!loading && pdfUrl" class="mt-4 space-y-3">
+                <div x-show="!loading && pdfReceipt" class="mt-4 space-y-3">
                     <div class="flex items-center gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
                         <div class="w-9 h-9 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
                             <i class="fas fa-check text-emerald-600 text-sm"></i>
                         </div>
                         <div class="flex-1 min-w-0">
-                            <p class="text-sm font-extrabold text-emerald-800" x-text="t('PDF berhasil diunggah','PDF uploaded')"></p>
+                            <p class="text-sm font-extrabold text-emerald-800" x-text="t('Pratinjau PDF siap','PDF preview ready')"></p>
                             <p class="text-[10px] text-emerald-600 truncate" x-text="pdfUrl ? pdfUrl.split('/').pop() : ''"></p>
                         </div>
                         <div class="flex gap-1.5 shrink-0">
@@ -379,6 +380,23 @@
                                   x-text="(mcqCount + essayCount) + ' ' + t('soal','questions')"></span>
                         </div>
                     </div>
+
+                    <details class="rounded-xl border border-surface-200 p-2">
+                        <summary class="tap-44 px-2 py-2 cursor-pointer text-sm font-bold"
+                                 x-text="t('Lihat halaman PDF','View PDF pages') + ' · ' + previewPages.length"></summary>
+                        <div class="flex flex-wrap items-center gap-2 p-2">
+                            <button type="button" class="tap-44 px-3 border rounded-xl" :disabled="previewPage <= 1"
+                                    @click="previewPage--" x-text="t('Sebelumnya','Previous')"></button>
+                            <span class="text-xs tabular-nums" x-text="previewPage + ' / ' + previewPages.length"></span>
+                            <button type="button" class="tap-44 px-3 border rounded-xl" :disabled="previewPage >= previewPages.length"
+                                    @click="previewPage++" x-text="t('Berikutnya','Next')"></button>
+                            {{ page_reader("previewPages", "previewPage", "selectPreviewPage") }}
+                        </div>
+                        <img :src="previewPages[previewPage - 1]" loading="lazy" decoding="async" class="w-full"
+                             :alt="t('Halaman ','Page ') + previewPage"
+                             @error="errorMsg = t('Halaman gagal dimuat','Page could not load') + ' · ' + previewPage;
+                                     pdfReceipt = ''; syncPdfFields()">
+                    </details>
 
                     <!-- Steps after upload -->
                     <div x-show="aiMode && questions.length > 0" class="p-4 rounded-xl bg-primary-50 border border-primary-200">
@@ -428,6 +446,16 @@
                     </div>
                 </div>
 
+                <div x-show="pdfToken && !pdfReceipt" class="mt-3" role="status">
+                    <span class="text-sm font-bold" x-text="t('PDF terunggah','PDF uploaded')"></span>
+                    <button type="button" x-show="!loading" @click="preparePdfPreview()"
+                            class="tap-44 ml-2 underline text-primary-700"
+                            x-text="t('Coba siapkan pratinjau lagi','Retry preview preparation')"></button>
+                    <button type="button" x-show="!loading" @click="reset()"
+                            class="tap-44 ml-2 underline text-surface-600"
+                            x-text="t('Batalkan unggahan','Discard upload')"></button>
+                </div>
+
                 <!-- Error state -->
                 <div x-show="errorMsg" class="mt-4 p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
                     <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center shrink-0 mt-0.5">
@@ -437,21 +465,14 @@
                         <p class="text-sm font-bold text-red-800" x-text="t('Gagal memproses PDF','Could not process the PDF')"></p>
                         <p class="text-xs text-red-600 mt-0.5" x-text="errorMsg"></p>
                     </div>
-                    <button @click="errorMsg = ''; loading = false" class="text-red-400 hover:text-red-600 shrink-0">&times;</button>
+                    <button @click="errorMsg = ''" class="text-red-400 hover:text-red-600 shrink-0">&times;</button>
                 </div>
             </div>
 
             <!-- 📄 Persistent PDF Status Bar -->
-            {# This bar opened in `empty` on every load, including a paper that
-               already had a PDF: it said "No PDF uploaded yet" beside a drop zone
-               the teacher had used days earlier, and the only way to find out the
-               file was there was to open the pupil's preview. Its state now comes
-               from the row the route read (`exam.pdf_url`), so a stored file is a
-               green checklist the moment the page arrives — and the file's name is
-               the one on disk, taken from the stored path rather than guessed. #}
             <div class="mb-6 p-4 rounded-2xl border-2 transition-all duration-300"
                  data-pdf-stored="{{ '1' if (exam and exam.pdf_url) else '0' }}"
-                 x-data="{ pdfStatus: '{{ 'success' if (exam and exam.pdf_url) else 'empty' }}',
+                 x-data="{ pdfStatus: '{{ 'success' if (exam and exam.pdf_page_urls) else ('error' if (exam and exam.pdf_url) else 'empty') }}',
                            pdfName: '{{ exam.pdf_url.split('/')[-1] if (exam and exam.pdf_url) else '' }}',
                            hasAI: false, qCount: 0, pdfUrl: '{{ exam.pdf_url if (exam and exam.pdf_url) else '' }}',
                            aiClassified: false, generatingKey: false, keyGenerated: false, keyFailed: false, keyError: '' }"
@@ -493,7 +514,7 @@
                     </div>
                     <div class="flex-1 min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <span class="text-sm font-extrabold text-emerald-800" x-text="t('✅ PDF berhasil diunggah','✅ PDF uploaded')"></span>
+                            <span class="text-sm font-extrabold text-emerald-800" x-text="t('Pratinjau PDF siap','PDF preview ready')"></span>
                             <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 truncate max-w-[200px]" x-text="pdfName"></span>
                         </div>
                         <p class="text-[10px] text-emerald-600 mt-0.5">
@@ -574,7 +595,7 @@
             <script>
             function pdfUpload() {
                 return {
-                    loading: false, preview: '', questions: [], mcqCount: 0, essayCount: 0, pdfUrl: '', pdfId: '', errorMsg: '', applied: false,
+                    loading: false, preview: '', questions: [], mcqCount: 0, essayCount: 0, pdfUrl: '', previewPages: [], previewPage: 1, pdfToken: '', pdfReceipt: '', errorMsg: '', applied: false,
                     // What applying the paper actually did, so the badge can say it
                     // rather than turning green unconditionally. `appliedCount` is
                     // the number the question list took; `replacedCount` is how many
@@ -595,7 +616,7 @@
                     loadingStep: 0, loadingTime: 0, loadingProgress: 0, _timer: null,
                     useVision: false,
                     async uploadPDF(file) {
-                        if (!file) return;
+                        if (!file || this.loading) return;
                         if (file.type !== 'application/pdf') { this.errorMsg = sgT('Hanya file PDF yang didukung', 'Only PDF files are supported'); window.dispatchEvent(new CustomEvent('pdf-error')); return; }
                         this.loading = true; this.preview = ''; this.questions = []; this.errorMsg = '';
                         this.loadingStep = 0; this.loadingTime = 0; this.loadingProgress = 0;
@@ -633,7 +654,7 @@
                             const d = await sgJsonReply(r);
                             if (this._timer) { clearInterval(this._timer); this._timer = null; }
                             this.loadingProgress = 100;
-                            if (d.error) { this.errorMsg = d.error; this.loading = false; window.dispatchEvent(new CustomEvent('pdf-error')); return; }
+                            if (d.error || !d.pdf_token) { this.errorMsg = d.error || sgT('PDF tidak tersimpan.', 'The PDF was not saved.'); this.loading = false; window.dispatchEvent(new CustomEvent('pdf-error')); return; }
                             if (!pd.examTitle.trim()) pd.examTitle = file.name.replace(/\.pdf$/i, '').trim();
                             this.preview = d.preview_html;
                             // Each parsed question carries the PDF page it was printed
@@ -651,7 +672,8 @@
                             this.mcqCount = d.mcq_count;
                             this.essayCount = d.essay_count;
                             this.pdfUrl = d.pdf_url || '';
-                            this.pdfId = d.pdf_id || '';
+                            this.pdfToken = d.pdf_token || '';
+                            this.pdfReceipt = '';
                             // Broadcast status to persistent bar
                             _scanData = {
                                 pdfName: file.name,
@@ -665,9 +687,9 @@
                                 markdown: d.markdown || '',
                                 answerKey: d.answer_key || {},
                                 answerKeyGenerated: d.answer_key_generated || false,
+                                answerKeyError: d.answer_key_error || '',
                                 lang: d.lang || lang,
                             };
-                            window.dispatchEvent(new CustomEvent('pdf-uploaded', { detail: _scanData }));
                             // Apply it. This is the default now: a teacher who uploads a
                             // paper gets a form that already describes it, and the
                             // button above is only for putting the detected set back
@@ -675,20 +697,74 @@
                             // PDF link — everything else the save route reads is
                             // derived from the question list (see onPdfApplied).
                             this.applyToForm();
-                            // Fire answer key event only in AI mode
-                            if (_scanData.aiClassified) {
-                                window.dispatchEvent(new CustomEvent(
-                                    d.answer_key_generated ? 'key-done' : 'key-failed',
-                                    { detail: { error: d.answer_key_error || '' } }
-                                ));
-                            }
+                            await this.preparePdfPreview();
                         } catch(e) { if (this._timer) { clearInterval(this._timer); this._timer = null; } this.errorMsg = sgT('Gagal', 'Failed') + ': ' + e.message; window.dispatchEvent(new CustomEvent('pdf-error')); }
                         finally { this.loading = false; }
+                    },
+                    async preparePdfPreview() {
+                        this.loading = true;
+                        this.errorMsg = '';
+                        this.loadingText = sgT('Menyiapkan halaman pratinjau…', 'Preparing preview pages…');
+                        try {
+                            const body = new FormData();
+                            body.set('pdf_token', this.pdfToken);
+                            const response = await fetch({{ url_for('teacher.render_uploaded_pdf') | tojson }}, {
+                                method: 'POST', body, headers: {Accept: 'application/json'}
+                            });
+                            const data = await sgJsonReply(response);
+                            if (!response.ok || !data.pdf_receipt || !data.page_urls?.length) {
+                                throw new Error(data.error || sgT('Pratinjau belum tersedia', 'Preview unavailable'));
+                            }
+                            const first = new Image();
+                            first.src = data.page_urls[0];
+                            try {
+                                await first.decode();
+                            } catch {
+                                throw new Error(sgT('Halaman 1 gagal dimuat.', 'Page 1 could not load.'));
+                            }
+                            this.previewPages = data.page_urls;
+                            this.previewPage = 1;
+                            this.pdfReceipt = data.pdf_receipt;
+                            this.syncPdfFields();
+                            window.dispatchEvent(new CustomEvent('pdf-uploaded', {detail: _scanData}));
+                            if (_scanData?.aiClassified) {
+                                window.dispatchEvent(new CustomEvent(
+                                    _scanData.answerKeyGenerated ? 'key-done' : 'key-failed',
+                                    {detail: {error: _scanData.answerKeyError || ''}}
+                                ));
+                            }
+                        } catch (error) {
+                            this.errorMsg = error.message;
+                            window.dispatchEvent(new CustomEvent('pdf-error'));
+                        } finally {
+                            this.loading = false;
+                        }
+                    },
+                    selectPreviewPage(page) { this.previewPage = page; },
+                    syncPdfFields() {
+                        const form = document.querySelector('form[data-save-url]');
+                        for (const [name, value] of [['pdf_upload_token', this.pdfToken],
+                                                     ['pdf_render_receipt', this.pdfReceipt]]) {
+                            let field = form.elements.namedItem(name);
+                            if (!field) {
+                                field = document.createElement('input');
+                                field.type = 'hidden';
+                                field.name = name;
+                                form.appendChild(field);
+                            }
+                            field.value = value;
+                        }
+                        form.dispatchEvent(new Event('change'));
                     },
                     reset() {
                         if (this._timer) { clearInterval(this._timer); this._timer = null; }
                         this.preview = ''; this.questions = []; this.mcqCount = 0; this.essayCount = 0;
-                        this.pdfUrl = ''; this.applied = false; this.errorMsg = '';
+                        this.pdfUrl = ''; this.pdfToken = ''; this.pdfReceipt = '';
+                        this.applied = false; this.errorMsg = '';
+                        this.previewPages = []; this.previewPage = 1;
+                        this.$refs.pdfInput.value = '';
+                        _scanData = null;
+                        this.syncPdfFields();
                         this.appliedCount = 0; this.replacedCount = 0;
                         window.dispatchEvent(new CustomEvent('pdf-reset'));
                     },
@@ -713,20 +789,8 @@
                         window.dispatchEvent(new CustomEvent('pdf-applied', {detail: detail}));
                         this.appliedCount = detail.adopted || 0;
                         this.replacedCount = detail.replaced || 0;
-                        // The one field nothing derives: the paper a pupil reads. A
-                        // plain hidden input, so a plain write is the right kind.
-                        if (this.pdfUrl) {
-                            let pdfInput = document.querySelector('input[name="pdf_preview_url"]');
-                            if (!pdfInput) {
-                                pdfInput = document.createElement('input');
-                                pdfInput.type = 'hidden'; pdfInput.name = 'pdf_preview_url';
-                                document.querySelector('form[data-save-url]').appendChild(pdfInput);
-                            }
-                            pdfInput.value = this.pdfUrl;
-                        }
                         this.applied = true;
-                        document.querySelector('form[data-save-url]')
-                            ?.dispatchEvent(new Event('change'));
+                        this.syncPdfFields();
                         return detail.adopted || 0;
                     },
                 };

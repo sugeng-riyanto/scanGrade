@@ -260,10 +260,9 @@ def test_the_reprocess_route_reads_the_stored_pdf_url_not_a_fixed_path():
     whose PDF had been replaced."""
     call = _function_body("exam_reprocess_pdf")
 
-    assert "local_path_for_url(" in call or "pdf_url" in call, (
-        "the reprocess route still assumes a fixed `<exam_id>/exam.pdf` path")
-    assert '"pdf_url,pdf_page_urls,title"' in call.replace(" ", ""), (
-        "the route no longer reads the stored pdf_url")
+    assert 'pdf_service.local_path_for_url(exam.get("pdf_url"))' in call
+    assert '.eq("pdf_url", exam["pdf_url"])' in call
+    assert "temp_files" not in call
 
 
 def test_the_url_to_path_resolver_is_one_shared_function():

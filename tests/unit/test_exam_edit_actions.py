@@ -37,7 +37,8 @@ def _exam(*, pdf_url=None, status="draft", is_published=False) -> dict:
     """An `exam` row complete enough that the builder's embedded JSON renders."""
     return {
         "id": "e1", "title": "UH Matematika", "subject": "MTK",
-        "class_ids": ["c1"], "pdf_url": pdf_url, "status": status,
+        "class_ids": ["c1"], "pdf_url": pdf_url,
+        "pdf_page_urls": ["/static/uploads/exams/e1/page_001.png"] if pdf_url else [], "status": status,
         "is_published": is_published, "duration_minutes": 60, "total_questions": 5,
         "start_at": None, "end_at": None, "question_types": {},
         "question_weights": {}, "answer_key": {}, "question_pages": {},
@@ -82,7 +83,7 @@ def test_the_actions_bar_is_above_the_form_it_belongs_to(with_pdf):
 
 def test_the_top_bar_carries_every_door_the_bottom_card_had(with_pdf):
     """A move that drops one of them is a door removed, not relocated."""
-    for href in ("/teacher/preview/e1",
+    for href in ("/teacher/exams/e1/preview",
                  "/teacher/export/bubble-sheet/e1",
                  "/teacher/results?exam_id=e1",
                  "/teacher/exams/e1/sessions#room",

@@ -536,7 +536,8 @@ def test_one_refusal_helper_answers_both_a_json_and_a_browser_save():
     src = _routes()
     # The create door also reports SEB setup failures. The edit door reports
     # missing credentials and a failed config update before publishing a draft.
-    expected = {"exam_form": 8, "exam_detail": 9}
+    # Both doors also reject an incomplete or mismatched PDF render.
+    expected = {"exam_form": 9, "exam_detail": 10}
     for name, count in expected.items():
         assert _door_body(src, name).count("return _exam_save_refused(autosave,") == count, (
             f"{name}: every refusal has to answer an autosave with a sentence "

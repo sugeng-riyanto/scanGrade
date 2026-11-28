@@ -4,6 +4,10 @@ import os
 import re
 import logging
 import dataclasses
+from uuid import uuid4
+
+from itsdangerous import BadData, URLSafeTimedSerializer
+from werkzeug.datastructures import FileStorage
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, jsonify, render_template, request, redirect, url_for, flash, g, send_file, current_app
@@ -984,6 +988,63 @@ def exam_templates():
     return render_template("teacher/templates.html", templates=templates, school_id=school_id)
 
 
+def _builder_pdf_signer():
+    return URLSafeTimedSerializer(current_app.secret_key, salt="exam-builder-pdf")
+
+
+def _builder_pdf_receipt(token, purpose):
+    try:
+        data = _builder_pdf_signer().loads(token, max_age=86400)
+    except BadData:
+        raise ValueError("Referensi PDF kedaluwarsa atau tidak valid.") from None
+    if (data["purpose"], data["user"], data["school"]) != (
+        purpose, g.user_id, g.get("user_school_id")
+    ):
+        raise ValueError("Referensi PDF tidak berlaku untuk sekolah aktif.")
+    return data
+
+
+@teacher_bp.route("/exams/render-uploaded-pdf", methods=["POST"])
+@teacher_or_admin_required
+def render_uploaded_pdf():
+    """Retry rendering the same upload without rerunning extraction or classification."""
+    try:
+        source = _builder_pdf_receipt(request.form.get("pdf_token", ""), "source")
+        local_pdf = pdf_service.local_path_for_url(source["url"])
+        if not local_pdf:
+            return jsonify({"error": "PDF tersimpan tidak ditemukan."}), 404
+        with open(local_pdf, "rb") as file:
+            result = pdf_service.upload_pdf(FileStorage(file, filename="exam.pdf"), source["id"])
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+    except Exception:
+        current_app.logger.exception("Could not render builder PDF")
+        return jsonify({"error": "Pratinjau PDF gagal dibuat. Coba lagi."}), 503
+    fields = {"pdf_url": result["pdf_path"], "pdf_page_urls": result["page_urls"]}
+    receipt = _builder_pdf_signer().dumps({**source, **fields, "purpose": "pages"})
+    return jsonify({"pdf_receipt": receipt, "page_urls": result["page_urls"]})
+
+
+def _builder_pdf_fields(form):
+    token = form.get("pdf_upload_token")
+    receipt = form.get("pdf_render_receipt")
+    if not token and not receipt:
+        if form.get("pdf_preview_url"):
+            raise ValueError("Formulir PDF lama. Buka ulang editor sebelum menyiapkan PDF.")
+        return {}
+    if not receipt:
+        raise ValueError("Pratinjau PDF belum siap. Selesaikan penyiapan PDF dahulu.")
+    source = _builder_pdf_receipt(token or "", "source")
+    rendered = _builder_pdf_receipt(receipt, "pages")
+    if source["id"] != rendered["id"]:
+        raise ValueError("Pratinjau PDF belum cocok dengan unggahan ini.")
+    fields = {key: rendered[key] for key in ("pdf_url", "pdf_page_urls")}
+    if not all(pdf_service.local_path_for_url(url)
+               for url in [fields["pdf_url"], *fields["pdf_page_urls"]]):
+        raise ValueError("Halaman PDF belum lengkap. Coba siapkan pratinjau lagi.")
+    return fields
+
+
 @teacher_bp.route("/exams/parse-pdf", methods=["POST"])
 @teacher_or_admin_required
 def exam_parse_pdf():
@@ -1098,19 +1159,16 @@ def exam_parse_pdf():
             parsed["mcq_count"] = 0
             parsed["essay_count"] = 0
 
-        # Step 4: Save PDF for exam canvas
-        pdf_url = ""
-        try:
-            import uuid
-            upload_dir = os.path.join(current_app.root_path, "static", "uploads", "exams")
-            os.makedirs(upload_dir, exist_ok=True)
-            pdf_filename = f"temp_{str(uuid.uuid4())[:12]}.pdf"
-            pdf_path = os.path.join(upload_dir, pdf_filename)
-            with open(pdf_path, "wb") as f:
-                f.write(raw)
-            pdf_url = f"/static/uploads/exams/{pdf_filename}"
-        except Exception as e:
-            current_app.logger.warning("PDF save skipped: %s", e)
+        upload_id = f"upload-{uuid4().hex}"
+        pdf_url = f"/static/uploads/exams/temp_{upload_id}.pdf"
+        upload_dir = os.path.join(current_app.static_folder, "uploads", "exams")
+        os.makedirs(upload_dir, exist_ok=True)
+        with open(os.path.join(upload_dir, os.path.basename(pdf_url)), "xb") as file:
+            file.write(raw)
+        pdf_token = _builder_pdf_signer().dumps({
+            "purpose": "source", "user": g.user_id, "school": g.get("user_school_id"),
+            "url": pdf_url, "id": upload_id,
+        })
 
         # Step 4: Generate rubrics for essay questions
         lang = request.form.get("lang", "en")
@@ -1136,6 +1194,7 @@ def exam_parse_pdf():
             "questions": questions,
             "preview_html": preview,
             "pdf_url": pdf_url,
+            "pdf_token": pdf_token,
             "pdf_id": pdf_url.split("/")[-1].replace(".pdf", "").replace("temp_", "") if pdf_url else "",
         })
     except Exception as e:
@@ -1560,7 +1619,12 @@ def exam_form():
     # the class a pupil is in this year, and a closed year stays read-only.
     active_year_id = (ta_service.active_school_year(
         supabase, g.get("user_school_id")) or {}).get("id")
+    try:
+        pdf_fields = _builder_pdf_fields(request.form)
+    except ValueError as exc:
+        return _exam_save_refused(autosave, str(exc))
     data = {
+        **pdf_fields,
         "teacher_id": teacher_id,
         "school_id": school_id,
         "title": title,
@@ -1693,7 +1757,7 @@ def exam_form():
         log_activity("create", "exam", exam_id, new_data={"title": title, "subject": subject, "total_questions": total_questions,
                                "teacher_id": teacher_id, "start_at": start_at, "total_points": points}, user_id=g.user_id)
     # The builder's background save stops here. Everything below — the weight-gap
-    # flash, the PDF re-upload, the publish side effects and the redirect — belongs
+    # flash, the legacy PDF upload, the publish side effects and the redirect — belongs
     # to a *reported* save; an autosave answers JSON and writes the paper's own
     # fields, nothing else. The per-pupil roster sync waits for the explicit save
     # too: a background write every few seconds is the load it must not become.
@@ -1720,37 +1784,6 @@ def exam_form():
             }).eq("id", exam_id).execute()
         except Exception as e:
             current_app.logger.error(f"PDF upload failed: {e}")
-    # Handle AJAX-uploaded PDF via pdf_preview_url
-    pdf_preview = request.form.get("pdf_preview_url", "")
-    if pdf_preview and not pdf_preview.startswith("http") and not (pdf_file and pdf_file.filename):
-        try:
-            local_path = os.path.join(current_app.root_path, "static", "uploads", "exams", os.path.basename(pdf_preview))
-            pdf_bytes = None
-            if os.path.exists(local_path):
-                with open(local_path, "rb") as f:
-                    pdf_bytes = f.read()
-            else:
-                # Try alternative: maybe root_path is project root, not app/
-                alt_path = os.path.join(os.path.dirname(current_app.root_path), "static", "uploads", "exams", os.path.basename(pdf_preview))
-                if os.path.exists(alt_path):
-                    with open(alt_path, "rb") as f:
-                        pdf_bytes = f.read()
-            if pdf_bytes:
-                from app.services.pdf_service import upload_pdf
-                class _MF:
-                    def __init__(self, d, n): self._d = d; self.filename = n
-                    def read(self): return self._d
-                result = upload_pdf(_MF(pdf_bytes, "exam.pdf"), exam_id)
-                supabase.table("exams").update({
-                    "pdf_url": result["pdf_path"],
-                    "pdf_page_urls": result["page_urls"],
-                }).eq("id", exam_id).execute()
-                current_app.logger.info("PDF processed for exam %s: %d pages", exam_id, result["total_pages"])
-            else:
-                current_app.logger.warning("PDF temp file not found for exam %s: %s", exam_id, pdf_preview)
-        except Exception as e:
-            current_app.logger.warning(f"PDF preview processing failed: {e}")
-            flash("PDF gagal diproses untuk canvas siswa. Upload ulang PDF setelah menyimpan.", "warning")
     # If action is publish, also publish scores automatically
     if action == "publish":
         try:
@@ -2088,7 +2121,12 @@ def exam_detail(exam_id):
         message = (exam_management.SITTING_LOCKED if start_changed else
                    "Konfirmasi perubahan total poin melalui tombol Hitung Ulang Nilai.")
         return _exam_save_refused(autosave, message)
+    try:
+        pdf_fields = _builder_pdf_fields(request.form)
+    except ValueError as exc:
+        return _exam_save_refused(autosave, str(exc))
     data = {
+        **pdf_fields,
         "teacher_id": exam_row["teacher_id"],
         "title": title,
         "subject": subject,
@@ -2182,38 +2220,6 @@ def exam_detail(exam_id):
     _flash_weight_gap(grade_weighting.paper_weight_gap(
         supabase, g.get("user_school_id"), subject_id, grade_component_id,
         active_year_id))
-
-    # Process PDF: upload to Supabase, generate page images for student canvas
-    pdf_preview = request.form.get("pdf_preview_url", "")
-    if pdf_preview and not pdf_preview.startswith("http"):
-        try:
-            local_path = os.path.join(current_app.root_path, "static", "uploads", "exams", os.path.basename(pdf_preview))
-            pdf_bytes = None
-            if os.path.exists(local_path):
-                with open(local_path, "rb") as f:
-                    pdf_bytes = f.read()
-            else:
-                alt_path = os.path.join(os.path.dirname(current_app.root_path), "static", "uploads", "exams", os.path.basename(pdf_preview))
-                if os.path.exists(alt_path):
-                    with open(alt_path, "rb") as f:
-                        pdf_bytes = f.read()
-            if pdf_bytes:
-                from app.services.pdf_service import upload_pdf
-                class MockFile:
-                    def __init__(self, data, name):
-                        self._data = data
-                        self.filename = name
-                    def read(self): return self._data
-                result = upload_pdf(MockFile(pdf_bytes, "exam.pdf"), exam_id)
-                supabase.table("exams").update({
-                    "pdf_url": result["pdf_path"],
-                    "pdf_page_urls": result["page_urls"],
-                }).eq("id", exam_id).execute()
-                current_app.logger.info("PDF processed for exam %s: %d pages", exam_id, result["total_pages"])
-            else:
-                current_app.logger.warning("PDF temp file not found for exam %s: %s", exam_id, pdf_preview)
-        except Exception as e:
-            current_app.logger.warning("PDF processing failed for exam %s: %s", exam_id, e)
 
     _recalculate_scores(exam_id)
     log_activity("update", "exam", exam_id, new_data={"title": title, "status": data.get("status"),
@@ -2505,7 +2511,7 @@ def exam_preview(exam_id):
     """
     supabase = get_supabase()
     exam, err = _guard_exam(supabase, exam_id,
-                            columns="id,title,teacher_id,school_id,total_questions",
+                            columns="id,title,teacher_id,school_id,total_questions,pdf_url",
                             as_json=_wants_json(), access=ACCESS_READ)
     if err:
         return err
@@ -2514,6 +2520,8 @@ def exam_preview(exam_id):
         exam=exam,
         devices=[dict(d) for d in PREVIEW_DEVICES],
         paper_url=url_for("teacher.exam_preview_paper", exam_id=exam_id),
+        can_rebuild_pdf=bool(exam.get("pdf_url")) and can_manage_exam(
+            g.user_id, g.get("user_role"), g.get("user_school_id"), exam),
     )
 
 
@@ -6643,65 +6651,27 @@ def exam_check_pdf(exam_id):
 @require_school_access("exams", "exam_id")
 @open_year_required("exam_id")
 def exam_reprocess_pdf(exam_id):
-    """Reprocess PDF for existing exam: regenerate local page images."""
-    from app.services.pdf_service import upload_pdf
-
+    """Rebuild page images from this exam's saved source."""
     supabase = get_supabase()
-    exam = supabase.table("exams").select("pdf_url,pdf_page_urls,title").eq("id", exam_id).single().execute().data
-    if not exam:
-        return jsonify({"error": "not found"}), 404
-
-    # Strategy 1: the PDF this exam actually stored → regenerate from that.
-    # Resolved from `pdf_url` rather than rebuilt as `<exam_id>/exam.pdf`: a paper
-    # rendered into a generation directory (see pdf_service.generation_dir) lives
-    # one level deeper, and the fixed path reported "No PDF source found" for
-    # every paper whose PDF had been replaced.
+    exam, err = _guard_exam(supabase, exam_id,
+                            columns="id,teacher_id,school_id,pdf_url")
+    if err:
+        return err
     local_pdf = pdf_service.local_path_for_url(exam.get("pdf_url"))
-    if local_pdf:
-        try:
-            with open(local_pdf, "rb") as f:
-                raw = f.read()
-            if raw[:4] == b'%PDF':
-                class _MF:
-                    def __init__(self, d, n): self._d = d; self.filename = n
-                    def read(self): return self._d
-                result = upload_pdf(_MF(raw, "exam.pdf"), exam_id)
-                supabase.table("exams").update({
-                    "pdf_url": result["pdf_path"],
-                    "pdf_page_urls": result["page_urls"],
-                }).eq("id", exam_id).execute()
-                return jsonify({"success": True, "source": "local_pdf", "pages": result["total_pages"]})
-        except Exception as e:
-            current_app.logger.warning("Reprocess from local PDF failed: %s", e)
-
-    # Strategy 2: look for temp files in uploads/exams
-    upload_dir = os.path.join(current_app.root_path, "static", "uploads", "exams")
-    if os.path.isdir(upload_dir):
-        temp_files = sorted(
-            [os.path.join(upload_dir, f) for f in os.listdir(upload_dir)
-             if f.startswith("temp_") and f.endswith(".pdf")],
-            key=os.path.getmtime, reverse=True
-        )
-        for fp in temp_files:
-            try:
-                with open(fp, "rb") as f:
-                    raw = f.read()
-                if raw[:4] != b'%PDF':
-                    continue
-                class _MF:
-                    def __init__(self, d, n): self._d = d; self.filename = n
-                    def read(self): return self._d
-                result = upload_pdf(_MF(raw, "exam.pdf"), exam_id)
-                supabase.table("exams").update({
-                    "pdf_url": result["pdf_path"],
-                    "pdf_page_urls": result["page_urls"],
-                }).eq("id", exam_id).execute()
-                return jsonify({"success": True, "source": "temp_file", "file": os.path.basename(fp), "pages": result["total_pages"]})
-            except Exception as e:
-                current_app.logger.warning("Reprocess from temp file failed: %s", e)
-                continue
-
-    return jsonify({"error": "No PDF source found (no local PDF, no temp files)"}), 404
+    if not local_pdf:
+        return jsonify({"error": "PDF sumber untuk ujian ini tidak ditemukan."}), 404
+    try:
+        with open(local_pdf, "rb") as file:
+            result = pdf_service.upload_pdf(FileStorage(file, filename="exam.pdf"), exam_id)
+        changed = supabase.table("exams").update({
+            "pdf_url": result["pdf_path"], "pdf_page_urls": result["page_urls"],
+        }).eq("id", exam_id).eq("pdf_url", exam["pdf_url"]).execute()
+        if not changed.data:
+            return jsonify({"error": "PDF ujian sudah berubah. Muat ulang pratinjau."}), 409
+    except Exception:
+        current_app.logger.exception("Could not rebuild exam PDF %s", exam_id)
+        return jsonify({"error": "Pratinjau PDF gagal dibuat. Coba lagi."}), 503
+    return jsonify({"success": True, "source": "local_pdf", "pages": result["total_pages"]})
 
 
 @teacher_bp.route("/exams/<exam_id>/sessions")

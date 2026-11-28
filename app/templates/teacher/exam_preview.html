@@ -35,6 +35,16 @@
             </div>
         </div>
 
+        {% if can_rebuild_pdf %}
+        <div class="mt-2">
+            <button type="button" class="tap-44 px-3 text-xs font-bold rounded-xl border border-surface-200"
+                    @click="rebuildPdf($el.dataset.url)" :disabled="rebuilding"
+                    data-url="{{ url_for('teacher.exam_reprocess_pdf', exam_id=exam.id) }}"
+                    x-text="rebuilding ? t('Menyiapkan halaman pratinjau…','Preparing preview pages…') : t('Buat ulang halaman PDF','Rebuild PDF pages')"></button>
+            <span class="text-sm" role="status" x-text="pdfMessage"></span>
+        </div>
+        {% endif %}
+
         {# The three sizes a paper is really held at. A laptop, a tablet and a phone
            are not three widths of the same layout: the tablet is the one that
            switches to the wide form, so it is offered in both orientations. #}
@@ -121,6 +131,23 @@ function examPreview(devices) {
             // The counter is a query parameter so Reload re-fetches: this route takes
             // no parameters of its own, so nothing is overwritten.
             return this.tick ? EP_PAPER_URL + '?preview=' + this.tick : EP_PAPER_URL;
+        },
+        rebuilding: false,
+        pdfMessage: '',
+        async rebuildPdf(url) {
+            this.rebuilding = true;
+            this.pdfMessage = '';
+            try {
+                const response = await fetch(url, {method: 'POST', headers: {Accept: 'application/json'}});
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error);
+                this.pdfMessage = sgT('Halaman PDF siap.', 'PDF pages are ready.');
+                this.reloadFrame();
+            } catch (error) {
+                this.pdfMessage = error.message || sgT('Gagal menyiapkan PDF.', 'Could not prepare PDF pages.');
+            } finally {
+                this.rebuilding = false;
+            }
         },
         label(d) { return this.uiLang === 'id' ? d.id : d.en; },
         choose(key) {

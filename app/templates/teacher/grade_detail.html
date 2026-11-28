@@ -107,6 +107,7 @@
 }
 </style>
 {% endblock %}
+{% from "shared/_pdf_page_reader.html" import page_reader %}
 {% block content %}
 <div x-data="gradeApp()" x-init="init()">
     {# `flex-wrap` is the whole point of this row on a phone. Five controls
@@ -520,7 +521,8 @@
                             <button type="button" @click="clearTeacherCanvas()" class="text-red-500 hover:bg-red-50 px-2 py-1 text-xs font-bold border border-red-200 rounded-lg bg-white"><i class="fas fa-trash-alt"></i></button>
                         </div>
 
-                        <div class="flex items-center justify-end gap-2 px-4 py-2 bg-stone-50/50 border-b" x-show="totalPages > 0">
+                        <div class="flex flex-wrap items-center justify-end gap-2 px-4 py-2 bg-stone-50/50 border-b" x-show="totalPages > 0">
+                            {{ page_reader("paperPages", "page", "turnPaperPage") }}
                             <button type="button" @click="prevPage" :disabled="page <= 1"
                                     class="px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 disabled:opacity-40 border-stone-200 text-stone-600 flex items-center gap-1">
                                 <i class="fas fa-chevron-left text-[9px]"></i>
@@ -537,7 +539,7 @@
                             <div class="full-canvas-wrap" :id="'grade-area-' + qIdx">
                                 {% for p in range(pdf_pages|length) %}
                                 <img x-show="page === {{ p+1 }}" :id="'grade-pdf-' + qIdx + '-' + {{ p }}"
-                                     src="{{ pdf_pages[p] }}" alt="PDF page {{ p+1 }}">
+                                     src="{{ pdf_pages[p] }}" loading="lazy" decoding="async" alt="PDF page {{ p+1 }}">
                                 {% endfor %}
 
                                 <canvas :id="'student-canvas-' + qIdx" class="absolute inset-0 w-full" style="pointer-events:none; opacity:0.65;"></canvas>
@@ -1018,7 +1020,7 @@ function gradeApp() {
 
 function gradeQuestion(qIdx) {
     return {
-        qIdx, page: 1, totalPages: PDF_LEN,
+        qIdx, page: 1, totalPages: PDF_LEN, paperPages: PDF_PAGES,
         mode: 'pen', color: '#059669',
         textFontSize: 14,
         textFontFamily: 'Nunito, sans-serif',
@@ -1143,7 +1145,9 @@ function gradeQuestion(qIdx) {
             const saved = GRADE_STATE[this.qIdx]?.[p];
             if (saved && saved.canvas) {
                 const img = new Image();
-                img.onload = () => { this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height); };
+                img.onload = () => {
+                    if (this.page - 1 === p) this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height);
+                };
                 img.src = saved.canvas;
             } else {
                 this.restoreSavedOverlay();
@@ -1164,10 +1168,12 @@ function gradeQuestion(qIdx) {
             // afterwards still showed an annotation the student never put there —
             // the other half of "the annotation is on several pages".
             sCtx.clearRect(0, 0, sc.width, sc.height);
-            const pd = this.studentCanvasFor(this.page);
+            const page = this.page;
+            const pd = this.studentCanvasFor(page);
             if (!pd) return;
             const img = new Image();
             img.onload = () => {
+                if (this.page !== page) return;
                 sc.width = img.naturalWidth;
                 sc.height = img.naturalHeight;
                 sc.style.width = (sc.parentElement?.offsetWidth || sc.width) + 'px';
@@ -1194,6 +1200,7 @@ function gradeQuestion(qIdx) {
             if (!saved || !saved.canvas || !this.ctx) return;
             const img = new Image();
             img.onload = () => {
+                if (this.page - 1 !== p) return;
                 this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
                 this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height);
                 if (saved.canvas.startsWith('data:image/jpeg')) {
@@ -1271,8 +1278,15 @@ function gradeQuestion(qIdx) {
         },
         getTeacherBoxText(pIdx, bIdx) { return this.teacherBoxes[pIdx]?.[bIdx]?.text || ''; },
         setTeacherBoxText(pIdx, bIdx, val) { if(this.teacherBoxes[pIdx]?.[bIdx]) this.teacherBoxes[pIdx][bIdx].text = val; },
-        prevPage() { if(this.page>1){ this.saveOverlayForPage(); this.page--; this.$nextTick(()=>{ this.onPageChange(); }); } this.closeAllTools(); },
-        nextPage() { if(this.page<this.totalPages){ this.saveOverlayForPage(); this.page++; this.$nextTick(()=>{ this.onPageChange(); }); } this.closeAllTools(); },
+        turnPaperPage(page) {
+            if (page < 1 || page > this.totalPages || page === this.page) return;
+            this.saveOverlayForPage();
+            this.page = page;
+            this.$nextTick(() => this.onPageChange());
+            this.closeAllTools();
+        },
+        prevPage() { this.turnPaperPage(this.page - 1); },
+        nextPage() { this.turnPaperPage(this.page + 1); },
         closeAllTools() { this.showRuler=false; this.showProtractor=false; this.showCompass=false; this.showTriangle=false; },
         startToolDrag(type, event) {
             event.preventDefault(); event.stopPropagation();
@@ -1338,6 +1352,7 @@ function gradeQuestion(qIdx) {
                 if(saved && saved.canvas && this.ctx) {
                     const img = new Image();
                     img.onload=()=>{
+                        if (this.page - 1 !== p) return;
                         this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);
                         this.ctx.drawImage(img,0,0,this.canvas.width,this.canvas.height);
                         if (saved.canvas.startsWith('data:image/jpeg')) {
