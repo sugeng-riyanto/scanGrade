@@ -360,7 +360,7 @@ def duties_for_teacher(supabase, school_id: str, teacher_id: str) -> list[dict]:
     period_ids = sorted({str(d["period_id"]) for d in duties if d.get("period_id")})
     room_ids = sorted({str(d["room_id"]) for d in duties if d.get("room_id")})
     periods = {str(r["id"]): r for r in _rows(
-        supabase.table("exam_period").select("id, name, sort_order")
+        supabase.table("exam_period").select("id, name, sort_order, starts_at, ends_at")
         .eq("school_id", school_id).in_("id", period_ids))} if period_ids else {}
     rooms = {str(r["id"]): _clean(r.get("name")) for r in _rows(
         supabase.table("exam_room").select("id, name")
@@ -372,6 +372,8 @@ def duties_for_teacher(supabase, school_id: str, teacher_id: str) -> list[dict]:
         room_name = rooms.get(str(duty.get("room_id")), "")
         out.append(dict(duty,
                         period_name=_clean(period.get("name")),
+                        starts_at=_clean(period.get("starts_at"))[:5],
+                        ends_at=_clean(period.get("ends_at"))[:5],
                         room_name=room_name,
                         sort_key=(str(duty.get("exam_date") or ""),
                                   period.get("sort_order") or 0, room_name)))

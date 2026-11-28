@@ -267,7 +267,7 @@
                             <ol class="space-y-0.5">
                                 {% for ev in tl.entries %}
                                 <li class="text-xs text-surface-600">
-                                    <span class="font-mono text-surface-400">{{ ev.at }}</span>
+                                    <span class="font-mono text-surface-400">{{ ev.at }}{% if ev.at != '?' %} WIB{% endif %}</span>
                                     <span class="text-surface-700">{{ ev.label }}</span>
                                     {% if ev.detail %}<span class="text-surface-400">({{ ev.detail }})</span>{% endif %}
                                 </li>

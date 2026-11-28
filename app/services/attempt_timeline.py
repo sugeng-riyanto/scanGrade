@@ -34,8 +34,12 @@ evidence is missing is worse than one that says it has none — the same rule
 from __future__ import annotations
 
 import logging
+from zoneinfo import ZoneInfo
+
+from app.utils.exam_window import parse_dt
 
 logger = logging.getLogger(__name__)
+WIB = ZoneInfo("Asia/Jakarta")
 
 #: The reader-facing label per recorded kind. Bilingual because the invigilation
 #: pages carry the language toggle; the session page is Indonesian-only by design and
@@ -90,9 +94,9 @@ def describe(kind: str, lang: str = "id") -> str:
 
 
 def _clock(value) -> str:
-    """``HH:MM`` from a timestamp, or ``?`` when there is none."""
-    text = str(value or "")
-    return text[11:16] or "?"
+    """Format the recorded timestamp in WIB."""
+    stamp = parse_dt(value)
+    return stamp.astimezone(WIB).strftime("%H:%M") if stamp else "?"
 
 
 def _gap_detail(meta: dict, lang: str = "id") -> str:
@@ -171,6 +175,9 @@ def entry(row: dict, lang: str = "id") -> dict:
         "label": describe(kind, lang),
         "label_pair": label_pair,
         "at": _clock((row or {}).get("server_at") or (row or {}).get("occurred_at")),
+        "last_signal_at": (_clock(meta.get("last_ping_at"))
+                           if kind == "connection_gap" and meta.get("last_ping_at")
+                           else None),
         "detail": detail_pair.get(lang) or "",
         "detail_pair": detail_pair,
         "offline": bool((row or {}).get("offline")),

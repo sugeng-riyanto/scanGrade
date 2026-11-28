@@ -7190,6 +7190,8 @@ def invigilation_duties():
     # lists because one is a sitting of a class and the other is a slot in a room.
     matrix_duties = invigilation_matrix.duties_for_teacher(supabase, school_id,
                                                            g.user_id)
+    today_wib = datetime.now(attempt_timeline.WIB).date().isoformat()
+    matrix_duties.sort(key=lambda duty: str(duty.get("exam_date") or "") < today_wib)
     # The pupil's recovery code, for the sittings this teacher holds — so an
     # invigilator asked to let a locked pupil back in has the number to compare
     # against rather than reading it off the pupil's screen. Read-only.
@@ -7201,6 +7203,7 @@ def invigilation_duties():
     return render_template("teacher/invigilation.html",
                            tasks=board["tasks"],
                            matrix_duties=matrix_duties,
+                           today_wib=today_wib,
                            requests=board["pending_requests"],
                            codes=codes,
                            timelines=timelines)

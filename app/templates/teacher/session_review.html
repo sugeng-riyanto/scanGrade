@@ -284,7 +284,7 @@
                                     <ol class="space-y-1">
                                         <template x-for="(ev, ei) in timelineFor(s.id)" :key="ei">
                                             <li class="flex items-start gap-2 text-[11px]">
-                                                <span class="font-mono text-surface-400 shrink-0" x-text="ev.at"></span>
+                                                <span class="font-mono text-surface-400 shrink-0" x-text="ev.at === '?' ? ev.at : ev.at + ' WIB'"></span>
                                                 <span class="text-surface-700" x-text="P(ev.label_pair)"></span>
                                                 <span x-show="P(ev.detail_pair)" class="text-surface-400"
                                                       x-text="'(' + P(ev.detail_pair) + ')'"></span>

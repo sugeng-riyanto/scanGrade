@@ -957,12 +957,13 @@ class TestTheTeachersOwnMatrixDuties:
         mine = im.duties_for_teacher(db, SCHOOL, "t1")
         assert [d["id"] for d in mine] == ["d1"], mine
 
-    def test_a_duty_carries_its_slot_and_room_names(self):
+    def test_a_duty_carries_its_slot_hours_and_room_name(self):
         db = _DB(_tables())
         db.tables["invigilation_duty"].append(
             _duty("d1", teacher="t1", period="p2", room="r2"))
         mine = im.duties_for_teacher(db, SCHOOL, "t1")
         assert mine[0]["period_name"] == "Sesi 2"
+        assert (mine[0]["starts_at"], mine[0]["ends_at"]) == ("10:00", "12:00")
         assert mine[0]["room_name"] == "Ruang 2"
 
     def test_another_schools_duty_is_not_read(self):
