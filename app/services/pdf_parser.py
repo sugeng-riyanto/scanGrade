@@ -272,7 +272,7 @@ def _fallback_fitz(file_bytes: bytes) -> Dict:
     return {
         "markdown": "\n\n---\n\n".join(pages_md),
         "raw_text": raw_text, "pages": pages_md,
-        "page_count": len(pdf), "images": [],
+        "page_count": len(pages_md), "images": [],
         "questions": [], "mcq_count": 0, "essay_count": 0,
     }
 

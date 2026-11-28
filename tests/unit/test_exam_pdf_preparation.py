@@ -6,7 +6,7 @@ import pytest
 from flask import g
 
 from app.routes import teacher
-from app.services import pdf_service
+from app.services import pdf_parser, pdf_service
 
 
 def _pdf():
@@ -17,6 +17,12 @@ def _pdf():
         scanned = document.new_page(width=420, height=300)
         scanned.insert_image(scanned.rect, pixmap=raster)
         return document.tobytes()
+
+
+def test_pymupdf_fallback_counts_text_and_scan_pages():
+    result = pdf_parser._fallback_fitz(_pdf())
+    assert result["page_count"] == 2
+    assert "Read this passage" in result["pages"][0]
 
 
 def _actor(school="school-a"):

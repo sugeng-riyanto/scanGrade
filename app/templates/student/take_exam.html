@@ -4673,11 +4673,10 @@ function examApp(duration, totalQ) {
         // means "this part of the booklet", so the question follows the page —
         // which is also why the currentQ watcher leaves the page alone when it is
         // already inside the question's range.
-        turnPaperPage(p) { this.goToPage(p, false); },
-        goToPage(p, followQuestion = true) {
+        goToPage(p) {
             const last = this.totalPages || 1;
             p = Math.max(1, Math.min(parseInt(p, 10) || 1, last));
-            const owner = followQuestion ? this.pageOwner(p) : -1;
+            const owner = this.pageOwner(p);
             if (owner >= 0 && owner !== this.currentQ) {
                 this._saveCurrentPage();
                 this.page = p;
@@ -4688,6 +4687,9 @@ function examApp(duration, totalQ) {
                 this.updateScrollState();
                 return;
             }
+            this.turnPaperPage(p);
+        },
+        turnPaperPage(p) {
             if (p === this.page) return;
             this._saveCurrentPage();
             this.page = p;
