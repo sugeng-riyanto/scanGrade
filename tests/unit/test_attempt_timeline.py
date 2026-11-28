@@ -68,6 +68,18 @@ class TestTheTimelineDescribesWhatHappened:
             "a gap is described without how long it lasted, which is the only thing "
             "the claim is about")
 
+    def test_event_and_last_signal_use_wib(self):
+        from app.services import attempt_timeline
+
+        event = attempt_timeline.entry({
+            "kind": "connection_gap",
+            "server_at": "2026-11-27T02:37:00Z",
+            "meta": {"last_ping_at": "2026-11-27T03:30:33+01:00", "gap_seconds": 387},
+        })
+        assert event["at"] == "09:37"
+        assert event["last_signal_at"] == "09:30"
+        assert event["detail"] == "6 mnt 27 dtk"
+
     def test_a_description_is_not_a_verdict(self):
         from app.services import attempt_timeline
 
