@@ -796,16 +796,11 @@ def dashboard():
     # first.
     school_id = g.get("user_school_id")
 
-    def read_dashboard_exams():
-        query = supabase.table("exams").select(
-            "id,title,subject,question_types,answer_key,total_questions,status,"
-            "is_published,created_at,start_at,question_canvas,question_audio,"
-            "class_ids,school_id,require_seb,seb_config_key"
-        ).eq("teacher_id", g.user_id)
-        query = query.eq("school_id", school_id) if school_id else query.is_("school_id", "null")
-        return query.order("created_at", desc=True).execute()
-
-    exams = read_with_retry(read_dashboard_exams).data or []
+    school_filter = ("eq", school_id) if school_id else ("is", "null")
+    res = read_with_retry(lambda: supabase.table("exams").select("id,title,subject,question_types,answer_key,total_questions,status,is_published,created_at,start_at,question_canvas,question_audio,class_ids,school_id,require_seb,seb_config_key").eq("teacher_id", g.user_id)
+                          .filter("school_id", *school_filter)
+                          .order("created_at", desc=True).execute())
+    exams = res.data or []
 
     exam_ids = [e["id"] for e in exams]
     total_students = 0

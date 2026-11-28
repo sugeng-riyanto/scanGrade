@@ -84,6 +84,10 @@ class FakeQuery:
         self._filters.append((column, value))
         return self
 
+    def filter(self, column, operator, value):
+        assert operator in {"eq", "is"}
+        return self.eq(column, None if operator == "is" and value == "null" else value)
+
     def in_(self, column, values):
         self._filters.append((column, list(values)))
         return self
@@ -346,8 +350,12 @@ class TestTheTeacherWarning:
         captured = {}
         monkeypatch.setattr(teachermod, "render_template",
                             lambda name, **kw: captured.update(kw) or "")
+        tables = _base_tables()
+        other_exam = dict(EXAMS[0], id="exam-other-school", school_id="other-school",
+                          title="Ujian sekolah lain")
+        tables["exams"] = [*tables["exams"], other_exam]
         app.extensions["supabase"] = FakeSupabase({
-            **_base_tables(), "profiles": [], "submissions": [],
+            **tables, "profiles": [], "submissions": [],
         })
 
         with app.test_request_context("/teacher/dashboard"):
@@ -361,6 +369,7 @@ class TestTheTeacherWarning:
             g.tz_offset = 0
             teachermod.dashboard.__wrapped__()
 
+        assert all(exam["school_id"] == SCHOOL for exam in captured["exams"])
         assert "exams_unassigned" in captured, "the template has no list to warn about"
         assert [e["title"] for e in captured["exams_unassigned"]] == ["Tanpa kelas"]
 
