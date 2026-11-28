@@ -2,7 +2,7 @@ import io
 import json
 import os
 from datetime import datetime, timezone
-from flask import Blueprint, render_template, request, redirect, g, jsonify, current_app, make_response, flash, session, url_for
+from flask import Blueprint, render_template, request, redirect, g, jsonify, current_app, make_response, flash, session, url_for, abort
 from app.utils.auth import login_required, get_supabase, login_door_for
 from app.utils.cache import cache_get, cache_set
 from app.utils.helpers import read_with_retry, row_or_none
@@ -219,6 +219,7 @@ def dashboard():
     cache_key = f"dash:v5:{g.user_id}"
     cached = cache_get(cache_key)
     if cached:
+        g.navigation_class_id = (cached.get("student_class") or {}).get("id")
         return render_template("student/dashboard.html", **cached)
 
     available_exams = []
@@ -238,6 +239,7 @@ def dashboard():
     # a pupil read another year's subjects as their own.
     student_class_id = _class_for_running_year(
         supabase, profile_class_id, running_year_id)
+    g.navigation_class_id = student_class_id
 
     # One submissions read for the whole page. This was three — one for the
     # available list, one for retracted, one for the result cards — over the same
@@ -484,6 +486,22 @@ def student_update_profile():
         return jsonify({"success": True, "message": "Profil berhasil diperbarui"})
     except Exception as e:
         return jsonify({"error": str(e)}), 400
+
+
+@student_bp.route("/subjects")
+@login_required
+def class_subjects_page():
+    from app.services.school_navigation import for_request
+
+    if g.user_role != "murid" or not g.get("user_school_id"):
+        abort(404)
+    supabase = get_supabase()
+    year = ta_service.active_school_year(supabase, g.user_school_id) or {}
+    g.navigation_class_id = _class_for_running_year(supabase, g.get("user_class_id"), year.get("id"))
+    if not for_request("subjects", "sidebar"):
+        abort(404)
+    subjects = subjects_for_class(g.user_school_id, g.navigation_class_id)
+    return render_template("student/class_subjects.html", subjects=subjects)
 
 
 @student_bp.route("/exams")

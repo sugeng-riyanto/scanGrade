@@ -111,7 +111,9 @@
                 {% for s in schools %}
                 <tr class="hover:bg-slate-50 align-top">
                     <td class="px-4 py-3 font-bold text-slate-800">{{ s.name }}</td>
-                    <td class="px-4 py-3 text-slate-500">{{ s.npsn or '-' }}</td>
+                    <td class="px-4 py-3 text-slate-500">{{ s.npsn or '-' }}
+                        <a href="{{ url_for('super_admin.school_navigation_settings', school_id=s.id) }}" class="block text-primary-600 font-semibold">Tampilan menu</a>
+                    </td>
                     <td class="px-4 py-3 text-slate-500">{{ s.admin_email or '— belum ada —' }}{% if s.admin_count and s.admin_count > 1 %}<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-bold">{{ s.admin_count }} admin</span>{% endif %}</td>
                     <td class="px-4 py-3 text-slate-500">{{ s.admin_position or '-' }}</td>
                     <td class="px-4 py-3 text-center font-bold text-blue-600">{{ s.teacher_count }}</td>

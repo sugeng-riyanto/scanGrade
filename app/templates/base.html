@@ -349,7 +349,9 @@ window.sgSavePrefs = function (patch) {
             <div class="nav-section-title pt-2"><span x-text="t('Akademik','Academic')"></span></div>
             <a href="/admin-sekolah/school-years" class="nav-item {% if request.path == '/admin-sekolah/school-years' %}active{% endif %}"><i class="fas fa-calendar"></i><span x-text="t('Tahun Ajaran','Academic Years')"></span></a>
             <a href="/admin-sekolah/classes" class="nav-item {% if request.path == '/admin-sekolah/classes' %}active{% endif %}"><i class="fas fa-school"></i><span x-text="t('Kelas','Classes')"></span></a>
+            {% if school_nav_visible("subjects", "sidebar") %}
             <a href="/admin-sekolah/subjects" class="nav-item {% if request.path == '/admin-sekolah/subjects' %}active{% endif %}"><i class="fas fa-book"></i><span x-text="t('Mata Pelajaran','Subjects')"></span></a>
+            {% endif %}
             {# Komponen dan bobot nilai: kebijakan sekolah tentang apa arti sebuah nilai akhir. #}
             <a href="/admin-sekolah/grade-weights" class="nav-item {% if request.path == '/admin-sekolah/grade-weights' %}active{% endif %}"><i class="fas fa-scale-balanced"></i><span x-text="t('Nilai Berbobot','Weighted Grades')"></span></a>
             <a href="/admin-sekolah/promote" class="nav-item {% if request.path == '/admin-sekolah/promote' %}active{% endif %}"><i class="fas fa-arrow-up"></i><span x-text="t('Naik Kelas','Promote Students')"></span></a>
@@ -397,7 +399,9 @@ window.sgSavePrefs = function (patch) {
             <a href="/admin-sekolah/subscription" class="nav-item {% if request.path == '/admin-sekolah/subscription' %}active{% endif %}"><i class="fas fa-credit-card"></i><span x-text="t('Langganan Saya','My Subscription')"></span></a>
             <a href="/admin-sekolah/invoices" class="nav-item {% if request.path == '/admin-sekolah/invoices' %}active{% endif %}"><i class="fas fa-file-invoice"></i><span x-text="t('Invoice','Invoices')"></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Alat','Tools')"></span></div>
+            {% if school_nav_visible("answer_sheets", "sidebar") %}
             <a href="/tools/generate-answer-sheet" class="nav-item {% if request.path == '/tools/generate-answer-sheet' %}active{% endif %}"><i class="fas fa-print"></i><span x-text="t('Lembar Jawaban','Answer Sheets')"></span></a>
+            {% endif %}
             <a href="/tools/device-preview" class="nav-item {% if request.path == '/tools/device-preview' %}active{% endif %}"><i class="fas fa-mobile-alt"></i><span x-text="t('Pratinjau Perangkat','Device Preview')"></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Panduan','Guide')"></span></div>
             <a href="/guide/skor" class="nav-item {% if request.path == '/guide/skor' %}active{% endif %}"><i class="fas fa-book-open"></i><span x-text="t('Panduan Skor','Scoring Guide')"></span></a>
@@ -434,7 +438,9 @@ window.sgSavePrefs = function (patch) {
             <div class="nav-section-title"><span x-text="t('Utama','Main')"></span></div>
             <a href="/teacher/dashboard" class="nav-item {% if request.path == '/teacher/dashboard' %}active{% endif %}"><i class="fas fa-chart-pie"></i><span x-text="t('Dashboard','Dashboard')"></span></a>
             <a href="/teacher/classes" class="nav-item {% if request.path == '/teacher/classes' %}active{% endif %}"><i class="fas fa-school"></i><span x-text="t('Kelas &amp; Mapel Saya','My Classes &amp; Subjects')"></span></a>
+            {% if school_nav_visible("subjects", "sidebar") %}
             <a href="/teacher/subjects" class="nav-item {% if request.path == '/teacher/subjects' %}active{% endif %}"><i class="fas fa-book"></i><span x-text="t('Mata Pelajaran','Subjects')"></span></a>
+            {% endif %}
             {# A teacher's own pupils. The bulk import that used to sit beside it is
                the school admin's job (`/admin-sekolah/import`) — a teacher who
                imports a roster is editing a register they do not own, so the door
@@ -444,9 +450,13 @@ window.sgSavePrefs = function (patch) {
             <a href="/teacher/exams" class="nav-item {% if request.path == '/teacher/exams' %}active{% endif %}"><i class="fas fa-file-alt"></i><span x-text="t('Ujian Saya','My Exams')"></span></a>
             <a href="/teacher/exams/new" class="nav-item {% if request.path == '/teacher/exams/new' %}active{% endif %}"><i class="fas fa-plus-circle"></i><span x-text="t('Buat Ujian','Create Exam')"></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Koreksi','Grading')"></span></div>
+            {% if school_nav_visible("scan_omr", "sidebar") %}
             <a href="/teacher/scan" class="nav-item {% if request.path == '/teacher/scan' %}active{% endif %}"><i class="fas fa-camera"></i><span x-text="t('Scan OMR','Scan OMR')"></span></a>
+            {% endif %}
             <a href="/teacher/grading" class="nav-item {% if request.path == '/teacher/grading' %}active{% endif %}"><i class="fas fa-pen-alt"></i><span x-text="t('Koreksi Esai','Grade Essays')"></span></a>
+            {% if school_nav_visible("ai_grading", "sidebar") %}
             <a href="/teacher/ai-settings" class="nav-item {% if request.path == '/teacher/ai-settings' %}active{% endif %}"><i class="fas fa-robot"></i><span x-text="t('Koreksi AI','AI Grading')"></span></a>
+            {% endif %}
             <a href="/teacher/retractions" class="nav-item {% if request.path == '/teacher/retractions' %}active{% endif %}"><i class="fas fa-undo-alt"></i><span x-text="t('Permintaan Tarik','Retraction Requests')"></span></a>
             {# The invigilator page had no link — a teacher had to know the URL. The
                retake decision a pupil is told to expect lives here, so it belongs in
@@ -464,7 +474,9 @@ window.sgSavePrefs = function (patch) {
             <div class="nav-section-title pt-2"><span x-text="t('Komunikasi','Communication')"></span></div>
             <a href="/teacher/comms" class="nav-item {% if request.path == '/teacher/comms' %}active{% endif %}"><i class="fas fa-comments"></i><span x-text="t('Pesan &amp; Pengumuman','Messages &amp; Announcements')"></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Alat','Tools')"></span></div>
+            {% if school_nav_visible("answer_sheets", "sidebar") %}
             <a href="/tools/generate-answer-sheet" class="nav-item {% if request.path == '/tools/generate-answer-sheet' %}active{% endif %}"><i class="fas fa-print"></i><span x-text="t('Lembar Jawaban','Answer Sheets')"></span></a>
+            {% endif %}
             <a href="/tools/device-preview" class="nav-item {% if request.path == '/tools/device-preview' %}active{% endif %}"><i class="fas fa-mobile-alt"></i><span x-text="t('Pratinjau Perangkat','Device Preview')"></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Panduan','Guide')"></span></div>
             <a href="/guide/skor" class="nav-item {% if request.path == '/guide/skor' %}active{% endif %}"><i class="fas fa-book-open"></i><span x-text="t('Panduan Skor','Scoring Guide')"></span></a>
@@ -479,6 +491,9 @@ window.sgSavePrefs = function (patch) {
 {% elif g.user_role == 'murid' %}
             <div class="nav-section-title"><span x-text="t('Utama','Main')"></span></div>
             <a href="/student/dashboard" class="nav-item {% if request.path == '/student/dashboard' %}active{% endif %}"><i class="fas fa-home"></i><span x-text="t('Beranda','Home')"></span></a>
+            {% if school_nav_visible("subjects", "sidebar") %}
+            <a href="/student/subjects" class="nav-item {% if request.path == '/student/subjects' %}active{% endif %}"><i class="fas fa-book"></i><span x-text="t('Mata Pelajaran','Subjects')"></span></a>
+            {% endif %}
             <div class="nav-section-title pt-2"><span x-text="t('Ujian','Exams')"></span></div>
             <a href="/student/exams" class="nav-item {% if request.path == '/student/exams' %}active{% endif %}"><i class="fas fa-file-alt"></i><span x-text="t('Ujian Saya','My Exams')"></span></a>
             <a href="/student/results" class="nav-item {% if request.path == '/student/results' %}active{% endif %}"><i class="fas fa-chart-bar"></i><span x-text="t('Nilai Saya','My Scores')"></span></a>
@@ -494,7 +509,9 @@ window.sgSavePrefs = function (patch) {
             <a href="/wb/student/whiteboard" class="nav-item {% if '/wb/' in request.path %}active{% endif %}"><i class="fas fa-chalkboard"></i><span x-text="t('Whiteboard','Whiteboard')"></span></a>
             {% endif %}
 {% endif %}
+            {% if school_nav_visible("scanmeet_plans", "sidebar") %}
             <a href="/scanmeet" class="nav-item {% if request.path == '/scanmeet' %}active{% endif %}"><i class="fas fa-video"></i><span x-text="t('Paket ScanMeet','ScanMeet plans')"></span></a>
+            {% endif %}
         </nav>
 
         <!-- User -->

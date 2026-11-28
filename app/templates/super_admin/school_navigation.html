@@ -1,0 +1,50 @@
+{% set content_lang = 'id' %}
+{% extends "base.html" %}
+{% block title %}Tampilan Menu Sekolah - ScanGrade{% endblock %}
+{% block content %}
+<div class="space-y-6">
+    <a href="{{ url_for('super_admin.schools', q=school.npsn) }}" class="font-semibold text-primary-600">Kembali ke daftar sekolah</a>
+    <div>
+        <h1 class="text-2xl font-extrabold text-surface-800">Tampilan menu {{ school.name }}</h1>
+        <p class="text-surface-500">NPSN {{ school.npsn }}</p>
+    </div>
+    <form method="post" class="space-y-5">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        {% for role, role_label in roles.items() %}
+        <fieldset class="rounded-xl border border-surface-200 p-4 space-y-3">
+            <legend class="px-2 font-bold">{{ role_label }}</legend>
+            {% for feature, (label, path, icon, supported_roles) in features.items() if role in supported_roles %}
+            {% set values = settings.get(role, {}).get(feature, {}) %}
+            <div class="grid gap-2 sm:grid-cols-3">
+                <span class="font-semibold">{{ label }}</span>
+                {% for surface, surface_label in [('sidebar', 'Sidebar'), ('dashboard', 'Dasbor')] %}
+                <label class="flex items-center gap-2">
+                    <input type="checkbox" name="{{ role }}.{{ feature }}.{{ surface }}" value="1"
+                           aria-label="{{ label }} · {{ role_label }} · {{ surface_label }}"
+                           {% if values.get(surface, true) %}checked{% endif %}>
+                    {{ surface_label }}
+                </label>
+                {% endfor %}
+            </div>
+            {% endfor %}
+            {% if role == 'murid' %}
+            <div class="space-y-2">
+                <p class="font-semibold">Kelas yang dapat melihat Subjects</p>
+                <label class="block"><input type="radio" name="class_scope" value="all" {% if 'subject_classes' not in settings %}checked{% endif %}> Semua kelas</label>
+                <label class="block"><input type="radio" name="class_scope" value="selected" {% if 'subject_classes' in settings %}checked{% endif %}> Kelas yang dipilih</label>
+                <div class="grid gap-2 sm:grid-cols-2">
+                    {% for row in classes %}
+                    <label class="flex items-center gap-2">
+                        <input type="checkbox" name="subject_classes" value="{{ row.id }}" {% if row.id in settings.get('subject_classes', []) %}checked{% endif %}>
+                        {{ row.name }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </fieldset>
+        {% endfor %}
+        <button type="submit" class="px-4 py-2 rounded-lg bg-primary-600 text-white font-bold">Simpan tampilan menu</button>
+    </form>
+</div>
+{% endblock %}

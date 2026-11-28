@@ -1,0 +1,18 @@
+{% set dashboard_links = [
+    ('scan_omr', '/teacher/scan', 'fa-camera', 'Scan OMR', 'Scan OMR'),
+    ('answer_sheets', '/tools/generate-answer-sheet', 'fa-print', 'Lembar Jawaban', 'Answer Sheets'),
+    ('scanmeet_plans', '/scanmeet', 'fa-video', 'Paket ScanMeet', 'ScanMeet plans'),
+    ('subjects', '/admin-sekolah/subjects', 'fa-book', 'Mata Pelajaran', 'Subjects')
+] %}
+{% set links %}
+    {% for feature, path, icon, label_id, label_en in dashboard_links %}
+    {% if (feature != 'subjects' or g.user_role == 'admin_sekolah') and school_nav_visible(feature, 'dashboard') %}
+    <a href="{{ path }}" class="inline-flex items-center gap-2 rounded-lg border border-surface-200 px-3 py-2 font-semibold text-primary-600 hover:bg-primary-50">
+        <i class="fas {{ icon }}" aria-hidden="true"></i><span x-text="t({{ label_id|tojson|forceescape }}, {{ label_en|tojson|forceescape }})"></span>
+    </a>
+    {% endif %}
+    {% endfor %}
+{% endset %}
+{% if links|trim %}
+<div class="flex flex-wrap gap-2">{{ links }}</div>
+{% endif %}
