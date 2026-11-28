@@ -482,8 +482,6 @@
                         pdfName = e.detail.pdfName || '';
                         hasAI = e.detail.hasAI || false;
                         qCount = e.detail.qCount || 0;
-                        mcqC = e.detail.mcqCount || 0;
-                        essayC = e.detail.essayCount || 0;
                         pdfUrl = e.detail.pdfUrl || '';
                         aiClassified = e.detail.aiClassified || false;
                         if (e.detail.hasAI) { generatingKey = true; keyGenerated = false; keyFailed = false; keyError = ''; }
@@ -577,7 +575,6 @@
                             </div>
                         </div>
                     </div>
-                    </div>
                 </div>
 
                 <!-- Error state -->
@@ -586,8 +583,8 @@
                         <i class="fas fa-exclamation-triangle text-red-500 text-sm"></i>
                     </div>
                     <div class="flex-1">
-                        <p class="text-sm font-bold text-red-700" x-text="t('Gagal mengunggah PDF','PDF upload failed')"></p>
-                        <p class="text-[10px] text-red-500" x-text="t('Coba unggah ulang atau gunakan format PDF yang valid','Try uploading again, or use a valid PDF')"></p>
+                        <p class="text-sm font-bold text-red-700" x-text="t('PDF belum siap','PDF is not ready')"></p>
+                        <p class="text-[10px] text-red-500" x-text="t('Periksa status pratinjau di bagian unggah PDF.','Check the preview status in the PDF upload section.')"></p>
                     </div>
                 </div>
             </div>
