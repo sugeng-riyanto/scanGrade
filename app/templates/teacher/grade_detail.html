@@ -1169,7 +1169,7 @@ function gradeQuestion(qIdx) {
             // the other half of "the annotation is on several pages".
             sCtx.clearRect(0, 0, sc.width, sc.height);
             const page = this.page;
-            const pd = this.studentCanvasFor(page);
+            const pd = this.studentCanvasFor(this.page);
             if (!pd) return;
             const img = new Image();
             img.onload = () => {
