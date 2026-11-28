@@ -919,6 +919,12 @@
       "coverage": 57.1,
       "frozen": false
     },
+    "shared/_pdf_page_reader.html": {
+      "pairs": 8,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
     "shared/_school_dashboard_links.html": {
       "pairs": 0,
       "leftovers": 0,

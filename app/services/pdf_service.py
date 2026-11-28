@@ -1,5 +1,6 @@
 import hashlib
 import os
+from tempfile import NamedTemporaryFile
 import fitz
 from flask import current_app
 
@@ -97,6 +98,20 @@ def ensure_page_thumbs(exam_id: str, page_urls) -> int:
     return made
 
 
+def _write_asset(path: str, raw: bytes) -> None:
+    """Publish a complete file even when two retries render the same bytes."""
+    temp_path = None
+    try:
+        with NamedTemporaryFile(dir=os.path.dirname(path), delete=False) as temp:
+            temp_path = temp.name
+            temp.write(raw)
+        os.chmod(temp_path, 0o644)
+        os.replace(temp_path, path)
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+
 def upload_pdf(file_obj, exam_id: str) -> dict:
     """Convert PDF to local page images for student canvas.
 
@@ -128,15 +143,14 @@ def upload_pdf(file_obj, exam_id: str) -> dict:
     # static/uploads/exams/<exam_id>/. Identical bytes reuse their directory, so
     # this is idempotent; different bytes get a new URL and therefore a new cache
     # key, which is what makes "ganti PDF" reach a pupil whose page is already open.
-    exam_dir = os.path.join(current_app.root_path, "static", "uploads", "exams", exam_id,
+    exam_dir = os.path.join(current_app.static_folder, "uploads", "exams", exam_id,
                             generation_dir(raw))
     os.makedirs(exam_dir, exist_ok=True)
 
     try:
         # Save original PDF
         pdf_local = os.path.join(exam_dir, "exam.pdf")
-        with open(pdf_local, "wb") as f:
-            f.write(raw)
+        _write_asset(pdf_local, raw)
 
         # Convert each page to PNG
         page_urls = []
@@ -146,8 +160,7 @@ def upload_pdf(file_obj, exam_id: str) -> dict:
             img_bytes = pix.tobytes("png")
             img_name = f"page_{i+1:03d}.png"
             img_path = os.path.join(exam_dir, img_name)
-            with open(img_path, "wb") as f:
-                f.write(img_bytes)
+            _write_asset(img_path, img_bytes)
             page_urls.append(f"/static/uploads/exams/{exam_id}/{generation_dir(raw)}/{img_name}")
     finally:
         doc.close()

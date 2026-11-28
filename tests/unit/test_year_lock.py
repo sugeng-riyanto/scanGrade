@@ -69,6 +69,7 @@ EXEMPT = {
         "persists signed transport audit events to isolated LiveKit tables; it cannot change exam results",
     # ── teacher.py: routes that read or write something other than a year ──
     "teacher_bp /exams/parse-pdf": "reads an upload into a preview; writes no exam yet",
+    "teacher_bp /exams/render-uploaded-pdf": "prepares upload assets only; the exam save checks the year",
     "teacher_bp /exams/generate-key": "generates answer-key text for a form; writes nothing",
     "teacher_bp /exams/parse-pdf/markdown": "parses text in memory; writes nothing",
     "teacher_bp /exams/export-scan": "exports a file; writes nothing",
