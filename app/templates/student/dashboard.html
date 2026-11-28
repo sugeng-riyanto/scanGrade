@@ -15,6 +15,7 @@
         </div>
     </div>
 
+    {% include "shared/_school_dashboard_links.html" %}
     <!-- Class & Subject Info -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div class="bg-white rounded-2xl p-5 shadow-lg shadow-surface-200/40 border border-surface-100 flex items-center gap-4 hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300">
@@ -30,6 +31,7 @@
                 {% if year_name %}<p class="text-xs font-bold text-surface-400"><span x-text="t('Tahun Ajaran','School Year')"></span> {{ year_name }}</p>{% endif %}
             </div>
         </div>
+        {% if school_nav_visible is undefined or school_nav_visible("subjects", "dashboard") %}
         <div class="bg-white rounded-2xl p-5 shadow-lg shadow-surface-200/40 border border-surface-100 flex items-center gap-4 hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300">
             <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-violet-500 to-violet-600 flex items-center justify-center shadow-lg shadow-violet-500/20 shrink-0">
                 <i class="fas fa-book-open text-white text-lg"></i>
@@ -39,13 +41,14 @@
                 <p class="font-extrabold text-surface-800 text-xl">{{ subject_count }}</p>
             </div>
         </div>
+        {% endif %}
     </div>
 
     <!-- The subjects this class actually offers, by name. The tile above answers
          "how many"; a pupil whose class has some subjects switched off cannot see
          *which* from a number, and the list — scoped to their own school and their
          own class, exactly as the tile is — is what they were asking for. -->
-    {% if class_subjects %}
+    {% if class_subjects and (school_nav_visible is undefined or school_nav_visible("subjects", "dashboard")) %}
     <div class="bg-white rounded-2xl p-5 shadow-lg shadow-surface-200/40 border border-surface-100">
         <div class="flex items-center gap-3 mb-4">
             <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-500 to-violet-600 flex items-center justify-center shadow-lg shadow-violet-500/20 shrink-0">

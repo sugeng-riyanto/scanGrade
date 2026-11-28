@@ -1111,12 +1111,14 @@ def _register_request_logging(app):
         # read with the session (see app/utils/auth.py::_fetch_session) so every page
         # can seed itself from it before it paints. Empty for anonymous pages and for
         # a database that has not run migration 036 yet.
+        from app.services.school_navigation import for_request
         return {
             "tz_offset": g.get("tz_offset", DEFAULT_TZ_OFFSET),
             "ui_prefs": g.get("user_prefs") or {},
             # The schools a cross-school teacher may switch between, for the header
             # control. Empty (and free) for every other role — see `_header_switcher`.
             "school_switcher": _header_switcher(),
+            "school_nav_visible": for_request,
         }
 
     @app.after_request
