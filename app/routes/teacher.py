@@ -61,8 +61,8 @@ from app.services.pdf_service import upload_pdf
 from app.services import pdf_service
 from app.services.audit_service import log_activity
 from app.utils.req_cache import (invalidate_school, invalidate_teacher_assignments,
-                                 school_classes, school_subjects, teacher_assignments_for,
-                                 teacher_dashboard_key)
+                                 school_classes, school_row, school_subjects,
+                                 teacher_assignments_for, teacher_dashboard_key)
 from app.utils import exam_window
 from app.utils import denials
 from app.services import (analysis_frameworks, analysis_report, analysis_scope,
@@ -794,8 +794,18 @@ def dashboard():
     # answered its error page on 2 of 5 loads while nothing was wrong. A retry is
     # what `read_with_retry` exists for, and this is the page a teacher opens
     # first.
-    res = read_with_retry(lambda: supabase.table("exams").select("id,title,subject,question_types,answer_key,total_questions,status,is_published,created_at,start_at,question_canvas,question_audio,class_ids,school_id,require_seb,seb_config_key").eq("teacher_id", g.user_id).order("created_at", desc=True).execute())
-    exams = res.data or []
+    school_id = g.get("user_school_id")
+
+    def read_dashboard_exams():
+        query = supabase.table("exams").select(
+            "id,title,subject,question_types,answer_key,total_questions,status,"
+            "is_published,created_at,start_at,question_canvas,question_audio,"
+            "class_ids,school_id,require_seb,seb_config_key"
+        ).eq("teacher_id", g.user_id)
+        query = query.eq("school_id", school_id) if school_id else query.is_("school_id", "null")
+        return query.order("created_at", desc=True).execute()
+
+    exams = read_with_retry(read_dashboard_exams).data or []
 
     exam_ids = [e["id"] for e in exams]
     total_students = 0
@@ -914,9 +924,6 @@ def dashboard():
         student_improvement.append({"student_id": sid, "first": sc["first"], "latest": sc["latest"], "diff": round(diff, 1)})
     student_improvement.sort(key=lambda x: x["diff"], reverse=True)
 
-    # The session carries the school, so no profile round-trip here.
-    school_id = g.get("user_school_id")
-
     # `teachers.id` *is* `profiles.id`, so the session's own id is the teacher's id —
     # no lookup, and no page can ask for someone else's duties.
     board = (invigilation.teacher_board(get_supabase(), school_id, g.user_id)
@@ -934,6 +941,7 @@ def dashboard():
     avg_score = round(sum(all_scores) / len(all_scores), 1) if all_scores else "-"
 
     template_data = {
+        "dashboard_school": school_row(school_id) or {},
         "exams": exams, "total_students": total_students,
         "avg_score": avg_score, "all_scores": all_scores, "user_name": user_name,
         "assignments": assignments, "classes": classes, "subjects": subjects,

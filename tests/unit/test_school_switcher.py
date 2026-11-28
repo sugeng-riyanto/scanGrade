@@ -378,6 +378,8 @@ class TestTheDashboardOffersTheSwitch:
             {"school_id": HOME, "name": "SMP Satu", "npsn": "11111111", "active": False},
             {"school_id": OTHER, "name": "SMA Dua", "npsn": "22222222", "active": True}])
         assert "SMP Satu" in html and "SMA Dua" in html
+        assert "data-active-npsn>NPSN 22222222" in html
+        assert "data-active-npsn>NPSN 11111111" not in html
         assert "NPSN 11111111" in html and "NPSN 22222222" in html, (
             "two schools in one district often share a short name; the number is "
             "what tells them apart")
