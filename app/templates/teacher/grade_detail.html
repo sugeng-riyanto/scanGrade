@@ -539,11 +539,13 @@
                             <div class="full-canvas-wrap" :id="'grade-area-' + qIdx">
                                 {% for p in range(pdf_pages|length) %}
                                 <img x-show="page === {{ p+1 }}" :id="'grade-pdf-' + qIdx + '-' + {{ p }}"
-                                     src="{{ pdf_pages[p] }}" loading="lazy" decoding="async" alt="PDF page {{ p+1 }}">
+                                     src="{{ pdf_pages[p] }}" loading="lazy" decoding="async" alt="PDF page {{ p+1 }}"
+                                     @load="if (!canvasInited && page === {{ p+1 }}) initCanvas()">
                                 {% endfor %}
 
-                                <canvas :id="'student-canvas-' + qIdx" class="absolute inset-0 w-full" style="pointer-events:none; opacity:0.65;"></canvas>
-                                <canvas :id="'teacher-canvas-' + qIdx" class="absolute inset-0 w-full"></canvas>
+                                <canvas :id="'student-canvas-' + qIdx" class="absolute inset-0 w-full" style="pointer-events:none; opacity:0.65; height:100%;"></canvas>
+                                <canvas :id="'teacher-canvas-' + qIdx" class="absolute inset-0 w-full" style="height:100%"
+                                        :style="loadingOverlayPage === page ? {pointerEvents: 'none'} : {}"></canvas>
 
                                 <!-- Ruler overlay -->
                                 <div x-show="showRuler" class="tool-overlay absolute" style="pointer-events:none">
@@ -960,7 +962,8 @@ function gradeApp() {
         calcNew: true, calcExpression: '', calcAngleMode: 'DEG', calcMemVal: 0,
         calcHasMem: false, calcParenLevel: 0,
         init() {
-            this.$watch('currentQ', val => {
+            this.$watch('currentQ', (val, previous) => {
+                QUESTION_INSTANCES[previous]?.saveOverlayForPage();
                 var rng = parsePageRange(QUESTION_PAGES[val] || '');
                 if (rng.length > 0) {
                     var inst = QUESTION_INSTANCES[val];
@@ -1098,7 +1101,7 @@ function gradeQuestion(qIdx) {
             }
             return boxes;
         })(),
-        canvasInited: false,
+        canvasInited: false, loadingOverlayPage: null,
         showRuler: false, rulerX: 30, rulerY: 80, rulerWidth: 900, rulerAngle: 0, snapRuler: false,
         showProtractor: false, protractorX: 60, protractorY: 40, protractorSize: 350, protractorAngle: 0, snapProtractor: false,
         showCompass: false, compassX: 120, compassY: 100, compassSize: 320, compassAngle: 0, snapCompass: false,
@@ -1118,13 +1121,11 @@ function gradeQuestion(qIdx) {
                 this.redrawOverlays();
                 return;
             }
-            const imgEl = wrap.querySelector('img');
+            const imgEl = document.getElementById('grade-pdf-' + this.qIdx + '-' + (this.page - 1));
             const natW = imgEl && imgEl.naturalWidth > 0 ? imgEl.naturalWidth : el.offsetWidth;
             const natH = imgEl && imgEl.naturalHeight > 0 ? imgEl.naturalHeight : el.offsetHeight;
             el.width = natW;
             el.height = natH;
-            el.style.width = el.offsetWidth + 'px';
-            el.style.height = el.offsetHeight + 'px';
             const ctx = el.getContext('2d');
             ctx.lineCap = 'round'; ctx.lineJoin = 'round';
             ctx.strokeStyle = this.color; ctx.lineWidth = 2.5;
@@ -1134,24 +1135,12 @@ function gradeQuestion(qIdx) {
             this.restoreSavedOverlay();
             this.setupEvents();
             this.setupToolCursor();
-            this.history = [el.toDataURL()];
         },
 
         redrawOverlays() {
             if (!this.ctx) return;
-            this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
             this.drawStudentCanvas();
-            const p = this.page - 1;
-            const saved = GRADE_STATE[this.qIdx]?.[p];
-            if (saved && saved.canvas) {
-                const img = new Image();
-                img.onload = () => {
-                    if (this.page - 1 === p) this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height);
-                };
-                img.src = saved.canvas;
-            } else {
-                this.restoreSavedOverlay();
-            }
+            this.restoreSavedOverlay();
         },
 
         studentCanvasFor(page) {
@@ -1176,8 +1165,6 @@ function gradeQuestion(qIdx) {
                 if (this.page !== page) return;
                 sc.width = img.naturalWidth;
                 sc.height = img.naturalHeight;
-                sc.style.width = (sc.parentElement?.offsetWidth || sc.width) + 'px';
-                sc.style.height = (sc.parentElement?.offsetHeight || sc.height) + 'px';
                 sCtx.clearRect(0, 0, sc.width, sc.height);
                 sCtx.drawImage(img, 0, 0, sc.width, sc.height);
                 if (pd.canvas.startsWith('data:image/jpeg')) {
@@ -1196,12 +1183,16 @@ function gradeQuestion(qIdx) {
 
         restoreSavedOverlay() {
             const p = this.page - 1;
-            const saved = SAVED_OVERLAY[this.qIdx]?.[p];
-            if (!saved || !saved.canvas || !this.ctx) return;
+            const saved = GRADE_STATE[this.qIdx]?.[p] || SAVED_OVERLAY[this.qIdx]?.[p];
+            this.loadingOverlayPage = null;
+            this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+            this.history = [this.canvas.toDataURL()];
+            if (!saved?.canvas) return;
+            this.loadingOverlayPage = this.page;
             const img = new Image();
             img.onload = () => {
                 if (this.page - 1 !== p) return;
-                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                this.loadingOverlayPage = null;
                 this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height);
                 if (saved.canvas.startsWith('data:image/jpeg')) {
                     const imageData = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
@@ -1213,6 +1204,10 @@ function gradeQuestion(qIdx) {
                     }
                     this.ctx.putImageData(imageData, 0, 0);
                 }
+                this.history = [this.canvas.toDataURL()];
+            };
+            img.onerror = () => {
+                if (this.page - 1 === p) this.loadingOverlayPage = null;
             };
             img.src = saved.canvas;
         },
@@ -1255,7 +1250,8 @@ function gradeQuestion(qIdx) {
             const prev = this.history[this.history.length-1];
             if(!this.ctx)return;
             const img = new Image();
-            img.onload=()=>{ this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height); this.ctx.drawImage(img,0,0,this.canvas.width,this.canvas.height); };
+            const page = this.page;
+            img.onload=()=>{ if (this.page !== page) return; this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height); this.ctx.drawImage(img,0,0,this.canvas.width,this.canvas.height); };
             img.src=prev;
         },
         clearTeacherCanvas() {
@@ -1337,41 +1333,12 @@ function gradeQuestion(qIdx) {
             document.addEventListener('touchmove',onMove,{passive:false}); document.addEventListener('touchend',onUp);
         },
         saveOverlayForPage() {
-            if(!this.canvas||!this.ctx)return;
+            if (!this.canvas || !this.ctx || this.loadingOverlayPage === this.page) return;
             const p=this.page-1;
             if(!GRADE_STATE[this.qIdx])GRADE_STATE[this.qIdx]={};
             GRADE_STATE[this.qIdx][p] = {canvas: compressCanvas(this.canvas), textBoxes: this.teacherBoxes[p]||[]};
         },
-        onPageChange() {
-            this.$nextTick(() => {
-                if (!this.canvas || !this.ctx) return;
-                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-                this.drawStudentCanvas();
-                const p=this.page-1;
-                const saved = GRADE_STATE[this.qIdx]?.[p];
-                if(saved && saved.canvas && this.ctx) {
-                    const img = new Image();
-                    img.onload=()=>{
-                        if (this.page - 1 !== p) return;
-                        this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);
-                        this.ctx.drawImage(img,0,0,this.canvas.width,this.canvas.height);
-                        if (saved.canvas.startsWith('data:image/jpeg')) {
-                            const imageData = this.ctx.getImageData(0,0,this.canvas.width,this.canvas.height);
-                            const d = imageData.data;
-                            for (let i = 0; i < d.length; i += 4) {
-                                const r=d[i], g=d[i+1], b=d[i+2];
-                                if (r<20 && g<20 && b<20) { d[i+3]=0; }
-                                else if (r<60 && g<60 && b<60) { d[i+3]=Math.round((r+g+b)/3*255/60); }
-                            }
-                            this.ctx.putImageData(imageData,0,0);
-                        }
-                    };
-                    img.src=saved.canvas;
-                } else {
-                    this.restoreSavedOverlay();
-                }
-            });
-        },
+        onPageChange() { this.redrawOverlays(); },
         _getToolZone(lx, ly) {
           if (this.showRuler) {
             const rx=this.rulerX, ry=this.rulerY, rw=this.rulerWidth, rh=rw*50/400;

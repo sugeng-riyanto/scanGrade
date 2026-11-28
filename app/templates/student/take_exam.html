@@ -5032,6 +5032,7 @@ function examApp(duration, totalQ) {
                     const ncssH = r.height;
                     if (c && ncssW > 0 && nnatW > 0 && (c.width !== nnatW || c.height !== nnatH)) {
                         const old = c.toDataURL();
+                        const page = this.page;
                         c.width = nnatW;
                         c.height = nnatH;
                         c.style.width = ncssW + 'px';
@@ -5039,7 +5040,12 @@ function examApp(duration, totalQ) {
                         const cx = c.getContext('2d');
                         cx.lineCap = 'round'; cx.lineJoin = 'round';
                         const img = new Image();
-                        img.onload = () => { cx.drawImage(img, 0, 0, c.width, c.height); };
+                        img.onload = () => {
+                            if (this.currentQ === i && this.page === page
+                                    && c.width === nnatW && c.height === nnatH) {
+                                cx.drawImage(img, 0, 0, c.width, c.height);
+                            }
+                        };
                         img.src = old;
                     }
                 }
