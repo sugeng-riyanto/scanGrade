@@ -803,9 +803,9 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
             <div class="w-14 h-14 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl">
                 <i class="fas fa-eye-slash"></i>
             </div>
-            <h2 class="mt-4 text-lg font-extrabold text-surface-800" x-text="fullscreenRequired && !examFullscreen ? t('Layar Penuh Diperlukan','Fullscreen Required') : t('Anda Meninggalkan Ujian','You Left the Exam')"></h2>
+            <h2 class="mt-4 text-lg font-extrabold text-surface-800" x-text="maximizeRequired && !examMaximized ? t('Maksimalkan Jendela Browser','Maximize Your Browser') : t('Anda Meninggalkan Ujian','You Left the Exam')"></h2>
             <p class="mt-1 text-sm text-surface-500 font-medium"
-               x-text="fullscreenRequired && !examFullscreen ? t('Gunakan layar penuh selama ujian. Mengecilkan jendela atau keluar dari layar penuh dicatat sebagai pelanggaran.','Stay in fullscreen during the exam. Minimizing the window or leaving fullscreen is recorded as a violation.') : t('Pindah tab atau membuka aplikasi lain selama ujian tidak diizinkan, jadi soal diburamkan sampai Anda kembali.','Switching tabs or opening another application during the exam is not allowed, so the questions are blurred until you come back.')"></p>
+               x-text="maximizeRequired && !examMaximized ? t('Klik tombol Maximize browser atau maksimalkan jendela dari menu sistem untuk melanjutkan ujian.','Use the browser Maximize button or the system window menu to continue the exam.') : t('Pindah tab atau membuka aplikasi lain selama ujian tidak diizinkan, jadi soal diburamkan sampai Anda kembali.','Switching tabs or opening another application during the exam is not allowed, so the questions are blurred until you come back.')"></p>
             <!-- The countdown, and the reason this panel is not an instant fine.
                  Shown only while a chance is actually being spent: when the
                  chances are gone the absence is charged on sight, and a clock
@@ -829,12 +829,10 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                x-text="t('Kejadian ini dicatat sebagai pelanggaran.','This event is recorded as a violation.')"></p>
             <p x-show="violationCount > 0" class="mt-3 text-xs font-bold text-amber-700"
                x-text="t('Pelanggaran','Violations') + ': ' + violationCount + (totalPenalty > 0 ? ' · ' + t('total penalti','total penalty') + ': -' + totalPenalty + ' ' + t('poin','points') : '')"></p>
-            <button type="button" @click="returnToExam()"
+            <button type="button" @click="returnToExam()" x-show="!maximizeRequired || examMaximized"
                     class="mt-5 w-full bg-primary-600 hover:bg-primary-700 text-white py-3 rounded-xl font-extrabold shadow-lg transition">
-                <i class="fas fa-eye mr-1"></i> <span x-text="fullscreenRequired && !examFullscreen ? t('Masuk Layar Penuh','Enter Fullscreen') : t('Kembali ke Ujian','Back to the Exam')"></span>
+                <i class="fas fa-eye mr-1"></i> <span x-text="t('Kembali ke Ujian','Back to the Exam')"></span>
             </button>
-            <p x-show="fullscreenFailed" class="mt-3 text-xs font-bold text-rose-600"
-               x-text="t('Browser gagal membuka layar penuh. Silakan coba lagi.','The browser could not enter fullscreen. Please try again.')"></p>
             <p class="mt-3 text-[11px] text-surface-400 font-semibold"
                x-text="t('Waktu ujian tetap berjalan selama layar ini tampil.','The exam clock keeps running while this screen is up.')"></p>
         </div>
@@ -1069,7 +1067,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                  with the numbers the countdown actually uses. A rule
                                  discovered mid-exam is not a rule the student
                                  accepted. -->
-                            <li x-show="!fullscreenCapable"><span x-text="t('Kesempatan kembali','A second chance')"></span>: <strong x-text="t('{{ away_grace_seconds }} detik untuk kembali tanpa dicatat','{{ away_grace_seconds }} seconds to come back without being recorded')"></strong><span x-text="t(', maksimal {{ away_grace_chances }} kali per ujian. Soal tetap dikaburkan selama Anda pergi.','; at most {{ away_grace_chances }} times per exam. The paper stays blurred while you are away.')"></span></li>
+                            <li x-show="!maximizeCapable"><span x-text="t('Kesempatan kembali','A second chance')"></span>: <strong x-text="t('{{ away_grace_seconds }} detik untuk kembali tanpa dicatat','{{ away_grace_seconds }} seconds to come back without being recorded')"></strong><span x-text="t(', maksimal {{ away_grace_chances }} kali per ujian. Soal tetap dikaburkan selama Anda pergi.','; at most {{ away_grace_chances }} times per exam. The paper stays blurred while you are away.')"></span></li>
                             <li><span x-text="t('Pelanggaran ke-1','Violation 1')"></span>: <strong class="text-amber-600" x-text="t('Peringatan','Warning')"></strong> <span x-text="t('(0 poin)','(0 points)')"></span></li>
                             <li><span x-text="t('Pelanggaran ke-2','Violation 2')"></span>: <strong class="text-red-500">-<span x-text="antiCheat.penalty_per_violation"></span> <span x-text="t('poin','points')"></span></strong> <span x-text="t('per pelanggaran','per violation')"></span></li>
                             <li><span x-text="t('Pelanggaran ke-3','Violation 3')"></span>: <strong class="text-red-500">-<span x-text="antiCheat.penalty_per_violation*2"></span> <span x-text="t('poin','points')"></span></strong> <span x-text="t('per pelanggaran','per violation')"></span></li>
@@ -1080,7 +1078,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                         </ul>
                     </div>
                 </template>
-                <p x-show="antiCheat.enabled && fullscreenCapable"><i class="fas fa-expand text-primary-500 mr-1.5"></i><span x-text="t('Gunakan layar penuh. Pindah tab, minimize, dan keluar dari layar penuh dicatat sebagai pelanggaran selama ujian.','Use fullscreen. Switching tabs, minimizing, and leaving fullscreen are recorded as violations during the exam.')"></span></p>
+                <p x-show="antiCheat.enabled && maximizeCapable"><i class="fas fa-expand text-primary-500 mr-1.5"></i><span x-text="t('Maksimalkan jendela browser. Pindah tab, minimize, dan mengecilkan jendela dicatat sebagai pelanggaran selama ujian.','Maximize the browser window. Switching tabs, minimizing, and restoring the window down are recorded as violations during the exam.')"></span></p>
                 <template x-if="antiCheat.block_right_click">
                     <p><i class="fas fa-mouse-pointer text-primary-500 mr-1.5"></i><span x-text="t('Klik kanan dinonaktifkan','Right-click is disabled')"></span></p>
                 </template>
@@ -3286,12 +3284,9 @@ function examApp(duration, totalQ) {
         // the tab in front the only one that counts, and this flag follows the
         // same rule (see the visibility handler in setupAntiCheat).
         awayBlurred: false,
-        fullscreenCapable: document.fullscreenEnabled
-            && typeof document.documentElement.requestFullscreen === 'function'
-            && window.matchMedia('(hover: hover) and (pointer: fine)').matches,
-        fullscreenRequired: false,
-        examFullscreen: false,
-        fullscreenFailed: false,
+        maximizeCapable: window.matchMedia('(any-hover: hover) and (any-pointer: fine)').matches,
+        maximizeRequired: false,
+        examMaximized: false,
         // ─── The second chance ────────────────────────────────────────────────
         // An absence starts a countdown instead of costing a point — see
         // startAwayGrace(). `graceUsed` counts the returns this sitting has
@@ -3804,19 +3799,9 @@ function examApp(duration, totalQ) {
             // infer it from a penalty that should not be there.
             this._ev('orientation_shift');
         },
-        async returnToExam() {
-            if (this.fullscreenRequired && !this.examFullscreen) {
-                this.fullscreenFailed = false;
-                try {
-                    await document.documentElement.requestFullscreen();
-                    this.examFullscreen = document.fullscreenElement === document.documentElement;
-                    if (!this.examFullscreen) return;
-                } catch (error) {
-                    this.fullscreenFailed = true;
-                    return;
-                }
-            }
-            if (this.fullscreenRequired && !this._awayIsOver()) return;
+        returnToExam() {
+            if (this.maximizeRequired && !this.examMaximized) return;
+            if (this.maximizeRequired && !this._awayIsOver()) return;
             this.endAway();
             this.awayBlurred = false;
         },
@@ -3859,8 +3844,8 @@ function examApp(duration, totalQ) {
             if (this.graceLeft > 0) return;  // a countdown is already this absence
             if (this.awayCharged) return;    // this absence has already cost a point
             if (!this.awaySince) this.awaySince = since || Date.now();
-            if (this.fullscreenRequired || this._graceChancesLeft() <= 0) {
-                // Desktop fullscreen departures and exhausted grace chances
+            if (this.maximizeRequired || this._graceChancesLeft() <= 0) {
+                // Desktop window departures and exhausted grace chances
                 // both use the same immediate charge.
                 this._chargeAway(kind, trigger);
                 return;
@@ -3895,7 +3880,7 @@ function examApp(duration, totalQ) {
         // pair here is what makes the *next* absence a new one instead of a
         // continuation of this one.
         endAway() {
-            if (this.fullscreenRequired && this.awayBlurred && !this.examFullscreen) return;
+            if (this.maximizeRequired && this.awayBlurred && !this.examMaximized) return;
             if (this.graceLeft > 0 && !this.awayCharged) this._spendGrace();
             this._clearGraceTimer();
             this.graceLeft = 0;
@@ -4036,15 +4021,24 @@ function examApp(duration, totalQ) {
         dismissAwayNotice() {
             this.awayNoticeMinutes = 0;
         },
+        isExamWindowMaximized() {
+            // The web platform exposes window dimensions rather than native
+            // window state. Allow for OS window borders and fractional scaling.
+            const borderAllowance = 16;
+            return window.outerWidth >= screen.availWidth - borderAllowance
+                && window.outerHeight >= screen.availHeight - borderAllowance;
+        },
         setupAntiCheat() {
-            // Touch devices retain the existing grace period for app interruptions.
-            this.fullscreenRequired = this.fullscreenCapable;
-            if (this.fullscreenRequired) {
-                document.addEventListener('fullscreenchange', () => {
-                    const wasFullscreen = this.examFullscreen;
-                    this.examFullscreen = document.fullscreenElement === document.documentElement;
-                    if (wasFullscreen && !this.examFullscreen) {
-                        this.startAwayGrace('focus_lost', 'fullscreen_exit');
+            // Touch-only devices retain the grace period for app interruptions.
+            this.maximizeRequired = this.maximizeCapable;
+            if (this.maximizeRequired) {
+                this.examMaximized = this.isExamWindowMaximized();
+                window.addEventListener('resize', () => {
+                    if (document.hidden) return;
+                    const wasMaximized = this.examMaximized;
+                    this.examMaximized = this.isExamWindowMaximized();
+                    if (wasMaximized && !this.examMaximized) {
+                        this.startAwayGrace('focus_lost', 'window_restore_down');
                     }
                 });
             }
@@ -4065,8 +4059,8 @@ function examApp(duration, totalQ) {
             document.addEventListener('visibilitychange', () => {
                 if (this.submitted) return;
                 if (document.hidden) {
-                    if (this.fullscreenRequired) {
-                        if (this.examFullscreen) {
+                    if (this.maximizeRequired) {
+                        if (this.examMaximized) {
                             this.startAwayGrace('tab_switch', 'visibilitychange');
                         }
                         return;
@@ -4086,10 +4080,11 @@ function examApp(duration, totalQ) {
                         this.startAwayGrace('tab_switch', 'visibilitychange', gone);
                     }, 1500);
                 } else {
+                    if (this.maximizeRequired) this.examMaximized = this.isExamWindowMaximized();
                     if (this._blurTimer) { clearTimeout(this._blurTimer); this._blurTimer = null; }
                     // Back at the paper. A countdown still running is one the
                     // student beat, so it is spent here rather than waited out.
-                    if (!this.fullscreenRequired && this._awayIsOver()) this.endAway();
+                    if (!this.maximizeRequired && this._awayIsOver()) this.endAway();
                     this.claimExamFocus();
                 }
             });
@@ -4134,7 +4129,7 @@ function examApp(duration, totalQ) {
                     if (!this._isFocusTab || this.submitted || document.hidden) return;
                     if (document.hasFocus()) return; // focus may return without a focus event
                     if (examTouchScrollAt > gone) return;
-                    if (this.fullscreenRequired && !this.examFullscreen) return;
+                    if (this.maximizeRequired && !this.examMaximized) return;
                     this.startAwayGrace('focus_lost', 'window_blur', gone);
                 }, 1500);
             });
@@ -4144,7 +4139,7 @@ function examApp(duration, totalQ) {
                 if (this._blurTimer) { clearTimeout(this._blurTimer); this._blurTimer = null; }
                 // The student is back in the exam window: the absence is over, so
                 // nothing is left to time out.
-                if (!this.fullscreenRequired) this.endAway();
+                if (!this.maximizeRequired) this.endAway();
             });
             this.watchOrientation();
             if (this.antiCheat.block_right_click) {
@@ -4592,7 +4587,7 @@ function examApp(duration, totalQ) {
         // say who they are, with no way to quiet the alerts.
         get paperBlocked() {
             return !this.submitted && (this.awayBlurred
-                || (this.fullscreenRequired && !this.examFullscreen));
+                || (this.maximizeRequired && !this.examMaximized));
         },
         // The strip is lifted for the away panel and for the terms agreement:
         // the agreement is the first screen of the sitting, and the language control

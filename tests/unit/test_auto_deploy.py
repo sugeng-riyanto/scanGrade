@@ -2879,8 +2879,8 @@ def _markers() -> dict:
     smoke = _smoke_module()
     template = TAKE_EXAM.read_text(encoding="utf-8")
     markers = {
-        "FULLSCREEN_WORDS": smoke.FULLSCREEN_WORDS,
-        "FULLSCREEN_WATCH": smoke.FULLSCREEN_WATCH,
+        "MAXIMIZE_WORDS": smoke.MAXIMIZE_WORDS,
+        "MAXIMIZE_WATCH": smoke.MAXIMIZE_WATCH,
         "AWAY_PANEL": smoke.AWAY_PANEL,
         "AWAY_WORDS": smoke.AWAY_WORDS,
         "FOCUS_WATCH": smoke.FOCUS_WATCH,
@@ -2915,7 +2915,7 @@ def _sitting(exam_id: str = EXAM_ID, **overrides) -> str:
         **_markers(),
     }
     parts.update(overrides)
-    order = ("open", "config", "grace", "FULLSCREEN_WORDS", "FULLSCREEN_WATCH",
+    order = ("open", "config", "grace", "MAXIMIZE_WORDS", "MAXIMIZE_WATCH",
              "AWAY_PANEL", "AWAY_WORDS", "FOCUS_WATCH", "AWAY_WATCH")
     return ("<html><body>" + "".join(parts[name] for name in order)
             + "</body></html>")
@@ -2966,7 +2966,7 @@ def test_smoke_opens_the_demo_exam_and_reads_both_panels():
 
 
 @pytest.mark.parametrize("case", [
-    "FULLSCREEN_WORDS", "FULLSCREEN_WATCH", "AWAY_PANEL", "AWAY_WORDS",
+    "MAXIMIZE_WORDS", "MAXIMIZE_WATCH", "AWAY_PANEL", "AWAY_WORDS",
     "FOCUS_WATCH", "AWAY_WATCH",
 ])
 def test_the_exam_check_bites_when_the_page_loses_a_panel(case):

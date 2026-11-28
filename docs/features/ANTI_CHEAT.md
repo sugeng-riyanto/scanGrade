@@ -1,6 +1,6 @@
 # Anti-Cheat System
 
-Saat anti-cheat aktif, browser desktop yang mendukung Fullscreen API mewajibkan layar penuh. Minimize dan keluar dari layar penuh langsung dihitung sebagai pelanggaran. Rotasi dicatat sebagai informasi sesi.
+Saat anti-cheat aktif, browser desktop memerlukan jendela yang dimaksimalkan. Minimize dan Restore Down langsung dihitung sebagai pelanggaran. Rotasi dicatat sebagai informasi sesi.
 
 ## Yang Dimonitor
 
@@ -8,7 +8,7 @@ Saat anti-cheat aktif, browser desktop yang mendukung Fullscreen API mewajibkan 
 |-------|---------|------|
 | **Pindah tab, aplikasi, atau minimize** | `visibilitychange` (langsung dalam mode desktop, dengan masa tenggang pada perangkat lain) | Layar soal dikaburkan + penalti bertahap |
 | **Beralih ke jendela lain** (`focus_lost`) | `window` blur + timer 1.5s, hanya saat halaman **tidak** hidden | Layar soal dikaburkan + tangga penalti yang sama |
-| **Keluar dari layar penuh di desktop** | `fullscreenchange` | Soal dikaburkan sampai layar penuh dipulihkan. Kejadian masuk tangga penalti sebagai `focus_lost` dengan pemicu `fullscreen_exit`. |
+| **Restore Down di desktop** | `resize` + ukuran jendela dibandingkan area layar yang tersedia | Soal dikaburkan sampai jendela dimaksimalkan kembali. Kejadian masuk tangga penalti sebagai `focus_lost` dengan pemicu `window_restore_down`. |
 | **Rotasi layar** | `matchMedia("(orientation: portrait)")` + `orientationchange` | Dicatat (`orientation_shift`), **tidak** dihukum — lihat [Rotasi layar](#rotasi-layar-bukan-pelanggaran) |
 | **Klik kanan** | `contextmenu` | Diblokir |
 | **Copy/Paste** | `copy`, `cut`, `paste` event | Diblokir |
@@ -22,7 +22,7 @@ Sebelum ini jalur blur jendela hanya menulis satu baris `console.log`: browser y
 
 ## Kesempatan Kembali (Second Chance)
 
-Pada perangkat yang tidak menjalankan mode layar penuh desktop, perpindahan fokus dan visibilitas memakai kesempatan kembali. Layar soal dikaburkan **segera** — proteksi tidak pernah menunggu — lalu panel menghitung mundur:
+Pada perangkat yang tidak menjalankan mode maximize desktop, perpindahan fokus dan visibilitas memakai kesempatan kembali. Layar soal dikaburkan **segera** — proteksi tidak pernah menunggu — lalu panel menghitung mundur:
 
 | Angka | Nilai | Konstanta |
 |-------|-------|-----------|
@@ -121,7 +121,7 @@ Jam yang ditampilkan adalah `created_at` dari server, bukan waktu yang dihitung 
 
 ## Diverifikasi setiap rilis
 
-Gate 4 membuka ujian demo sebagai murid dan memeriksa halaman ujian, konfigurasi anti-cheat, panel absen, hitung mundur dari server, serta pemantau visibilitas dan fokus. Gate juga memeriksa aturan dan pemantau layar penuh desktop.
+Gate 4 membuka ujian demo sebagai murid dan memeriksa halaman ujian, konfigurasi anti-cheat, panel absen, hitung mundur dari server, serta pemantau visibilitas dan fokus. Gate juga memeriksa aturan dan pemantau ukuran jendela desktop.
 
 ## Rotasi layar bukan pelanggaran
 
