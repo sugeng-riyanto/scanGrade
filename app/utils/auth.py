@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 import time
-from flask import g, request, jsonify, current_app, redirect, flash
+from flask import g, request, jsonify, current_app, redirect, flash, url_for
 from supabase import Client
 
 from app.utils.auth_messages import auth_error, first
@@ -1030,6 +1030,8 @@ def _unauthorized(message=None):
     # The door that matches the reader. On an idle or absolute timeout
     # ``_apply_session`` has already run, so the role is in hand; when the token
     # itself could not be resolved the URL being opened still says whose it was.
+    if request.method == "GET" and request.endpoint == "admin.registration_request_detail":
+        return redirect(url_for("auth.sign_in", next=request.full_path.rstrip("?")))
     return redirect(login_door_for(g.get("user_role"), request.path))
 
 

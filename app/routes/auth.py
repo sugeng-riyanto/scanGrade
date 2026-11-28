@@ -1,8 +1,10 @@
 from datetime import datetime, timezone
 import logging
 import os
+import re
 import threading
 import time
+from uuid import uuid4
 from flask import Blueprint, request, jsonify, g, session, render_template, redirect, url_for, make_response, current_app, flash
 from app.utils.auth import (login_required, get_supabase, get_auth_client, get_auth_admin,
                             find_auth_user_by_email, invalidate_session, set_auth_cookie,
@@ -161,6 +163,7 @@ def register():
     try:
         # Build payload with only columns we know exist
         req_data = {
+            "id": str(uuid4()),
             "school_name": school_name,
             "npsn": npsn,
             "requester_name": position,
@@ -200,6 +203,14 @@ def register():
         _send_email(email, mail["subject"], mail["html"], html=True, text=mail["text"])
     except Exception as e:
         logger.warning("Registration acknowledgement to %s not sent: %s", email, e)
+
+    try:
+        from app.services.notification_service import notify_new_registration
+
+        review_path = url_for("admin.registration_request_detail", request_id=req_data["id"])
+        notify_new_registration(school_name=school_name, npsn=npsn, review_path=review_path)
+    except Exception:
+        logger.exception("Could not notify super admins about registration %s", req_data["id"])
 
     return render_template("auth/register_success.html", email=email)
 
@@ -609,6 +620,12 @@ def _sign_in():
 
         # Their own home, through the one mapping that owns that question.
         redirect_url = dashboard_for(role)
+        review = request.form.get("next", "")
+        if role == "super_admin" and re.fullmatch(
+            r"/admin/registration-requests/[0-9a-f-]{36}(?:\?decision=(?:approve|reject))?",
+            review,
+        ):
+            redirect_url = review
         resp = make_response(redirect(redirect_url))
         # A flash left over from a session that has just ended describes a state
         # the user is no longer in. The login page is where it belongs, and it is
