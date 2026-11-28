@@ -371,6 +371,7 @@ EXEMPT = {
     # resolve — a school belongs to no school year.
     "super_bp /schools/create": "a school and its admin account, not a year's data",
     "super_bp /schools/<school_id>/edit": "a school's name and NPSN, not a year's data",
+    "super_bp /schools/<school_id>/navigation": "menu visibility for the school and its roles across academic years",
     "super_bp /schools/<school_id>/status": "a school's active flag, not a year's data",
     "super_bp /schools/<school_id>/admin": "an admin account's address and jabatan",
     "super_bp /api/user/<user_id>/position": "an account's jabatan label, not a year's marks",

@@ -93,7 +93,7 @@ EXPECTED: dict[str, list[tuple[str, list[str]]]] = {
                     "/super-admin/reset-school-data"]),
     ],
     "murid": [
-        ("Utama", ["/student/dashboard"]),
+        ("Utama", ["/student/dashboard", "/student/subjects"]),
         ("Ujian", ["/student/exams", "/student/results"]),
         ("Panduan", ["/guide/skor"]),
         ("Komunikasi", ["/student/comms"]),

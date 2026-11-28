@@ -8,6 +8,9 @@
         <h1 class="text-2xl font-extrabold text-surface-800">Tampilan menu {{ school.name }}</h1>
         <p class="text-surface-500">NPSN {{ school.npsn }}</p>
     </div>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p role="status" class="rounded-lg bg-emerald-50 p-3 text-emerald-700">{{ message }}</p>
+    {% endfor %}
     <form method="post" class="space-y-5">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         {% for role, role_label in roles.items() %}
