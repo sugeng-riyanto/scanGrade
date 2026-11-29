@@ -88,3 +88,16 @@ def test_import_rejects_wrong_revision_wrong_type_duplicate_and_formula():
     assert not answers
     assert len(issues) == 10
     assert all("versi lain" in issue for issue in issues)
+
+
+def test_english_package_returns_a_different_workbook_name_with_the_same_import_contract():
+    exam = _exam()
+    with ZipFile(exchange.export_package(exam, language="en")) as package:
+        prompt = package.read("Prompt_AI.txt").decode()
+        assert "Answer_Key_EN.xlsx" in prompt
+        assert "in English" in prompt
+        book = load_workbook(BytesIO(package.read("Answer_Key_Template.xlsx")))
+    book[exchange.SHEET]["E2"] = "D"
+    answers, issues = exchange.read_import(_save(book), exam)
+    assert answers == {"0": "D"}
+    assert not issues
