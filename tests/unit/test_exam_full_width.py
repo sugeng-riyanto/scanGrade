@@ -37,7 +37,7 @@ TEMPLATES = ROOT / "app" / "templates"
 
 #: The wrapper `base.html` builds, as one source line — the element both the cap
 #: and the hook are supposed to be on.
-WRAPPER_LINE = re.compile(r"<div class=\"([^\"]*max-w-7xl[^\"]*)\"")
+WRAPPER_LINE = re.compile(r"<div class=\"([^\"]*max-w-7xl[^\"]*)\">\s*\{% block content %\}")
 
 
 #: Comments are read out before anything is asserted against the stylesheet, and
