@@ -1,6 +1,8 @@
 """Teacher copies of saved questions and answer keys."""
+from base64 import b64encode
 from dataclasses import dataclass
 from io import BytesIO
+import json
 from math import ceil
 from pathlib import Path
 import re
@@ -10,14 +12,17 @@ from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.drawing.image import Image as ExcelImage
 from openpyxl.styles import Alignment, Font, PatternFill
+from PIL import Image
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Image as PdfImage, Paragraph, SimpleDocTemplate, Spacer
 
+from app.services import answer_key_visuals as visuals
 from app.services import question_types as qt
 from app.services.answer_key_exchange import mapping, question_types_for_exam
 
 MIME_TYPES = {
+    "qmd": "text/markdown; charset=utf-8",
     "md": "text/markdown; charset=utf-8",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pdf": "application/pdf",
@@ -165,6 +170,10 @@ def _rows(exam, source_pdf, pdf_path):
     return rows
 
 
+def image_url(png):
+    return "data:image/png;base64," + b64encode(png).decode("ascii")
+
+
 def _xlsx(title, rows, source):
     workbook = Workbook()
     sheet = workbook.active
@@ -178,17 +187,37 @@ def _xlsx(title, rows, source):
         sheet.column_dimensions[column].width = width
     for cell in sheet[2]:
         cell.fill = PatternFill("solid", fgColor="1C3859")
-        cell.font = Font(bold=True, color="FFFFFF")
+        cell.font = Font(name="Aptos", bold=True, color="FFFFFF")
     for row in rows:
         values = row.cells()
         sheet.append(values)
         for cell in sheet[sheet.max_row][1:]:
             cell.data_type = "s"
+            cell.font = Font(name="Aptos", size=11)
             cell.alignment = Alignment(wrap_text=True, vertical="top")
         line_count = max(sum(max(1, ceil(len(line) / width)) for line in text.split("\n"))
                          for text, width in zip(values[1:], (23, 66, 48, 57, 22)))
         sheet.row_dimensions[sheet.max_row].height = min(360, max(30, line_count * 16))
     sheet.auto_filter.ref = f"A2:F{sheet.max_row}"
+    figures = None
+    next_row = 1
+    for row in rows:
+        for block in (*_question_blocks(row), row.answer):
+            for caption, png in visuals.blocks(block):
+                if png is None:
+                    continue
+                if figures is None:
+                    figures = workbook.create_sheet("Rumus dan Grafik")
+                    figures.column_dimensions["A"].width = 90
+                label = figures.cell(next_row, 1, f"Soal {row.number} · {caption[:200]}")
+                label.alignment = Alignment(wrap_text=True)
+                figures.row_dimensions[next_row].height = 32
+                image = ExcelImage(BytesIO(png))
+                scale = min(1, 620 / image.width)
+                image.width *= scale
+                image.height *= scale
+                figures.add_image(image, f"A{next_row + 1}")
+                next_row += ceil(image.height / 20) + 3
     if source:
         paper = workbook.create_sheet("PDF asli")
         start = 1
@@ -219,13 +248,25 @@ def _question_blocks(row):
         yield row.source
 
 
-def _md(title, rows, source):
+def _md(title, rows, source, *, quarto=False):
     sections = [f"# Soal dan Jawaban · {title}"]
+    if quarto:
+        sections = ["---\n"
+                    f"title: {json.dumps(title, ensure_ascii=False)}\n"
+                    "lang: id\nformat: html\nexecute:\n  enabled: false\n---"]
+
+    def markup(text):
+        return visuals.markdown(text, image_url, quarto=quarto)
+
     for row in rows:
         sections.append(f"## Soal {row.number} · {row.kind}")
-        sections.extend(_question_blocks(row))
-        sections.extend((f"### Jawaban {row.number}", row.answer))
+        sections.extend(map(markup, _question_blocks(row)))
+        sections.extend((f"### Jawaban {row.number}", markup(row.answer)))
     return BytesIO(("\n\n".join(sections) + "\n").encode("utf-8"))
+
+
+def _qmd(title, rows, source):
+    return _md(title, rows, source, quarto=True)
 
 
 def _images(row, source):
@@ -234,24 +275,49 @@ def _images(row, source):
 
 
 def _pdf(title, rows, source):
+    from matplotlib import get_data_path
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    fonts = Path(get_data_path()) / "fonts" / "ttf"
+    pdfmetrics.registerFont(TTFont("ReportSans", str(fonts / "DejaVuSans.ttf")))
+    pdfmetrics.registerFont(TTFont("ReportSans-Bold", str(fonts / "DejaVuSans-Bold.ttf")))
     output = BytesIO()
     styles = getSampleStyleSheet()
+    styles["BodyText"].fontName = "ReportSans"
+    for name in ("Title", "Heading2", "Heading3", "Heading4"):
+        styles[name].fontName = "ReportSans-Bold"
 
     def paragraph(text, style):
         return Paragraph(escape(text).replace("\n", "<br/>"), styles[style])
+
+    def add_block(text):
+        for part, png in visuals.blocks(text):
+            if png is None:
+                if part.strip():
+                    story.append(paragraph(part, "BodyText"))
+                continue
+            figure = PdfImage(BytesIO(png))
+            scale = min(440 / figure.imageWidth, 320 / figure.imageHeight, .49)
+            figure.drawWidth = figure.imageWidth * scale
+            figure.drawHeight = figure.imageHeight * scale
+            figure.hAlign = "LEFT"
+            story.append(figure)
+        story.append(Spacer(1, 5))
 
     story = [paragraph("Soal dan Jawaban", "Title"), paragraph(title, "Heading2")]
     for row in rows:
         story.append(paragraph(f"Soal {row.number} · {row.kind}", "Heading3"))
         for block in _question_blocks(row):
-            story.extend((paragraph(block, "BodyText"), Spacer(1, 5)))
+            add_block(block)
         for image in _images(row, source):
             figure = PdfImage(image)
             scale = min(440 / figure.imageWidth, 645 / figure.imageHeight)
             figure.drawWidth = figure.imageWidth * scale
             figure.drawHeight = figure.imageHeight * scale
             story.append(figure)
-        story.extend((paragraph(f"Jawaban {row.number}", "Heading4"), paragraph(row.answer, "BodyText")))
+        story.append(paragraph(f"Jawaban {row.number}", "Heading4"))
+        add_block(row.answer)
     appendix = source and not all(row.clips for row in rows)
     if appendix:
         story.append(paragraph("PDF asli disertakan di lampiran karena batas tiap soal tidak dapat dipastikan.", "BodyText"))
@@ -267,26 +333,39 @@ def _pdf(title, rows, source):
 
 def _docx(title, rows, source):
     from docx import Document
-    from docx.shared import Inches
-    from PIL import Image
+    from docx.shared import Inches, Pt
 
     doc = Document()
+    normal = doc.styles["Normal"]
+    normal.font.name = "Aptos"
+    normal.font.size = Pt(11)
     doc.add_heading("Soal dan Jawaban", 0)
     doc.add_heading(title, 1)
-    def add_picture(image):
+
+    def add_picture(image, max_width=6):
         with Image.open(image) as dimensions:
             width, height = dimensions.size
         image.seek(0)
-        doc.add_picture(image, width=Inches(min(6, 7.8 * width / height)))
+        doc.add_picture(image, width=Inches(min(max_width, 7.8 * width / height)))
+
+    def add_block(text):
+        for part, png in visuals.blocks(text):
+            if png is None:
+                if part.strip():
+                    doc.add_paragraph(part)
+            else:
+                with Image.open(BytesIO(png)) as image:
+                    width = image.width
+                add_picture(BytesIO(png), max_width=min(6, width / 145))
 
     for row in rows:
         doc.add_heading(f"Soal {row.number} · {row.kind}", 2)
         for block in _question_blocks(row):
-            doc.add_paragraph(block)
+            add_block(block)
         for image in _images(row, source):
             add_picture(image)
         doc.add_heading(f"Jawaban {row.number}", 3)
-        doc.add_paragraph(row.answer)
+        add_block(row.answer)
     if source and not all(row.clips for row in rows):
         for number, page in enumerate(source, 1):
             doc.add_page_break()
@@ -297,10 +376,9 @@ def _docx(title, rows, source):
     return output
 
 
-def export(exam, format_name, pdf_path=None):
+def render_report(exam, render, pdf_path=None):
     import fitz
 
-    render = {"md": _md, "xlsx": _xlsx, "pdf": _pdf, "docx": _docx}[format_name]
     title = _text(exam.get("title")) or "Ujian"
     if pdf_path:
         try:
@@ -313,5 +391,11 @@ def export(exam, format_name, pdf_path=None):
             output = render(title, _rows(exam, source, pdf_path), source)
     else:
         output = render(title, _rows(exam, None, None), None)
+    return output
+
+
+def export(exam, format_name, pdf_path=None):
+    render = {"md": _md, "qmd": _qmd, "xlsx": _xlsx, "pdf": _pdf, "docx": _docx}[format_name]
+    output = render_report(exam, render, pdf_path)
     output.seek(0)
     return output

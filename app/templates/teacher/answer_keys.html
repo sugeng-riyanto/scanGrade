@@ -64,12 +64,59 @@
         <div class="space-y-3 mt-3">
             <p class="text-sm text-gray-500"><span x-text="t('Simpan kunci manual atau konfirmasi hasil impor dengan Simpan &amp; Hitung Ulang sebelum mengunduh.','Save manual keys or confirm imported keys with Save &amp; Recalculate before downloading.')">Save manual keys or confirm imported keys with Save &amp; Recalculate before downloading.</span></p>
             <div class="flex flex-wrap gap-2">
-                {% for format in ('md', 'xlsx', 'pdf', 'docx') %}
+                {% for format in ('pdf', 'xlsx', 'docx', 'md', 'qmd') %}
                 <a class="btn btn-secondary" href="{{ url_for('teacher.answer_keys', exam_id=exam.id, download='saved-' ~ format) }}">
                     <span x-text="t('Unduh','Download')">Download</span> {{ format|upper }}
                 </a>
                 {% endfor %}
             </div>
+        </div>
+    </details>
+
+    <details class="card p-4 mb-4">
+        <summary class="font-bold cursor-pointer" x-text="t('Bagikan soal dan jawaban','Share questions and answers')">Share questions and answers</summary>
+        <div class="space-y-3 mt-3" x-data="{ copied: false }">
+            <p class="text-sm" x-text="t('Tautan publik menampilkan soal dan kunci yang terakhir disimpan kepada siapa pun yang memiliki tautan. Pilih Privat untuk menonaktifkan tautan.','Anyone with the public link can view the latest saved questions and answer key. Choose Private to disable the link.')"></p>
+            {% if share_token %}
+            <label class="block text-sm font-semibold" for="share-answer-key" x-text="t('Tautan publik','Public link')">Public link</label>
+            <input id="share-answer-key" x-ref="shareUrl" type="url" readonly
+                   class="block w-full rounded-xl border border-gray-200 px-3 py-2"
+                   value="{{ url_for('public.shared_answer_key', token=share_token, _external=True) }}">
+            {% endif %}
+            <form method="POST" class="flex flex-wrap gap-2">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                {% if share_token %}
+                <a class="btn btn-secondary" target="_blank" rel="noopener noreferrer"
+                   href="{{ url_for('public.shared_answer_key', token=share_token) }}"
+                   x-text="t('Buka di tab baru','Open in new tab')">Open in new tab</a>
+                <button type="button" class="btn btn-secondary"
+                        @click="navigator.clipboard.writeText($refs.shareUrl.value).then(() => copied = true).catch(() => { $refs.shareUrl.focus(); $refs.shareUrl.select(); })"
+                        x-text="copied ? t('Tautan disalin','Link copied') : t('Salin tautan','Copy link')">Copy link</button>
+                <button class="btn btn-primary" name="share_action" value="private"
+                        x-text="t('Jadikan privat','Make private')">Make private</button>
+                {% else %}
+                <a class="btn btn-secondary" target="_blank" rel="noopener noreferrer"
+                   href="{{ url_for('teacher.answer_keys', exam_id=exam.id, download='web') }}"
+                   x-text="t('Buka pratinjau privat di tab baru','Open private preview in new tab')">Open private preview in new tab</a>
+                <button class="btn btn-primary" name="share_action" value="public"
+                        x-text="t('Aktifkan tautan publik','Enable public link')">Enable public link</button>
+                {% endif %}
+            </form>
+        </div>
+    </details>
+
+    <details class="card p-4 mb-4">
+        <summary class="font-bold cursor-pointer" x-text="t('Cara menulis rumus dan grafik','How to enter formulas and charts')">How to enter formulas and charts</summary>
+        <div class="space-y-2 mt-3 text-sm">
+            <p x-text="t('Gunakan tanda dolar untuk LaTeX pada teks soal atau jawaban acuan. Untuk reaksi sederhana, gunakan perintah kimia seperti contoh.','Use dollar delimiters for LaTeX in question text or reference answers. For simple reactions, use the chemistry command shown here.')"></p>
+            <pre class="overflow-x-auto"><code>$x = \frac{-b\pm\sqrt{b^2-4ac}}{2a}$
+$F = ma$
+$\ce{2H2 + O2 -> 2H2O}$
+$\mathrm{Rp}\,1.250.000$</code></pre>
+            <p x-text="t('Tempel blok grafik pada baris tersendiri. Jenis grafik yang tersedia adalah garis, batang, dan sebar.','Paste the chart block on its own lines. Available chart types are line, bar, and scatter.')"></p>
+            <pre class="overflow-x-auto"><code>```chart
+{"type":"line","x":[1,2,3],"y":[5,8,13],"xlabel":"Bulan","ylabel":"Pendapatan (juta Rp)"}
+```</code></pre>
         </div>
     </details>
 

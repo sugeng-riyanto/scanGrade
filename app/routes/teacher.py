@@ -2929,10 +2929,18 @@ def answer_keys(exam_id):
         return redirect("/teacher/exams")
 
     from app.services import answer_key_exchange as exchange
+    from app.services import answer_key_sharing as sharing
 
     download = request.args.get("download", "")
+    if request.method == "GET" and download == "web":
+        try:
+            return sharing.preview(exam)
+        except ValueError as exc:
+            flash(failure.sentence(exc), "error")
+            return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
+
     if request.method == "GET" and download in (
-        "xlsx-package", "xlsx-template", "saved-xlsx", "saved-pdf", "saved-docx", "saved-md",
+        "xlsx-package", "xlsx-template", "saved-xlsx", "saved-pdf", "saved-docx", "saved-md", "saved-qmd",
     ):
         try:
             language = request.args.get("language", "id")
@@ -2964,6 +2972,23 @@ def answer_keys(exam_id):
         response.cache_control.private = True
         response.cache_control.no_store = True
         return response
+
+    if request.method == "POST" and "share_action" in request.form:
+        action = request.form["share_action"]
+        if action == "private":
+            sharing.revoke(supabase, exam_id)
+        elif action == "public":
+            from app.services import answer_key_report
+
+            try:
+                answer_key_report.render_report(exam, lambda *_: None)
+            except ValueError as exc:
+                flash(failure.sentence(exc), "error")
+            else:
+                sharing.publish(supabase, exam_id)
+        else:
+            return "Unknown share action", 400
+        return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
 
     if request.method == "POST" and "xlsx_action" in request.form:
         return _answer_key_workbook_post(supabase, exam)
@@ -3105,7 +3130,8 @@ def answer_keys(exam_id):
         })
 
     return render_template("teacher/answer_keys.html", exam=exam, questions=questions,
-                           option_letters=list(CHOICE_OPTIONS), workbook_prompts=exchange.PROMPTS)
+                           option_letters=list(CHOICE_OPTIONS), workbook_prompts=exchange.PROMPTS,
+                           share_token=sharing.token_for_exam(supabase, exam_id))
 
 
 #: The two resolutions a single-answer question with a multi-letter key can be

@@ -21,6 +21,22 @@ def _rate_limit(limit):
     return limiter.limit(limit) if limiter else (lambda f: f)
 
 
+@public_bp.route("/shared/answer-key/<token>")
+@_rate_limit("20 per minute")
+def shared_answer_key(token):
+    from app.services import answer_key_sharing as sharing
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        abort(404)
+    exam = sharing.shared_exam(get_supabase(), token)
+    if not exam:
+        abort(404)
+    try:
+        return sharing.preview(exam)
+    except (OSError, ValueError):
+        abort(404)
+
+
 @public_bp.route("/loaderio-51ecf273210e88abe9f24d4eb2dba2a8.html")
 def loaderio_verify():
     return "loaderio-51ecf273210e88abe9f24d4eb2dba2a8", 200, {"Content-Type": "text/plain"}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ title }} · ScanGrade</title>
+    <link rel="stylesheet" href="{{ asset_v('css/tailwind.css') }}">
+    <link rel="stylesheet" href="{{ asset_v('vendor/inter/inter.css') }}">
+    <link rel="stylesheet" href="{{ asset_v('css/answer-key-shared.css') }}">
+    <script src="{{ asset_v('js/answer-key-shared.js') }}" defer></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+    <main class="max-w-3xl mx-auto px-4 py-8 sm:px-6">
+        <header class="mb-6">
+            <p class="text-sm font-semibold text-slate-600">Soal dan Jawaban · ScanGrade</p>
+            <h1 class="text-2xl sm:text-3xl font-bold break-words mt-1">{{ title }}</h1>
+            <button type="button" data-print-report hidden
+                    class="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold">Cetak</button>
+        </header>
+        {% macro show(parts) %}
+            {% for text, image in parts %}
+                {% if image %}
+                <img class="block max-w-full h-auto my-2" src="{{ image }}" alt="{{ text }}" decoding="async">
+                {% elif text.strip() %}
+                <div class="whitespace-pre-wrap break-words">{{ text }}</div>
+                {% endif %}
+            {% endfor %}
+        {% endmacro %}
+        {% for question in questions %}
+        <article class="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 mb-4">
+            <h2 class="font-bold mb-3">Soal {{ question.number }} · {{ question.kind }}</h2>
+            <div class="space-y-2">
+                {% for parts in question.blocks %}{{ show(parts) }}{% endfor %}
+                {% for image in question.pictures %}
+                <img class="max-w-full h-auto" src="{{ image }}" alt="Cuplikan PDF soal {{ question.number }}" decoding="async">
+                {% endfor %}
+            </div>
+            <section class="mt-4 border-t border-slate-200 pt-3">
+                <h3 class="font-semibold mb-1">Jawaban {{ question.number }}</h3>
+                {{ show(question.answer) }}
+            </section>
+        </article>
+        {% endfor %}
+        {% if appendix %}
+        <section class="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
+            <h2 class="font-bold mb-3">PDF asli</h2>
+            <div class="space-y-4">
+                {% for image in appendix %}
+                <img class="max-w-full h-auto" src="{{ image }}" alt="Halaman PDF {{ loop.index }}" decoding="async">
+                {% endfor %}
+            </div>
+            {% if appendix_truncated %}
+            <p class="mt-3 text-sm">Pratinjau PDF dibatasi hingga 24 halaman.</p>
+            {% endif %}
+        </section>
+        {% endif %}
+    </main>
+</body>
+</html>

@@ -31,7 +31,12 @@ Indeks opsi dalam daftar dimulai dari 1. Untuk format JSON, gunakan teks JSON va
 dalam satu sel. Untuk esai, tulis jawaban acuan beserta langkah atau unsur penilaian
 yang penting (maksimal 4.000 karakter). Jika konteks, opsi, gambar atau rumus tidak
 cukup untuk menjawab dengan yakin, kosongkan sel tersebut dan sebutkan nomornya di chat.
-Tulis jawaban acuan esai dalam Bahasa Indonesia. Untuk isian singkat, pertahankan
+Tulis jawaban acuan esai dalam Bahasa Indonesia. Gunakan $...$ untuk rumus LaTeX
+dan $\\ce{2H2 + O2 -> 2H2O}$ untuk reaksi sederhana. Untuk grafik, gunakan blok
+```chart pada baris tersendiri, berisi objek JSON seperti
+{"type":"line","x":[1,2],"y":[3,4],"xlabel":"Waktu","ylabel":"Jarak"}, lalu tutup
+dengan tiga backtick. Gunakan data dari soal atau hasil perhitungan.
+Untuk isian singkat, pertahankan
 bahasa dan ejaan yang harus diterima dari jawaban murid. Kembalikan workbook yang
 telah diisi sebagai Kunci_Jawaban_ID.xlsx yang bisa diunduh.
 """
@@ -48,7 +53,11 @@ row's Format_Kunci. Preserve worksheet names, all headers, ID_Soal, Nomor_Soal, 
 and Format_Kunci as provided. Option indexes are one-based. For true/false answers,
 write BENAR for true or SALAH for false. For JSON formats, write valid JSON text
 in one cell. Write essay reference answers and essential marking points in English,
-up to 4,000 characters each. For short answers, preserve the language and spelling
+up to 4,000 characters each. Use $...$ for LaTeX and $\\ce{2H2 + O2 -> 2H2O}$
+for simple reactions. For charts, use a ```chart fence on its own line, a JSON object
+such as {"type":"line","x":[1,2],"y":[3,4],"xlabel":"Time","ylabel":"Distance"},
+then a closing fence. Use data from the question or your calculations.
+For short answers, preserve the language and spelling
 that should be accepted from students. If the evidence is insufficient, leave the
 answer cell blank and list the affected question numbers in your reply.
 Return the completed workbook as a downloadable Answer_Key_EN.xlsx file.
