@@ -32,6 +32,7 @@
    themes while the label on it follows the theme's own `--text`. */
 .exam-qcol { width: 150px; background: var(--bg-card); }
 .exam-qcol--rail { width: 132px; background: var(--bg-card); }
+.exam-qcol .exam-drawer-close { display: none; }
 
 /* ── where the controls that answer the paper are drawn ───────────────────
    A paper answer sheet is read the other way round from this app's default:
@@ -148,6 +149,10 @@
     /* The control is offered exactly where the layout exists, so it can never be
        a switch that does nothing. */
     .exam-side-ctl { display: flex; }
+    @media (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+        .exam-stage.exam-stage--left { display: block; }
+        .exam-stage.exam-stage--left .exam-answers { position: static; width: auto; max-height: none; max-width: none; overflow: visible; }
+    }
 }
 /* ── the sitting is one room, and the door is the Submit button ─────────────
    The ScanGrade chrome is three ways off this page — the sidebar, the top bar,
@@ -194,16 +199,36 @@ body.sg-exam .sidebar-overlay { display: none !important; }
    (0,2,1) beats Tailwind's `max-w-7xl` and `mx-auto` (0,1,0) whatever the order
    the two stylesheets arrive in. */
 body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
     .exam-qcol, .exam-qcol--rail {
         position: fixed; top: 0; bottom: 0; left: 0; z-index: var(--sg-layer-rail);
-        width: 86vw; max-width: 320px;
+        width: min(9rem, 48vw);
+        overscroll-behavior-y: contain;
         padding: 8px; background: var(--bg-card);
         box-shadow: 0 0 0 100vmax rgba(15, 23, 42, 0.5);
         overflow-y: auto; align-items: stretch;
     }
     /* the column's own scroll box would be a scroller inside a scroller */
-    .exam-qcol .sticky-questions { position: static !important; max-height: none !important; }
+    .exam-qcol .sticky-questions {
+        position: static !important;
+        max-height: none !important;
+        flex: none;
+        overflow: visible;
+    }
+    .exam-qcol .exam-question-grid { grid-template-columns: minmax(0, 1fr); }
+    .exam-qcol .q-btn { aspect-ratio: auto; min-height: 44px; }
+    .exam-qcol .exam-drawer-header { flex-wrap: wrap; gap: 4px; }
+    .exam-qcol .exam-rail-mode { flex-direction: column; }
+    .exam-qcol .exam-rail-mode button { min-height: 44px; }
+    .exam-qcol .exam-rail-desktop { display: none; }
+    .exam-qcol .exam-drawer-close { display: inline-flex; }
+    .exam-qstrip { display: none; }
+    .exam-side-ctl { display: none; }
+    .exam-column-toggle .exam-column-label { display: none; }
+    .exam-stage .pdf-container { padding: 4px; }
+    .exam-stage .essay-canvas-area { width: 100%; min-width: 0; }
+    .exam-stage .opt-row { flex-basis: 100%; flex-direction: column; gap: 6px; }
+    .exam-stage .opt-row .opt-btn { width: 100%; text-align: left; }
 }
 
 /* The scientific calculator is 288px of fixed chrome with 9px labels. On a
@@ -254,10 +279,6 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
     .draw-toolbar input[type="color"] { width: 44px; height: 44px; }
     .draw-toolbar select { min-height: 44px; font-size: 13px !important; width: 3.5rem !important; }
     .opt-btn { min-width: 44px; min-height: 44px; }
-    /* Five options at the floor need 244px of row. The gap was 8px, which asked
-       for 252 and pushed the fifth option onto a line of its own — so a
-       multiple-choice question read as two answers, not one. */
-    .opt-row { gap: 6px; }
 }
 
 /* A tablet is a touch device too, and the width query above only catches phones.
@@ -307,24 +328,6 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
     /* The fill is the app's saturated accent and stays the same in both themes,
        so the label on it is the accent label rather than the theme's `--text`. */
     .math-tools-toggle.active { background: #f97316; color: var(--on-accent); border-color: #f97316; }
-    /* The collapsed column was a flex item, so it charged a phone 30px plus the
-       12px gap — 42px of a 320px screen — for a button whose only job is to
-       bring the column back. That 42px is exactly what pushed the fifth
-       multiple-choice option onto a second line, and it stayed paid whether the
-       student used the column or not. Out of the flow it costs the paper
-       nothing, and the 32px gutter the page's own padding leaves on the left
-       (16px page + 16px paper) is where it lives, so it covers no paper. */
-    .exam-qstrip {
-        position: fixed;
-        left: 4px;
-        top: 50%;
-        transform: translateY(-50%);
-        z-index: var(--sg-layer-qstrip);
-        width: 26px;
-        padding: 10px 0;
-        gap: 4px;
-        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
-    }
     /* Two sticky bars sit above the paper — the app header, and this one — and
        this one measured 154px on a phone: 19% of the screen, held by four short
        rows. Title and subject share a line and the padding and Submit come down
@@ -548,11 +551,11 @@ html:not(.dark) body.sg-exam[data-exam-tone="sand"] .sg-content { background: #f
 html:not(.dark) body.sg-exam[data-exam-tone="sky"] .sg-content { background: #edf4fb; }
 html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle); }
 @media (pointer: coarse) and (min-width: 641px) and (max-width: 1400px) {
-    body.sg-exam .sg-content { padding-inline: 12px; }
+    body.sg-exam .sg-content { padding-inline: 8px; }
     .exam-qcol:not(.exam-qcol--rail) { min-width: 0; }
     .exam-column-toggle, .sg-exam-tone { min-height: 44px; }
 }
-@media (pointer: coarse) and (orientation: landscape) and (min-width: 641px) and (max-width: 1400px) {
+@media (pointer: coarse) and (orientation: landscape) and (min-width: 641px) and (max-width: 1400px) and (min-height: 501px) {
     .exam-qcol { width: 116px; }
     .exam-qcol--rail { width: 100px; }
 }
@@ -1265,9 +1268,13 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
         <!-- The column can go away, and the count goes with it: on a small laptop
              the rail and the paper fight for the same width, and the student
              should decide who wins. -->
-        <button type="button" @click="toggleChrome()" :aria-expanded="!chromeHidden"
-                class="exam-column-toggle flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-surface-200 bg-white text-[10px] font-extrabold text-surface-500 hover:bg-surface-100 shadow-sm transition"
-                x-text="chromeHidden ? t('Tampilkan kolom','Show column') : t('Sembunyikan kolom','Hide column')"></button>
+        <button type="button" @click.stop="toggleChrome()" :aria-expanded="!chromeHidden"
+                class="exam-column-toggle tap-44 flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-xl border border-surface-200 bg-white text-[10px] font-extrabold text-surface-500 hover:bg-surface-100 shadow-sm transition"
+                :aria-label="chromeHidden ? t('Tampilkan kolom','Show column') : t('Sembunyikan kolom','Hide column')"
+                :title="chromeHidden ? t('Tampilkan kolom','Show column') : t('Sembunyikan kolom','Hide column')">
+            <i class="fas fa-list-ol" aria-hidden="true"></i>
+            <span class="exam-column-label" x-text="chromeHidden ? t('Tampilkan kolom','Show column') : t('Sembunyikan kolom','Hide column')"></span>
+        </button>
         <span class="ml-auto text-[10px] font-bold text-surface-400 tabular-nums"
               x-text="t('Soal ','Question ') + (currentQ + 1) + '/' + totalQ + ' · ' + t('Hal ','Page ') + page + '/' + (totalPages || 1)"></span>
     </div>
@@ -1279,23 +1286,29 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
              collapses to a strip that brings it back. -->
         <div x-show="!chromeHidden"
              @click.outside="closeQuestionDrawer()"
+             @keydown.escape="closeQuestionDrawer()"
              class="shrink-0 flex flex-col items-center gap-1 exam-qcol"
              :class="examLayout === 'rail' ? 'exam-qcol--rail' : ''">
             <!-- Scroll Up -->
             <button type="button" @click="scrollSidebar(-60)"
-                    class="w-full flex items-center justify-center py-1 text-stone-400 hover:text-orange-500 hover:bg-orange-50 rounded-xl transition disabled:opacity-20"
+                    class="exam-rail-desktop w-full flex items-center justify-center py-1 text-stone-400 hover:text-orange-500 hover:bg-orange-50 rounded-xl transition disabled:opacity-20"
                     :disabled="!canScrollUp">
                 <i class="fas fa-chevron-up text-xs"></i>
             </button>
             <div class="w-full bg-white rounded-2xl shadow-lg shadow-surface-200/40 p-2.5 sticky-questions overflow-y-auto border border-surface-100 scroll-smooth flex-1" style="max-height:calc(100vh - 170px)" x-ref="sidebarScroll">
-                <div class="flex items-center justify-between mb-2.5 px-0.5">
+                <div class="exam-drawer-header flex items-center justify-between mb-2.5 px-0.5">
+                    <button type="button" @click="closeQuestionDrawer()"
+                            class="exam-drawer-close tap-44 ml-auto order-1 items-center justify-center rounded-lg text-surface-500 hover:bg-surface-100"
+                            :aria-label="t('Sembunyikan kolom','Hide column')">
+                        <i class="fas fa-times" aria-hidden="true"></i>
+                    </button>
                     <span class="text-xs font-extrabold text-stone-500 uppercase tracking-wider" x-text="examLayout === 'rail' && railMode === 'pages' ? t('Halaman','Pages') : t('Soal','Questions')"></span>
                     <span class="text-[10px] font-bold text-stone-400 bg-stone-100 rounded-full px-2 py-0.5" x-text="answeredCount + '/' + totalQ + ' ' + t('terjawab','answered')"></span>
                 </div>
                 <!-- Rail only: the pages, or the question list. Both live in this
                      one column, so the sidebar is never left behind — hiding the
                      rail never hides the way to answer a question. -->
-                <div x-show="examLayout === 'rail'" class="flex gap-0.5 bg-surface-100 rounded-lg p-0.5 mb-2">
+                <div x-show="examLayout === 'rail'" class="exam-rail-mode flex gap-0.5 bg-surface-100 rounded-lg p-0.5 mb-2">
                     <button type="button" @click="setRailMode('pages')"
                             class="flex-1 py-1 text-[10px] font-extrabold rounded-md transition"
                             :class="railMode === 'pages' ? 'bg-white shadow-sm text-primary-600' : 'text-surface-500'"
@@ -1311,7 +1324,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                      exam a second time. -->
                 <div x-show="examLayout === 'rail' && railMode === 'pages'" class="space-y-1.5">
                     <template x-for="(u, pi) in pages" :key="'rail-page-' + pi">
-                        <button type="button" @click="goToPage(pi + 1)"
+                        <button type="button" @click="goToPage(pi + 1); closeQuestionDrawer()"
                                 class="relative w-full rounded-lg overflow-hidden border-2 transition"
                                 :class="page === pi + 1 ? 'border-primary-500 ring-2 ring-primary-200' : 'border-surface-200 hover:border-primary-300'">
                             <img :src="thumbFor(u)" loading="lazy" decoding="async"
@@ -1327,9 +1340,9 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                        x-text="t('Ujian ini tanpa halaman PDF','This exam has no PDF pages')"></p>
                 </div>
                 <div x-show="examLayout === 'classic' || railMode === 'questions'"
-                     class="grid gap-1.5" :class="examLayout === 'rail' ? 'grid-cols-3 gap-1' : 'grid-cols-4'">
+                     class="exam-question-grid grid gap-1.5" :class="examLayout === 'rail' ? 'grid-cols-3 gap-1' : 'grid-cols-4'">
                         <template x-for="(q, i) in questions" :key="i">
-                            <button type="button" @click="currentQ = i"
+                            <button type="button" @click="currentQ = i; closeQuestionDrawer()" :aria-current="currentQ === i ? 'step' : null"
                                     class="q-btn w-full aspect-square text-xs rounded-xl font-bold border relative"
                                     :class="{
                                         'bg-orange-500 text-white border-orange-500 shadow-md shadow-orange-200': answered[i],
@@ -1362,12 +1375,12 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
             </div>
             <!-- Scroll Down -->
             <button type="button" @click="scrollSidebar(60)"
-                    class="w-full flex items-center justify-center py-1 text-stone-400 hover:text-orange-500 hover:bg-orange-50 rounded-xl transition disabled:opacity-20"
+                    class="exam-rail-desktop w-full flex items-center justify-center py-1 text-stone-400 hover:text-orange-500 hover:bg-orange-50 rounded-xl transition disabled:opacity-20"
                     :disabled="!canScrollDown">
                 <i class="fas fa-chevron-down text-xs"></i>
             </button>
             <!-- Answered count button -->
-            <div class="text-[9px] font-bold text-stone-400 text-center bg-stone-100 rounded-full px-2 py-0.5 w-full" x-text="answeredCount + '/' + totalQ + ' ' + t('terjawab','answered')"></div>
+            <div class="exam-rail-desktop text-[9px] font-bold text-stone-400 text-center bg-stone-100 rounded-full px-2 py-0.5 w-full" x-text="answeredCount + '/' + totalQ + ' ' + t('terjawab','answered')"></div>
         </div>
 
         <!-- Collapsed: a strip that brings the column back, keeping the count in
@@ -1909,11 +1922,6 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                         <div class="">
                             <div class="flex items-center gap-3 flex-wrap">
                                 <span class="text-sm font-extrabold shrink-0 text-stone-700" x-text="t('Soal ','Question ') + (i + 1) + ':'"></span>
-                                <!-- Five bubbles at px-5 do not fit a phone: the row
-                                     overflowed and pushed the paper sideways, which
-                                     also drags the drawing layer out of line with it.
-                                     The tighter gap below 640px is what lets all five
-                                     sit on one line, the way an answer sheet reads. -->
                                 <div class="opt-row flex flex-wrap gap-2">
                                     <template x-for="opt in (_shuffledOpts[i] || ['A','B','C','D','E'])">
                                         <button type="button" @click="markAnswered(i, opt)"
@@ -3186,13 +3194,13 @@ function examApp(duration, totalQ) {
         railCollapsed: (function () {
             try {
                 const v = localStorage.getItem('sg_exam_rail_hidden');
-                return v !== null ? v === '1' : window.matchMedia('(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px)').matches;
+                return v !== null ? v === '1' : window.matchMedia('(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px)').matches;
             } catch (e) { return false; }
         })(),
         navCollapsed: (function () {
             try {
                 const v = localStorage.getItem('sg_exam_nav_hidden');
-                return v !== null ? v === '1' : window.matchMedia('(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px)').matches;
+                return v !== null ? v === '1' : window.matchMedia('(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px)').matches;
             } catch (e) { return false; }
         })(),
         // ─── The strip above the paper ───────────────────────────────────────
@@ -4664,7 +4672,7 @@ function examApp(duration, totalQ) {
         closeQuestionDrawer() {
             if (this.chromeHidden) return;
             let drawer = false;
-            try { drawer = window.matchMedia('(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px)').matches; } catch (e) { drawer = false; }
+            try { drawer = window.matchMedia('(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px)').matches; } catch (e) { drawer = false; }
             if (!drawer) return;
             if (this.examLayout === 'rail') this.railCollapsed = true;
             else this.navCollapsed = true;
