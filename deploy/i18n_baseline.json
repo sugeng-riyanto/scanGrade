@@ -687,8 +687,8 @@
     },
     "teacher/answer_keys.html": {
       "pairs": 0,
-      "leftovers": 30,
-      "coverage": 0,
+      "leftovers": 34,
+      "coverage": 0.0,
       "frozen": false
     },
     "teacher/classes.html": {
@@ -946,6 +946,18 @@
     "super_admin/school_navigation.html": {
       "pairs": 0,
       "leftovers": 5,
+      "coverage": 0.0,
+      "frozen": false
+    },
+    "auth/includes/password_toggle.html": {
+      "pairs": 2,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "teacher/answer_key_workbook_preview.html": {
+      "pairs": 0,
+      "leftovers": 7,
       "coverage": 0.0,
       "frozen": false
     }

@@ -15,7 +15,10 @@ compare an answer against, with no second path to keep in step.
 """
 from __future__ import annotations
 
+from io import BytesIO
 import json
+import re
+from zipfile import ZipFile
 from types import SimpleNamespace
 
 import pytest
@@ -27,6 +30,7 @@ TEACHER = "teacher-1"
 class _FakeSupabase:
     def __init__(self):
         self.updates = []
+        self.write_result = []
 
     def table(self, name):
         fake = self
@@ -40,7 +44,7 @@ class _FakeSupabase:
                 return self
 
             def execute(self):
-                return SimpleNamespace(data=[])
+                return SimpleNamespace(data=fake.write_result)
 
         return _Query()
 
@@ -222,3 +226,62 @@ class TestThePage:
             "an all-essay paper has no save button — it used to live inside the "
             "multiple-choice branch")
         assert "Tidak ada soal pilihan ganda" in html
+
+
+def test_workbook_preview_then_apply_reuses_key_rescoring(env, monkeypatch):
+    from openpyxl import load_workbook
+    from app.routes import teacher
+
+    client, fake, exam = env
+    exam["updated_at"] = "2026-11-29T09:00:00+00:00"
+    rescored = []
+    invalidated = []
+    fake.write_result = [{"id": EXAM}]
+    monkeypatch.setattr(teacher, "_recalculate_scores", rescored.append)
+    monkeypatch.setattr(teacher, "_invalidate_teacher_dashboard", invalidated.append)
+
+    url = f"/teacher/exams/{EXAM}/answer-keys"
+    package = client.get(url + "?download=xlsx-package")
+    assert package.status_code == 200
+    assert package.cache_control.no_store
+    with ZipFile(BytesIO(package.data)) as archive:
+        book = load_workbook(BytesIO(archive.read("Template_Kunci.xlsx")))
+    book.active["E2"] = "C"
+    book.active["E4"] = "Jawaban acuan baru"
+    upload = BytesIO()
+    book.save(upload)
+    upload.seek(0)
+
+    preview = _post(client, {"xlsx_action": "preview", "workbook": (upload, "kunci.xlsx")})
+    assert preview.status_code == 200
+    assert not fake.updates and not rescored and not invalidated
+    assert "Jawaban acuan baru" in preview.text
+    ticket = re.search(r'name="ticket" value="([^"]+)"', preview.text).group(1)
+
+    saved = _post(client, {"xlsx_action": "apply", "ticket": ticket})
+    assert saved.status_code == 302
+    assert rescored == [EXAM]
+    assert invalidated == [TEACHER]
+    assert json.loads(fake.updates[0]["answer_key"]) == {"0": "C"}
+    assert json.loads(fake.updates[0]["question_rubrics"]) == {
+        "1": "Sebutkan kloroplas dan tiga faktor.", "2": "Jawaban acuan baru",
+    }
+    assert "question_weights" not in fake.updates[0]
+
+    exam["question_texts"] = {"0": "Soal berubah."}
+    _post(client, {"xlsx_action": "apply", "ticket": ticket})
+    assert len(fake.updates) == 1 and rescored == [EXAM]
+    assert invalidated == [TEACHER]
+
+
+def test_manual_key_save_invalidates_teacher_dashboard_only_on_change(env, monkeypatch):
+    from app.routes import teacher
+
+    client, _, _ = env
+    invalidated = []
+    monkeypatch.setattr(teacher, "_invalidate_teacher_dashboard", invalidated.append)
+
+    _post(client, {"answer_key": '{"0": "B"}'})
+    assert not invalidated
+    _post(client, {"answer_key": '{"0": "C"}'})
+    assert invalidated == [TEACHER]
