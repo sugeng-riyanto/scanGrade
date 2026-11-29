@@ -71,7 +71,7 @@
     max-width: none;
 }
 .pdf-container.annotation-panning .essay-canvas-area { touch-action: pan-x pan-y; }
-.pdf-container.annotation-panning .essay-canvas-area > * { pointer-events: none; }
+
 .exam-stage { display: block; }
 .exam-side-ctl { display: none; }
 @media (min-width: 641px) {
@@ -744,6 +744,13 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                     :title="lang === 'id' ? 'Switch to English' : 'Ganti ke Bahasa Indonesia'"
                     :aria-label="lang === 'id' ? 'Switch to English' : 'Ganti ke Bahasa Indonesia'"
                     x-text="lang === 'id' ? 'EN' : 'ID'"></button>
+            <button type="button" x-show="!submitted" @click="toggleAnnotationPan(currentQ)"
+                    class="tap-44 inline-flex items-center justify-center gap-1 rounded-lg border border-surface-200 px-2 text-xs font-bold"
+                    :class="annotationPanning ? 'bg-primary-500 text-white' : 'bg-white text-surface-600'"
+                    :aria-pressed="annotationPanning"
+                    :aria-label="t('Mode geser tanpa menggambar','Scroll without drawing')">
+                <i class="fas fa-hand" aria-hidden="true"></i><span x-text="t('Geser','Scroll')"></span>
+            </button>
             <!-- The pupil's own reading size. This is the whole of the zoom: it
                  resizes the paper through one CSS custom property and never touches
                  the browser's zoom or the viewport, so pinch-zoom keeps working and
@@ -1421,15 +1428,15 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                         </div>
                         <div class="draw-toolbar px-3 py-2 bg-gradient-to-r from-stone-50 to-orange-50/30 border-b border-stone-100">
                             <span class="text-[9px] font-extrabold text-stone-400 uppercase tracking-wider mr-1" x-text="t('Gambar:','Draw:')"></span>
-                            <button type="button" @click="setEssayCanvasMode(i, 'pen')" :class="essayCanvasMode[i] === 'pen' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Pena bebas','Freehand pen')"><i class="fas fa-pencil-alt mr-1"></i><span x-text="t('Pena','Pen')"></span></button>
-                            <button type="button" @click="setEssayCanvasMode(i, 'line')" :class="essayCanvasMode[i] === 'line' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Garis lurus','Straight line')"><i class="fas fa-slash mr-1"></i><span x-text="t('Garis','Line')"></span></button>
-                            <button type="button" @click="setEssayCanvasMode(i, 'eraser')" :class="essayCanvasMode[i] === 'eraser' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Hapus','Erase')"><i class="fas fa-eraser mr-1"></i><span x-text="t('Hapus','Eraser')"></span></button>
+                            <button type="button" @click="setEssayCanvasMode(i, 'pen')" :class="!annotationPanning && essayCanvasMode[i] === 'pen' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Pena bebas','Freehand pen')"><i class="fas fa-pencil-alt mr-1"></i><span x-text="t('Pena','Pen')"></span></button>
+                            <button type="button" @click="setEssayCanvasMode(i, 'line')" :class="!annotationPanning && essayCanvasMode[i] === 'line' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Garis lurus','Straight line')"><i class="fas fa-slash mr-1"></i><span x-text="t('Garis','Line')"></span></button>
+                            <button type="button" @click="setEssayCanvasMode(i, 'eraser')" :class="!annotationPanning && essayCanvasMode[i] === 'eraser' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Hapus','Erase')"><i class="fas fa-eraser mr-1"></i><span x-text="t('Hapus','Eraser')"></span></button>
                             <!-- `@mousedown.prevent`, like every control in the box row
                                  below: a button takes focus on mousedown, which lands
                                  *after* the tick that places the box and focuses it — so
                                  the caret would be taken back out of the box the press
                                  just made, and the pupil would have to click it. -->
-                            <button type="button" @mousedown.prevent @click="setEssayCanvasMode(i, 'text')" :class="essayCanvasMode[i] === 'text' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Teks','Text box')"><i class="fas fa-font mr-1"></i><span x-text="t('Teks','Text')"></span></button>
+                            <button type="button" @mousedown.prevent @click="setEssayCanvasMode(i, 'text')" :class="!annotationPanning && essayCanvasMode[i] === 'text' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Teks','Text box')"><i class="fas fa-font mr-1"></i><span x-text="t('Teks','Text')"></span></button>
                             <input type="color" :value="essayCanvasColor[i]" @input="essayCanvasColor[i] = $event.target.value; if(canvasDraw[i]) canvasDraw[i].ctx.strokeStyle = $event.target.value" class="w-6 h-6 border rounded cursor-pointer p-0.5 ml-1" :title="t('Warna','Colour')">
                             <select x-model="essayLineWidth[i]" class="text-[9px] font-bold border rounded px-1 py-0.5 bg-white w-14 ml-1" :title="t('Ketebalan','Thickness')">
                                 <template x-for="sz in [1,1.5,2,2.5,3,4,5]"><option :value="sz" x-text="sz"></option></template>
@@ -1455,7 +1462,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                             <button type="button" @click="toggleRuler(i)" :class="showRuler[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Penggaris — gambar garis lurus','Ruler — draw a straight line')"><i class="fas fa-ruler mr-1"></i><span x-text="t('Ruler','Ruler')"></span></button>
                             <button type="button" @click="toggleProtractor(i)" :class="showProtractor[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Busur — ukur sudut','Protractor — measure an angle')"><i class="fas fa-drafting-compass mr-1"></i><span x-text="t('Busur','Protractor')"></span></button>
                             <button type="button" @click="toggleTriangle(i)" :class="showTriangle[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Segitiga — siku 45°','Set square — 45° right angle')"><i class="fas fa-draw-polygon mr-1"></i><span x-text="t('Siku','Set square')"></span></button>
-                            <button type="button" @click="toggleCompass(i)" :class="essayCanvasMode[i] === 'compass' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Jangka — gambar lingkaran','Compass — draw a circle')"><i class="fas fa-circle mr-1"></i><span x-text="t('Jangka','Compass')"></span></button>
+                            <button type="button" @click="toggleCompass(i)" :class="!annotationPanning && essayCanvasMode[i] === 'compass' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Jangka — gambar lingkaran','Compass — draw a circle')"><i class="fas fa-circle mr-1"></i><span x-text="t('Jangka','Compass')"></span></button>
                             </span>
                             <span class="w-px h-4 bg-stone-300 mx-1"></span>
                             <button type="button" @click="undoCanvas(i)" :disabled="!(canvasHistory[i]?.length > 1)" class="px-2.5 py-1.5 text-[11px] font-bold text-stone-500 hover:bg-stone-100 disabled:opacity-25"><i class="fas fa-undo mr-1"></i></button>
@@ -1466,7 +1473,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                             <template x-if="antiCheat.allow_calculator">
                                 <button type="button" @click="toggleCalculator" :class="showCalculator ? 'bg-orange-100 ring-2 ring-orange-400' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Kalkulator Ilmiah','Scientific calculator')"><i class="fas fa-calculator mr-1"></i><span x-text="t('Kalk','Calc')"></span></button>
                             </template>
-<div class="sg-box-toolbar" x-show="essayCanvasMode[i] === 'text'" x-cloak>
+<div class="sg-box-toolbar" x-show="!annotationPanning && essayCanvasMode[i] === 'text'" x-cloak>
                                 <span class="text-[9px] font-extrabold text-stone-400 uppercase tracking-wider mr-1" x-text="t('Teks:','Text:')"></span>
                                 {# The row is disabled until a box exists (`activeBox[i] ==
                                    null`), and a toolbar that is entirely grey with no sentence
@@ -1572,21 +1579,15 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                         @click="stepAnnotationScale(1)" :disabled="annotationScale >= 200"
                                         :aria-label="t('Perbesar halaman anotasi','Zoom in annotation page')">A+</button>
                             </div>
-                            <button type="button" x-show="annotationScale > 100" @click="annotationPanning = !annotationPanning"
-                                    class="tap-44 rounded-lg border border-stone-200 px-2 text-xs font-bold text-stone-600"
-                                    :aria-pressed="annotationPanning"
-                                    :aria-label="t('Geser halaman anotasi','Pan annotation page')">
-                                <i class="fas fa-hand" aria-hidden="true"></i>
-                            </button>
                             <button type="button" @click="openPageZoom(pages[page - 1])"
                                     class="px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 border-stone-200 text-stone-600 transition"
                                     :title="t('Perbesar halaman','Magnify this page')"
                                     :aria-label="t('Perbesar halaman','Magnify this page')"><i class="fas fa-magnifying-glass-plus"></i></button>
                         </div>
                         <div class="pdf-container p-4 flex items-start justify-center"
-                             :class="{ 'annotation-zoomed': pages.length && annotationScale > 100, 'annotation-panning': pages.length && annotationPanning }"
+                             :class="{ 'annotation-zoomed': pages.length && annotationScale > 100, 'annotation-panning': annotationPanning }"
                              :style="{ minHeight: '50vh', '--annotation-width': annotationScale + '%' }">
-                            <div class="full-canvas-wrap max-w-full essay-canvas-area" :id="'ec-area-' + i" :style="pages.length > 0 ? '' : 'min-height:400px'">
+                            <div class="full-canvas-wrap max-w-full essay-canvas-area" :inert="annotationPanning" :id="'ec-area-' + i" :style="pages.length > 0 ? '' : 'min-height:400px'">
                                 <!-- Two gestures on one image, and the flag is what
                                      separates them: in text mode a tap places a text
                                      box, and anywhere else it magnifies the page. The
@@ -4470,10 +4471,13 @@ function examApp(duration, totalQ) {
             return (typeof window !== 'undefined' && window.SGExamView) || null;
         },
         annotationScale: 100,
-        annotationPanning: false,
+        annotationPanning: true,
+        toggleAnnotationPan(i) {
+            if (this.annotationPanning) this.setEssayCanvasMode(i, 'pen');
+            else this.annotationPanning = true;
+        },
         stepAnnotationScale(direction) {
             this.annotationScale = Math.max(100, Math.min(200, this.annotationScale + direction * 25));
-            if (this.annotationScale === 100) this.annotationPanning = false;
             this.$nextTick(() => this.refitCanvasToPaper());
         },
         _applyTextScale() {
@@ -4826,6 +4830,7 @@ function examApp(duration, totalQ) {
             return {cls: 'text-orange-400', icon: 'fas fa-paint-brush'};
         },
         setEssayCanvasMode(i, mode) {
+            this.annotationPanning = false;
             this.essayCanvasMode[i] = mode;
             this.$nextTick(() => this._updateCanvasCursor(i));
             // Selecting Teks is the tool doing its job, not a mode to be confirmed
@@ -7145,6 +7150,7 @@ function examApp(duration, totalQ) {
             return w;
         },
         toggleRuler(i) {
+            this.annotationPanning = false;
             this.showRuler[i] = !this.showRuler[i];
             if (this.showRuler[i]) {
                 this.rulerX[i] = this.rulerX[i] || 40;
@@ -7158,6 +7164,7 @@ function examApp(duration, totalQ) {
             }
         },
         toggleProtractor(i) {
+            this.annotationPanning = false;
             this.showProtractor[i] = !this.showProtractor[i];
             if (this.showProtractor[i]) {
                 const area = document.getElementById('ec-area-' + i);
@@ -7176,6 +7183,7 @@ function examApp(duration, totalQ) {
             }
         },
         toggleCompass(i) {
+            this.annotationPanning = false;
             if (this.essayCanvasMode[i] === 'compass') {
                 this.essayCanvasMode[i] = 'pen';
                 this.showCompass[i] = false;
@@ -7185,6 +7193,7 @@ function examApp(duration, totalQ) {
             }
         },
         toggleTriangle(i) {
+            this.annotationPanning = false;
             this.showTriangle[i] = !this.showTriangle[i];
             if (this.showTriangle[i]) {
                 const area = document.getElementById('ec-area-' + i);
