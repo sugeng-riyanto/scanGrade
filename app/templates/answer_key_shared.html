@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="{{ asset_v('css/tailwind.css') }}">
     <link rel="stylesheet" href="{{ asset_v('vendor/inter/inter.css') }}">
     <link rel="stylesheet" href="{{ asset_v('css/answer-key-shared.css') }}">
-    <script src="{{ asset_v('js/answer-key-shared.js') }}" defer></script>
+    <link rel="stylesheet" href="{{ asset_v('css/answer-key-shared-dark.css') }}" media="screen and (prefers-color-scheme: dark)">
 </head>
 <body class="bg-slate-50 text-slate-900">
     <main class="max-w-3xl mx-auto px-4 py-8 sm:px-6">
@@ -55,5 +55,6 @@
         </section>
         {% endif %}
     </main>
+    <script src="{{ asset_v('js/answer-key-shared.js') }}"></script>
 </body>
 </html>

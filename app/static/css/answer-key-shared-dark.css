@@ -1,0 +1,20 @@
+:root {
+    color-scheme: dark;
+}
+
+body.bg-slate-50 {
+    background: #0f172a;
+    color: #e2e8f0;
+}
+
+main .bg-white {
+    background: #1e293b;
+}
+
+main .border-slate-200 {
+    border-color: #475569;
+}
+
+main .text-slate-600 {
+    color: #cbd5e1;
+}
