@@ -1,13 +1,14 @@
 # Anti-Cheat System
 
-Layar penuh opsional di semua perangkat. Keluar dari layar penuh, rotasi, dan perubahan ukuran jendela tidak dihitung sebagai pelanggaran. Perpindahan fokus dan visibilitas tetap dipantau.
+Saat anti-cheat aktif, browser desktop memerlukan jendela yang dimaksimalkan. Minimize dan Restore Down langsung dihitung sebagai pelanggaran. Rotasi dicatat sebagai informasi sesi.
 
 ## Yang Dimonitor
 
 | Event | Deteksi | Aksi |
 |-------|---------|------|
-| **Pindah tab, aplikasi, atau minimize** | `visibilitychange` + timer 1.5s | Layar soal dikaburkan + penalti bertahap |
+| **Pindah tab, aplikasi, atau minimize** | `visibilitychange` (langsung dalam mode desktop, dengan masa tenggang pada perangkat lain) | Layar soal dikaburkan + penalti bertahap |
 | **Beralih ke jendela lain** (`focus_lost`) | `window` blur + timer 1.5s, hanya saat halaman **tidak** hidden | Layar soal dikaburkan + tangga penalti yang sama |
+| **Restore Down di desktop** | `resize` + ukuran jendela dibandingkan area layar yang tersedia | Soal dikaburkan sampai jendela dimaksimalkan kembali. Kejadian masuk tangga penalti sebagai `focus_lost` dengan pemicu `window_restore_down`. |
 | **Rotasi layar** | `matchMedia("(orientation: portrait)")` + `orientationchange` | Dicatat (`orientation_shift`), **tidak** dihukum — lihat [Rotasi layar](#rotasi-layar-bukan-pelanggaran) |
 | **Klik kanan** | `contextmenu` | Diblokir |
 | **Copy/Paste** | `copy`, `cut`, `paste` event | Diblokir |
@@ -21,7 +22,7 @@ Sebelum ini jalur blur jendela hanya menulis satu baris `console.log`: browser y
 
 ## Kesempatan Kembali (Second Chance)
 
-Absence tidak lagi langsung dihitung sebagai pelanggaran. Layar soal dikaburkan **segera** — proteksi tidak pernah menunggu — lalu panel menghitung mundur:
+Pada perangkat yang tidak menjalankan mode maximize desktop, perpindahan fokus dan visibilitas memakai kesempatan kembali. Layar soal dikaburkan **segera** — proteksi tidak pernah menunggu — lalu panel menghitung mundur:
 
 | Angka | Nilai | Konstanta |
 |-------|-------|-----------|
@@ -120,7 +121,7 @@ Jam yang ditampilkan adalah `created_at` dari server, bukan waktu yang dihitung 
 
 ## Diverifikasi setiap rilis
 
-Gate 4 membuka ujian demo sebagai murid dan memeriksa halaman ujian, konfigurasi anti-cheat, panel absen, hitung mundur dari server, serta pemantau visibilitas dan fokus. Gate juga memeriksa bahwa halaman tidak meminta atau mewajibkan fullscreen.
+Gate 4 membuka ujian demo sebagai murid dan memeriksa halaman ujian, konfigurasi anti-cheat, panel absen, hitung mundur dari server, serta pemantau visibilitas dan fokus. Gate juga memeriksa aturan dan pemantau ukuran jendela desktop.
 
 ## Rotasi layar bukan pelanggaran
 

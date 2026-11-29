@@ -2879,7 +2879,8 @@ def _markers() -> dict:
     smoke = _smoke_module()
     template = TAKE_EXAM.read_text(encoding="utf-8")
     markers = {
-        "WINDOWED_WORDS": smoke.WINDOWED_WORDS,
+        "MAXIMIZE_WORDS": smoke.MAXIMIZE_WORDS,
+        "MAXIMIZE_WATCH": smoke.MAXIMIZE_WATCH,
         "AWAY_PANEL": smoke.AWAY_PANEL,
         "AWAY_WORDS": smoke.AWAY_WORDS,
         "FOCUS_WATCH": smoke.FOCUS_WATCH,
@@ -2914,7 +2915,7 @@ def _sitting(exam_id: str = EXAM_ID, **overrides) -> str:
         **_markers(),
     }
     parts.update(overrides)
-    order = ("open", "config", "grace", "WINDOWED_WORDS",
+    order = ("open", "config", "grace", "MAXIMIZE_WORDS", "MAXIMIZE_WATCH",
              "AWAY_PANEL", "AWAY_WORDS", "FOCUS_WATCH", "AWAY_WATCH")
     return ("<html><body>" + "".join(parts[name] for name in order)
             + "</body></html>")
@@ -2965,7 +2966,7 @@ def test_smoke_opens_the_demo_exam_and_reads_both_panels():
 
 
 @pytest.mark.parametrize("case", [
-    "WINDOWED_WORDS", "AWAY_PANEL", "AWAY_WORDS",
+    "MAXIMIZE_WORDS", "MAXIMIZE_WATCH", "AWAY_PANEL", "AWAY_WORDS",
     "FOCUS_WATCH", "AWAY_WATCH",
 ])
 def test_the_exam_check_bites_when_the_page_loses_a_panel(case):
@@ -2979,7 +2980,6 @@ def test_the_exam_check_bites_when_the_page_loses_a_panel(case):
     # Anti-cheat off: the whole ladder is gated on it, so neither panel would ever
     # be revealed however intact the markup is.
     ('"enabled": true', '"enabled": false'),
-    ('"penalty_per_violation": 5', '"penalty_per_violation": 5, "fullscreen_required": true'),
     # No countdown: the away blur would be an instant fine, which is not what the
     # page promises a student.
     ("graceSeconds: 10", "graceSeconds: 0"),
