@@ -34,7 +34,7 @@
     {% if selected %}
     <section class="card p-4 space-y-3">
         <h2 class="font-extrabold" x-text="t('Paket koreksi AI','AI grading package')"></h2>
-        <p class="text-sm" x-text="{{ answer_count|tojson }} + ' ' + t('jawaban esai teks siap diekspor','text essay answers ready to export')"></p>
+        <p class="text-sm" x-text="{{ answer_count|tojson|forceescape }} + ' ' + t('jawaban esai teks siap diekspor','text essay answers ready to export')"></p>
         <details>
             <summary class="tap-44 cursor-pointer font-bold" x-text="t('Lihat prompt','View prompt')"></summary>
             <textarea id="essay-prompt" readonly rows="7" class="w-full rounded-xl border px-3 py-2 text-sm">{{ prompt }}</textarea>
