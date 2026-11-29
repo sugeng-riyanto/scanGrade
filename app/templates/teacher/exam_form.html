@@ -882,12 +882,12 @@
                 {% if not exam %}
                 <div class="card p-5 space-y-2">
                     <label class="flex items-center gap-2 font-bold text-surface-800">
-                        <input type="checkbox" name="require_seb" value="true" checked>
+                        <input type="checkbox" name="require_seb" value="true">
                         <span x-text="t('Wajib menggunakan Safe Exam Browser','Require Safe Exam Browser')"></span>
                     </label>
                     <p class="text-sm text-surface-600"
-                       x-text="t('Nonaktifkan jika peserta menggunakan Android atau Chromebook. Setelah disimpan, unduh berkas .seb dari panel SEB.',
-                                 'Turn this off if students use Android or Chromebooks. After saving, download the .seb file from the SEB panel.')"></p>
+                       x-text="t('Jika diaktifkan, peserta harus memakai Safe Exam Browser. Android dan Chromebook tidak didukung. Setelah ujian disimpan, unduh berkas .seb dari panel SEB.',
+                                 'If enabled, students must use Safe Exam Browser. Android and Chromebooks are unsupported. After saving the exam, download the .seb file from the SEB panel.')"></p>
                     <a id="new-exam-seb-panel" hidden
                        data-panel-url="{{ url_for('seb.panel', exam_id='SG_DRAFT_ID') }}"
                        class="text-sm font-bold text-primary-600"
