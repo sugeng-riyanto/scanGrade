@@ -45,3 +45,41 @@ def test_all_saved_formats_include_questions_and_current_keys(tmp_path):
 def test_requires_at_least_one_saved_key(format_name):
     with pytest.raises(ValueError, match="Simpan minimal satu"):
         answer_key_report.export({"total_questions": 1}, format_name)
+
+
+def test_pdf_questions_and_answers_are_interleaved_in_all_formats(tmp_path):
+    exam = {
+        "title": "Physics",
+        "total_questions": 2,
+        "question_types": {"0": "essay", "1": "essay"},
+        "question_rubrics": {"0": "First saved answer", "1": "Second saved answer"},
+        "question_pages": {"0": 0, "1": 0},
+    }
+    source = tmp_path / "paper.pdf"
+    with fitz.open() as original:
+        page = original.new_page()
+        page.insert_text((50, 75), "1 (a) First question")
+        page.insert_text((50, 210), "2 (a) Second question")
+        original.save(source)
+    source.with_suffix(".md").write_text(
+        "1 (a) First question\n\n2 (a) Second question\n", encoding="utf-8")
+    markers = ("First question", "First saved answer", "Second question", "Second saved answer")
+
+    md = answer_key_report.export(exam, "md", source).read().decode()
+    assert [md.index(text) for text in markers] == sorted(md.index(text) for text in markers)
+    assert "### Jawaban 1" in md and "### Jawaban 2" in md
+
+    data = answer_key_report.export(exam, "pdf", source).read()
+    with fitz.open(stream=data, filetype="pdf") as pdf:
+        text = "\n".join(page.get_text() for page in pdf)
+        assert [text.index(marker) for marker in markers] == sorted(text.index(marker) for marker in markers)
+        assert sum(len(page.get_images()) for page in pdf) == 2
+
+    doc = Document(answer_key_report.export(exam, "docx", source))
+    text = "\n".join(paragraph.text for paragraph in doc.paragraphs)
+    assert [text.index(marker) for marker in markers] == sorted(text.index(marker) for marker in markers)
+    assert len(doc.inline_shapes) == 2
+
+    sheet = load_workbook(answer_key_report.export(exam, "xlsx", source)).active
+    assert [sheet[cell].value for cell in ("C3", "E3", "C4", "E4")] == [
+        "1 (a) First question", "First saved answer", "2 (a) Second question", "Second saved answer"]
