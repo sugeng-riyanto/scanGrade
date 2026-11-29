@@ -112,6 +112,12 @@ def _write_asset(path: str, raw: bytes) -> None:
             os.unlink(temp_path)
 
 
+def save_markdown(pdf_url: str, raw: bytes) -> None:
+    path = local_path_for_url(pdf_url)
+    if path:
+        _write_asset(os.path.splitext(path)[0] + ".md", raw)
+
+
 def upload_pdf(file_obj, exam_id: str) -> dict:
     """Convert PDF to local page images for student canvas.
 

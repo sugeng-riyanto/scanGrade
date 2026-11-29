@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% block title %}Koreksi Esai - ScanGrade{% endblock %}
+{% block page_title %}Koreksi Esai{% endblock %}
+{% block content %}
+<div class="space-y-4">
+    <section class="card p-4">
+        <a class="text-sm font-bold text-primary-700" href="{{ url_for('teacher.results', exam_id=exam.id) }}"
+           x-text="t('Kembali ke hasil ujian','Back to exam results')"></a>
+        <h1 class="text-xl font-extrabold mt-2">{{ exam.title }}</h1>
+        {% if school %}<p class="text-sm">{{ school.name }}{% if school.npsn %} · NPSN {{ school.npsn }}{% endif %}</p>{% endif %}
+        <form method="get" class="flex flex-wrap items-end gap-3 mt-3">
+            <label class="text-sm font-bold">
+                <span class="block" x-text="t('Kelas','Class')"></span>
+                <select name="class_id" required class="tap-44 border rounded-xl px-3">
+                    <option value="" x-text="t('Pilih kelas','Choose a class')"></option>
+                    {% for item in classes %}
+                    <option value="{{ item.id }}" {% if selected and item.id == selected.id %}selected{% endif %}>{{ item.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="text-sm font-bold">
+                <span class="block" x-text="t('Soal esai','Essay question')"></span>
+                <select name="question" class="tap-44 border rounded-xl px-3">
+                    <option value="" x-text="t('Semua esai','All essays')"></option>
+                    {% for index in essay_indexes %}
+                    <option value="{{ index }}" {% if question|string == index|string %}selected{% endif %}>{{ index + 1 }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button class="tap-44 px-4 bg-primary-600 text-white rounded-xl font-bold" x-text="t('Tampilkan','Show')"></button>
+        </form>
+    </section>
+
+    {% if selected %}
+    <section class="card p-4 space-y-3">
+        <h2 class="font-extrabold" x-text="t('Paket koreksi AI','AI grading package')"></h2>
+        <p class="text-sm" x-text="{{ answer_count|tojson|forceescape }} + ' ' + t('jawaban esai teks siap diekspor','text essay answers ready to export')"></p>
+        <details>
+            <summary class="tap-44 cursor-pointer font-bold" x-text="t('Lihat prompt','View prompt')"></summary>
+            <textarea id="essay-prompt" readonly rows="7" class="w-full rounded-xl border px-3 py-2 text-sm">{{ prompt }}</textarea>
+        </details>
+        <div class="flex flex-wrap items-center gap-3">
+            <button type="button" class="tap-44 border rounded-xl px-3 font-bold" id="copy-essay-prompt"
+                    x-text="t('Salin Prompt','Copy prompt')"></button>
+            <span id="essay-copy-status" class="text-sm" role="status"></span>
+            {% if answer_count %}
+            <form method="get" action="{{ url_for('teacher.essay_review_package', exam_id=exam.id) }}" class="flex flex-wrap items-center gap-3">
+                <input type="hidden" name="class_id" value="{{ selected.id }}">
+                <input type="hidden" name="question" value="{{ question }}">
+                {% if pdf_available %}
+                <label class="text-sm"><input type="checkbox" name="pdf" value="1" checked>
+                    <span x-text="t('Sertakan PDF soal asli','Include original exam PDF')"></span>
+                </label>
+                {% endif %}
+                <button class="tap-44 rounded-xl px-4 bg-primary-600 text-white font-bold" x-text="t('Unduh ZIP','Download ZIP')"></button>
+            </form>
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="card p-4 space-y-3">
+        <h2 class="font-extrabold" x-text="t('Impor saran AI','Import AI suggestions')"></h2>
+        <form id="essay-import" action="{{ url_for('teacher.essay_review_import', exam_id=exam.id) }}"
+              method="post" enctype="multipart/form-data" class="space-y-2">
+            <input type="hidden" name="class_id" value="{{ selected.id }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <label class="block text-sm font-bold">
+                <span class="block" x-text="t('File hasil AI (.xlsx)','AI output file (.xlsx)')"></span>
+                <input type="file" class="tap-44 max-w-full text-sm" name="xlsx" accept=".xlsx" required>
+            </label>
+            <button class="tap-44 border rounded-xl px-3 font-bold" x-text="t('Periksa XLSX','Check XLSX')"></button>
+            <button type="button" id="essay-import-confirm" hidden class="tap-44 border rounded-xl px-3 font-bold"
+                    x-text="t('Simpan saran yang cocok','Save matching suggestions')"></button>
+        </form>
+        <p id="essay-import-status" class="text-sm whitespace-pre-line" role="status"></p>
+    </section>
+
+    {% if question != "" %}
+    <section class="card p-4 space-y-2">
+        {% for item in context %}
+        <h2 class="font-extrabold" x-text="t('Soal','Question') + ' ' + {{ item.index + 1 }}"></h2>
+        {% if item.page %}<p class="text-sm">PDF · {{ item.page }}</p>{% endif %}
+        <p class="text-sm whitespace-pre-wrap">{{ item.text }}</p>
+        {% if item.rubric %}<p class="text-sm whitespace-pre-wrap">{{ item.rubric }}</p>{% endif %}
+
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    <section class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-extrabold">{{ selected.name }} · {{ papers|length }}</h2>
+            {% if ready_ids %}
+            <form method="post" action="{{ url_for('teacher.essay_review_publish', exam_id=exam.id) }}"
+                  @submit="if (!confirm(t('Publikasikan hasil yang sudah siap untuk kelas ini?','Publish all ready results for this class?'))) $event.preventDefault()">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="class_id" value="{{ selected.id }}">
+                <button name="submission_id" value="all" class="tap-44 px-3 border rounded-xl font-bold"
+                        x-text="t('Publikasikan semua yang siap','Publish all ready') + ' (' + {{ ready_ids|length }} + ')'"></button>
+            </form>
+            {% endif %}
+        </div>
+        {% for paper in papers %}
+        <article id="paper-{{ paper.id }}" class="border-t pt-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h3 class="font-bold">{{ (paper.profiles or {}).full_name or '—' }}</h3>
+                    {% if paper.submitted_at %}<time class="text-xs" datetime="{{ paper.submitted_at }}">{{ paper.submitted_at[:10] }} · {{ paper.id[:6] }}</time>{% endif %}
+                </div>
+                <div class="flex flex-wrap gap-2 items-center">
+                    <a class="inline-flex tap-44 items-center font-bold text-primary-700"
+                       href="{{ url_for('teacher.grade_detail', submission_id=paper.id, question=question) }}"
+                       x-text="t('Koreksi murid','Review pupil')"></a>
+                    {% if paper.is_published %}
+                    <span class="text-sm" x-text="t('Sudah terbit','Published')"></span>
+                    {% elif paper.id in ready_ids %}
+                    <form method="post" action="{{ url_for('teacher.essay_review_publish', exam_id=exam.id) }}">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="class_id" value="{{ selected.id }}">
+                        <button name="submission_id" value="{{ paper.id }}" class="tap-44 px-3 border rounded-xl font-bold"
+                                x-text="t('Publikasikan','Publish')"></button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+            {% if paper.id in work %}
+            {% set entry = work[paper.id] %}
+            {% set hint = imported.get(paper.id, {}).get(indexes[0]) %}
+            <div class="grid gap-3 md:grid-cols-2">
+                <div>
+                    <h4 class="text-sm font-bold" x-text="t('Jawaban murid','Pupil answer')"></h4>
+                    <p class="whitespace-pre-wrap break-words text-sm">{{ entry.answer or '—' }}</p>
+                </div>
+                {% if not paper.is_published %}
+                <form method="post" action="{{ url_for('teacher.essay_review_mark', exam_id=exam.id) }}">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="class_id" value="{{ selected.id }}">
+                    <input type="hidden" name="submission_id" value="{{ paper.id }}">
+                    <input type="hidden" name="question" value="{{ question }}">
+                    <label class="block text-sm font-bold">
+                        <span class="block" x-text="t('Nilai final (%)','Final mark (%)')"></span>
+                        <input name="score" type="number" min="0" max="100" step="0.01" required
+                               value="{{ entry.score if entry.score is not none else '' }}" class="tap-44 border rounded px-2">
+                    </label>
+                    <label class="block text-sm font-bold">
+                        <span class="block" x-text="t('Umpan balik guru','Teacher feedback')"></span>
+                        <textarea name="comment" rows="3" maxlength="4000" class="w-full border rounded p-2">{{ entry.comment }}</textarea>
+                    </label>
+                    {% if hint and hint.skor_saran is not none and hint.poin_maks %}
+                    <button type="button" class="tap-44 px-3 border rounded font-bold"
+                            data-score="{{ (hint.skor_saran * 100 / hint.poin_maks)|round(2) }}"
+                            data-comment="{{ hint.alasan }}"
+                            @click="$el.form.elements.namedItem('score').value = $el.dataset.score; $el.form.elements.namedItem('comment').value = $el.dataset.comment"
+                            x-text="t('Pakai saran','Use suggestion')"></button>
+                    {% endif %}
+                    <button class="tap-44 px-3 rounded bg-primary-600 text-white font-bold"
+                            x-text="t('Simpan & Lanjut','Save & Next')"></button>
+                </form>
+                {% endif %}
+            </div>
+            {% endif %}
+            {% for index in indexes %}
+            {% set suggestion = imported.get(paper.id, {}).get(index) %}
+            {% if suggestion %}
+            <details class="rounded-xl border px-3">
+                <summary class="tap-44 py-2 text-sm font-bold cursor-pointer">
+                    <span x-text="t('Soal','Question')"></span> {{ index + 1 }} ·
+                    {% if suggestion.skor_saran is none %}
+                    <span x-text="t('Perlu ditinjau','Needs review')"></span>
+                    {% else %}{{ suggestion.skor_saran }} <span x-text="t('poin saran','suggested points')"></span>{% endif %}
+                </summary>
+                <p class="pb-3 whitespace-pre-wrap text-sm">{{ suggestion.alasan }}</p>
+                {% if suggestion.anomaly %}<p class="pb-3 whitespace-pre-wrap text-sm">{{ suggestion.anomaly }}</p>{% endif %}
+            </details>
+            {% endif %}
+            {% endfor %}
+        </article>
+        {% else %}
+        <p class="text-sm" x-text="t('Belum ada jawaban selesai untuk daftar peserta kelas ini.','No completed answers for this class roster yet.')"></p>
+        {% endfor %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+    const form = document.getElementById('essay-import');
+    if (!form) return;
+    const confirm = document.getElementById('essay-import-confirm');
+    const status = document.getElementById('essay-import-status');
+    const file = form.elements.namedItem('xlsx');
+    let receipt = '';
+    const prompt = document.getElementById('essay-prompt');
+    document.getElementById('copy-essay-prompt').onclick = async () => {
+        try {
+            await navigator.clipboard.writeText(prompt.value);
+            document.getElementById('essay-copy-status').textContent = sgT('Prompt disalin.', 'Prompt copied.');
+        } catch {
+            prompt.closest('details').open = true;
+            prompt.select();
+        }
+    };
+    file.addEventListener('change', () => {
+        receipt = '';
+        confirm.hidden = true;
+        status.textContent = '';
+    });
+    async function upload(apply) {
+        const body = new FormData(form);
+        if (apply) body.set('confirm', receipt);
+        const buttons = Array.from(form.querySelectorAll('button'));
+        buttons.forEach(button => { button.disabled = true; });
+        file.disabled = true;
+        try {
+            const response = await fetch(form.getAttribute('action'), {
+                method: 'POST', body, headers: {Accept: 'application/json'}
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || sgT('Impor gagal.', 'Import failed.'));
+            if (apply) {
+                confirm.hidden = true;
+                status.textContent = data.saved + ' ' + sgT('saran tersimpan', 'suggestions saved')
+                    + ' · ' + data.existing + ' ' + sgT('saran sudah ada', 'suggestions already existed');
+                if (data.saved) {
+                    const link = document.createElement('a');
+                    link.href = location.href;
+                    link.className = 'underline';
+                    link.textContent = sgT('Lihat saran yang tersimpan', 'View saved suggestions');
+                    status.append(document.createElement('br'), link);
+                }
+            } else {
+                receipt = data.confirm;
+                confirm.hidden = !data.valid;
+                status.textContent = data.valid + ' ' + sgT('baris cocok', 'matching rows')
+                    + ' · ' + data.issue_count + ' ' + sgT('baris perlu diperiksa', 'rows to check');
+                for (const [row, message] of data.issues) status.textContent += '\n#' + row + ' · ' + message;
+            }
+        } catch (error) {
+            confirm.hidden = true;
+            status.textContent = error.message;
+        } finally {
+            file.disabled = false;
+            buttons.forEach(button => { button.disabled = false; });
+        }
+    }
+    form.addEventListener('submit', event => { event.preventDefault(); upload(false); });
+    confirm.addEventListener('click', () => upload(true));
+})();
+</script>
+{% endblock %}

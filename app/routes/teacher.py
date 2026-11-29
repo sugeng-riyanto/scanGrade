@@ -1015,6 +1015,10 @@ def render_uploaded_pdf():
             return jsonify({"error": "PDF tersimpan tidak ditemukan."}), 404
         with open(local_pdf, "rb") as file:
             result = pdf_service.upload_pdf(FileStorage(file, filename="exam.pdf"), source["id"])
+        from pathlib import Path
+        staged_md = Path(local_pdf).with_suffix(".md")
+        if staged_md.is_file():
+            pdf_service.save_markdown(result["pdf_path"], staged_md.read_bytes())
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 422
     except Exception:
@@ -1165,6 +1169,7 @@ def exam_parse_pdf():
         os.makedirs(upload_dir, exist_ok=True)
         with open(os.path.join(upload_dir, os.path.basename(pdf_url)), "xb") as file:
             file.write(raw)
+        pdf_service.save_markdown(pdf_url, parsed["markdown"].encode("utf-8"))
         pdf_token = _builder_pdf_signer().dumps({
             "purpose": "source", "user": g.user_id, "school": g.get("user_school_id"),
             "url": pdf_url, "id": upload_id,
@@ -4239,6 +4244,308 @@ def _class_names(supabase, class_ids):
     named = {row["id"]: row.get("name", "") for row in rows}
     return [named[i] for i in ids if named.get(i)]
 
+
+
+def _essay_exchange_scope(supabase, exam_id, class_id):
+    exam, error = _guard_exam(supabase, exam_id, columns="*", as_json=_wants_json())
+    if error:
+        return None, [], None, [], error
+    assigned = set(exam_class_ids(exam))
+    if exam.get("class_id"):
+        assigned.add(exam["class_id"])
+    classes = []
+    if assigned:
+        classes = (supabase.table("classes").select("id,name")
+                   .eq("school_id", exam["school_id"]).in_("id", sorted(assigned))
+                   .order("name").execute().data or [])
+    selected = next((row for row in classes if row["id"] == class_id), None)
+    if not selected:
+        return exam, classes, None, [], None
+    # The roster snapshot preserves the class the pupil sat in.
+    pupils = []
+    for offset in range(0, 10000, 500):
+        targets = (supabase.table("exam_target_student").select("student_id")
+                   .eq("exam_id", exam_id).eq("class_id", class_id)
+                   .eq("status", "included").order("student_id")
+                   .range(offset, offset + 499).execute().data or [])
+        pupils.extend(row["student_id"] for row in targets)
+        if len(targets) < 500:
+            break
+    else:
+        return exam, classes, selected, [], (jsonify(error="Daftar kelas terlalu besar."), 422)
+    if not pupils:
+        any_targets = (supabase.table("exam_target_student").select("student_id")
+                       .eq("exam_id", exam_id).limit(1).execute().data or [])
+        if not any_targets:
+            for offset in range(0, 10000, 500):
+                current = (supabase.table("profiles").select("id")
+                           .eq("school_id", exam["school_id"]).eq("class_id", class_id)
+                           .order("id").range(offset, offset + 499).execute().data or [])
+                pupils.extend(row["id"] for row in current)
+                if len(current) < 500:
+                    break
+            else:
+                return exam, classes, selected, [], (jsonify(error="Daftar kelas terlalu besar."), 422)
+    papers = []
+    for start in range(0, len(pupils), 100):
+        for offset in range(0, 10000, 500):
+            batch = (supabase.table("submissions")
+                     .select("id,student_id,answers,status,teacher_feedback,penalty,is_published,submitted_at,profiles(full_name)")
+                     .eq("exam_id", exam_id).in_("student_id", pupils[start:start + 100])
+                     .in_("status", list(exam_scoring.MARKED_STATUSES))
+                     .order("id").range(offset, offset + 499).execute().data or [])
+            papers.extend(batch)
+            if len(batch) < 500:
+                break
+        else:
+            return exam, classes, selected, [], (jsonify(error="Jawaban terlalu banyak."), 422)
+    papers.sort(key=lambda row: ((row.get("profiles") or {}).get("full_name") or "", row["id"]))
+    return exam, classes, selected, papers, None
+
+
+def _essay_exchange_indexes(exam, value):
+    from app.services import essay_exchange
+    indexes = essay_exchange.questions(exam)
+    if value in (None, ""):
+        return indexes
+    try:
+        index = int(value)
+    except (ValueError, TypeError):
+        return []
+    return [index] if index in indexes else []
+
+
+def _essay_exchange_rows(exam, papers, class_id, indexes):
+    from app.services import essay_exchange
+    secret = current_app.secret_key
+    if isinstance(secret, str):
+        secret = secret.encode()
+    return essay_exchange.answer_rows(exam, papers, class_id, secret, indexes)
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review")
+@teacher_or_admin_required
+def essay_review(exam_id):
+    from app.services import essay_exchange
+    from app.services import ai_grading_suggestion
+    supabase = get_supabase()
+    exam, classes, selected, papers, error = _essay_exchange_scope(
+        supabase, exam_id, request.args.get("class_id"))
+    if error is not None:
+        return error
+    indexes = _essay_exchange_indexes(exam, request.args.get("question"))
+    imported = {}
+    for start in range(0, len(papers), 100):
+        ids = [row["id"] for row in papers[start:start + 100]]
+        for offset in range(0, 10000, 500):
+            batch = (supabase.table(ai_grading_suggestion.TABLE)
+                     .select("attempt_id,question_index,skor_saran,poin_maks,alasan,anomaly,error_message")
+                     .in_("attempt_id", ids).eq("provider", "xlsx").order("id")
+                     .range(offset, offset + 499).execute().data or [])
+            for row in batch:
+                imported.setdefault(row["attempt_id"], {})[row["question_index"]] = row
+            if len(batch) < 500:
+                break
+    rows = _essay_exchange_rows(exam, papers, selected["id"], indexes) if selected else {}
+    context = [{"index": i, "text": ai_grading_suggestion.question_text_of(exam, i),
+                "rubric": ai_grading_suggestion.rubric_of(exam, i),
+                "page": essay_exchange.mapping(exam.get("question_pages")).get(str(i))}
+               for i in indexes]
+    work = {}
+    if request.args.get("question", "") and len(indexes) == 1:
+        key = str(indexes[0])
+        for paper in papers:
+            feedback = essay_exchange.mapping(paper.get("teacher_feedback"))
+            work[paper["id"]] = {
+                "answer": essay_answer_text(essay_exchange.mapping(paper.get("answers")).get(key)),
+                "score": essay_exchange.mapping(feedback.get("scores")).get(key),
+                "comment": essay_exchange.mapping(feedback.get("comments")).get(key, ""),
+            }
+    return render_template("teacher/essay_review.html", exam=exam, classes=classes,
+                           selected=selected, papers=papers, indexes=indexes, context=context,
+                           question=request.args.get("question", ""),
+                           essay_indexes=essay_exchange.questions(exam),
+                           answer_count=len(rows), imported=imported, prompt=essay_exchange.PROMPT, work=work,
+                           school=school_row(exam["school_id"]) or {},
+                           pdf_available=bool(pdf_service.local_path_for_url(exam.get("pdf_url"))),
+                           ready_ids={row["id"] for row in papers if not row.get("is_published")
+                                      and essay_exchange.ready_to_publish(exam, row)})
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/package")
+@teacher_or_admin_required
+def essay_review_package(exam_id):
+    from pathlib import Path
+    from app.services import essay_exchange
+    from app.services.pdf_parser import pdf_to_markdown
+    class_id = request.args.get("class_id")
+    exam, _, selected, papers, error = _essay_exchange_scope(get_supabase(), exam_id, class_id)
+    if error is not None:
+        return error
+    if not selected:
+        return jsonify(error="Pilih kelas ujian."), 400
+    indexes = _essay_exchange_indexes(exam, request.args.get("question"))
+    rows = _essay_exchange_rows(exam, papers, class_id, indexes)
+    if not rows:
+        return jsonify(error="Belum ada jawaban esai teks untuk pilihan ini."), 422
+    path = pdf_service.local_path_for_url(exam.get("pdf_url"))
+    markdown = ""
+    try:
+        if path:
+            source = Path(path)
+            sidecar = source.with_suffix(".md")
+            if sidecar.is_file():
+                markdown = sidecar.read_text(encoding="utf-8")
+            else:
+                markdown = pdf_to_markdown(source.read_bytes()).get("markdown") or ""
+        if not markdown.strip():
+            markdown = "\n\n".join(f"## Soal {i + 1}\n{essay_exchange.suggestions.question_text_of(exam, i)}"
+                                     for i in indexes)
+        package = essay_exchange.export_package(
+            exam, indexes, rows, markdown, path if request.args.get("pdf") == "1" else None)
+    except (ValueError, OSError) as exc:
+        return jsonify(error=str(exc)), 422
+    return send_file(package, mimetype="application/zip", as_attachment=True,
+                     download_name=f"Koreksi_Esai_{exam_id[:8]}.zip")
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/import", methods=["POST"])
+@subscription_write_required
+@teacher_or_admin_required
+@open_year_required("exam_id")
+def essay_review_import(exam_id):
+    from app.services import essay_exchange, ai_grading_suggestion
+    supabase = get_supabase()
+    class_id = request.form.get("class_id")
+    exam, _, selected, papers, error = _essay_exchange_scope(supabase, exam_id, class_id)
+    if error is not None:
+        return error
+    file = request.files.get("xlsx")
+    if not selected or not file:
+        return jsonify(error="Pilih kelas ujian dan file XLSX."), 400
+    raw = file.read(essay_exchange.MAX_UPLOAD + 1)
+    indexes = essay_exchange.questions(exam)
+    rows = _essay_exchange_rows(exam, papers, class_id, indexes)
+    try:
+        accepted, issues = essay_exchange.read_import(raw, rows, g.user_id)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 422
+    signer = URLSafeTimedSerializer(current_app.secret_key, salt="essay-review-import")
+    expected = [g.user_id, exam_id, class_id, essay_exchange.fingerprint(raw),
+                essay_exchange.fingerprint(json.dumps(accepted, sort_keys=True).encode())]
+    if not request.form.get("confirm"):
+        return jsonify(valid=len(accepted), issue_count=len(issues), issues=issues[:25],
+                       confirm=signer.dumps(expected))
+    try:
+        confirmed = signer.loads(request.form["confirm"], max_age=900)
+    except BadData:
+        confirmed = None
+    if confirmed != expected:
+        return jsonify(error="Data jawaban atau file berubah. Periksa ulang impor."), 409
+    written = 0
+    for start in range(0, len(accepted), 200):
+        answer = supabase.table(ai_grading_suggestion.TABLE).upsert(
+            accepted[start:start + 200], on_conflict="attempt_id,question_index",
+            ignore_duplicates=True,
+        ).execute()
+        written += len(answer.data or [])
+    return jsonify(saved=written, existing=len(accepted) - written)
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/mark", methods=["POST"])
+@subscription_write_required
+@teacher_or_admin_required
+@open_year_required("exam_id")
+def essay_review_mark(exam_id):
+    import math
+    from app.services import essay_exchange
+    supabase = get_supabase()
+    class_id = request.form.get("class_id")
+    question = request.form.get("question")
+    exam, _, selected, papers, error = _essay_exchange_scope(supabase, exam_id, class_id)
+    if error is not None:
+        return error
+    indexes = _essay_exchange_indexes(exam, question)
+    target = request.form.get("submission_id")
+    index = next((i for i, row in enumerate(papers) if row["id"] == target), None)
+    if not selected or index is None or len(indexes) != 1 or question in ("", None):
+        return jsonify(error="Jawaban esai tidak tersedia untuk kelas ini."), 404
+    sub = papers[index]
+    if sub.get("is_published"):
+        return jsonify(error="Hasil murid ini sudah diterbitkan."), 409
+    try:
+        score = float(request.form.get("score", ""))
+    except ValueError:
+        score = math.nan
+    if not 0 <= score <= 100:
+        return jsonify(error="Nilai final harus antara 0 dan 100 persen."), 422
+    key = str(indexes[0])
+    prior = sub.get("teacher_feedback")
+    feedback = dict(essay_exchange.mapping(prior))
+    scores = dict(essay_exchange.mapping(feedback.get("scores")))
+    comments = dict(essay_exchange.mapping(feedback.get("comments")))
+    old = scores.get(key)
+    scores[key] = score
+    comments[key] = request.form.get("comment", "")[:4000]
+    feedback.update(scores=scores, comments=comments)
+    final, objective = exam_scoring.rescore({**sub, "teacher_feedback": feedback},
+                                           parts=exam_scoring.exam_parts(exam))
+    update = (supabase.table("submissions")
+              .update({"teacher_feedback": feedback, "status": "graded",
+                       "score": objective, "final_score": final})
+              .eq("id", sub["id"]).eq("exam_id", exam_id).eq("status", sub["status"]))
+    update = (update.is_("teacher_feedback", "null") if prior is None
+              else update.eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
+    if not update.execute().data:
+        return jsonify(error="Nilai telah berubah di tab lain. Muat ulang dan periksa kembali."), 409
+    try:
+        grading_assist.record_score_change(supabase, sub["id"], indexes[0], g.user_id, old, score)
+    except Exception:
+        logger.exception("Could not audit essay review mark")
+    next_paper = papers[min(index + 1, len(papers) - 1)]
+    flash("Nilai esai tersimpan.", "success")
+    return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,
+                            question=question, _anchor="paper-" + next_paper["id"]))
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/publish", methods=["POST"])
+@subscription_write_required
+@teacher_or_admin_required
+@open_year_required("exam_id")
+def essay_review_publish(exam_id):
+    from app.services import essay_exchange
+    supabase = get_supabase()
+    class_id = request.form.get("class_id")
+    exam, _, selected, papers, error = _essay_exchange_scope(supabase, exam_id, class_id)
+    if error is not None:
+        return error
+    target = request.form.get("submission_id")
+    ready = [row for row in papers if not row.get("is_published")
+             and (target == "all" or target == row["id"])
+             and essay_exchange.ready_to_publish(exam, row)]
+    if not selected or not ready or not essay_exchange.questions(exam):
+        flash("Belum ada nilai esai lengkap untuk dipublikasikan.", "warning")
+        return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id))
+    parts = exam_scoring.exam_parts(exam)
+    published = 0
+    for row in ready:
+        final, objective = exam_scoring.rescore(row, parts=parts)
+        prior = row.get("teacher_feedback")
+        update = (supabase.table("submissions")
+                  .update({"is_published": True, "status": "published",
+                           "final_score": final, "score": objective})
+                  .eq("id", row["id"]).eq("exam_id", exam_id)
+                  .eq("status", row["status"])
+                  .eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
+        result = update.execute()
+        if result.data:
+            published += 1
+            cache_delete(f"dash:{row['student_id']}")
+    _invalidate_teacher_dashboard()
+    flash(f"{published} hasil dipublikasikan.", "success")
+    if published != len(ready):
+        flash("Sebagian nilai berubah saat diterbitkan. Tinjau kembali hasil yang belum terbit.", "warning")
+    return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id))
 
 @teacher_bp.route("/grade-question/<exam_id>/<int:question_index>")
 @teacher_or_admin_required

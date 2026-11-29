@@ -287,6 +287,13 @@
     </div>
     {% endif %}
 
+    <div class="flex flex-wrap gap-2 mb-3 no-print">
+        <button type="button" class="tap-44 px-3 border rounded-xl font-bold"
+                :aria-pressed="allAnswers" @click="allAnswers = !allAnswers"
+                x-text="allAnswers ? 'Koreksi per soal' : 'Lihat semua jawaban'"></button>
+        <a class="tap-44 inline-flex items-center px-3 border rounded-xl font-bold"
+           href="{{ url_for('teacher.essay_review', exam_id=exam_id) }}">Koreksi esai per kelas</a>
+    </div>
     <form method="POST" action="/teacher/grade/{{ submission.id }}/override" id="grade-form">
         <input type="hidden" name="teacher_feedback" id="feedback-input" value="">
         <input type="hidden" name="final_score" id="final-score-hidden" value="{{ submission.final_score or submission.score or 0 }}">
@@ -352,7 +359,7 @@
                 {% set pdf_pages = exam.pdf_page_urls or [] %}
 
                 {% if q_is_objective(qtype) %}
-                <div x-show="currentQ === {{ i }}" style="display:none" class="mb-3">
+                <div x-show="allAnswers || currentQ === {{ i }}" style="display:none" class="mb-3">
                     <div class="bg-white rounded-2xl shadow-lg shadow-stone-200/60 overflow-hidden border border-stone-100">
                         <div class="pdf-container flex flex-col items-center justify-center p-4">
                             <div class="w-full max-w-md space-y-4">
@@ -477,7 +484,7 @@
                 </div>
 
                 {% elif q_is_essay(qtype) %}
-                <div x-show="currentQ === {{ i }}" style="display:none" class="mb-3" id="grade-card-{{ i }}"
+                <div x-show="allAnswers || currentQ === {{ i }}" style="display:none" class="mb-3" id="grade-card-{{ i }}"
                      x-data="gradeQuestion({{ i }})" x-init="qInit()">
                     <div class="bg-white rounded-2xl shadow-lg shadow-stone-200/60 overflow-hidden border border-stone-100">
                         <div class="flex items-center gap-2 px-4 py-2.5 border-b text-xs font-bold
@@ -956,12 +963,22 @@ function sgCanvasForPage(pages, page) {
 
 function gradeApp() {
     return {
-        currentQ: 0, tab: 'mcq',
+        currentQ: 0, tab: 'mcq', allAnswers: false,
         // Calculator state (shared across all questions)
         showCalculator: false, calcInput: '0', calcResult: 0, calcOp: null, calcPrev: 0,
         calcNew: true, calcExpression: '', calcAngleMode: 'DEG', calcMemVal: 0,
         calcHasMem: false, calcParenLevel: 0,
         init() {
+            const requested = new URLSearchParams(location.search).get('question');
+            if (requested && /^\d+$/.test(requested) && Number(requested) < {{ exam.total_questions|int }}) {
+                this.currentQ = Number(requested);
+            }
+            this.$watch('allAnswers', open => {
+                if (!open) return;
+                this.$nextTick(() => Object.values(QUESTION_INSTANCES).forEach(inst => {
+                    if (!inst.canvasInited) inst.initCanvas();
+                }));
+            });
             this.$watch('currentQ', (val, previous) => {
                 QUESTION_INSTANCES[previous]?.saveOverlayForPage();
                 var rng = parsePageRange(QUESTION_PAGES[val] || '');
@@ -978,7 +995,7 @@ function gradeApp() {
             });
             this.$nextTick(() => {
                 setTimeout(() => {
-                    const inst = QUESTION_INSTANCES[0];
+                    const inst = QUESTION_INSTANCES[this.currentQ];
                     if (inst) inst.initCanvas();
                 }, 300);
             });
@@ -1028,7 +1045,7 @@ function gradeQuestion(qIdx) {
         textFontSize: 14,
         textFontFamily: 'Nunito, sans-serif',
         ctx: null, canvas: null, drawing: false, lx: 0, ly: 0, history: [],
-        scoreVal: SAVED_SCORES[qIdx] || '',
+        scoreVal: SAVED_SCORES[qIdx] ?? '',
         commentVal: SAVED_COMMENTS[qIdx] || '',
         // True while the comment shown is the one this page generated from the
         // score. It is what stops the generator from overwriting a sentence the
@@ -1695,7 +1712,15 @@ function renderAiSuggestion(i, d) {
     if (!d.applied) {
         _aiButton(actions, 'Terapkan skor ini',
                   'text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition',
-                  () => applyAiSuggestion(i, d.suggestion_id, percent));
+                  () => {
+                      if (d.provider !== 'xlsx') return applyAiSuggestion(i, d.suggestion_id, percent);
+                      const inst = QUESTION_INSTANCES[i];
+                      if (inst) {
+                          inst.scoreVal = Math.round(percent * 100) / 100;
+                          inst.commentVal = d.reason || '';
+                          calcFinal();
+                      }
+                  });
     }
     _aiButton(actions, d.applied ? 'Abaikan' : 'Abaikan saran',
               'text-[10px] font-bold px-2 py-1 rounded-lg bg-white text-slate-500 border border-slate-200 hover:bg-slate-50 transition',
@@ -1809,7 +1834,13 @@ function ignoreAiSuggestion(i, id) {
 document.addEventListener('DOMContentLoaded', () => {
     Object.keys(AI_ROWS).forEach(key => {
         const row = AI_ROWS[key];
-        if (row && row.status === 'done') renderAiSuggestion(parseInt(key, 10), row);
+        if (row && row.status === 'done') {
+            renderAiSuggestion(parseInt(key, 10), {
+                ...row, score: row.skor_saran, points: row.poin_maks,
+                reason: row.alasan, confidence: row.tingkat_keyakinan,
+                suggestion_id: row.id, applied: Boolean(row.applied_at)
+            });
+        }
     });
 });
 
