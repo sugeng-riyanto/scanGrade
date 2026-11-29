@@ -65,6 +65,13 @@
    exam page's visibility and focus signals. The lightbox below is a sibling
    of this box, so a magnified paper never magnifies the lightbox. */
 .sg-exam-zoom { zoom: var(--sg-exam-scale, 1); }
+.pdf-container.annotation-zoomed { justify-content: flex-start; overflow-x: auto; }
+.pdf-container.annotation-zoomed .essay-canvas-area {
+    flex: 0 0 var(--annotation-width);
+    max-width: none;
+}
+.pdf-container.annotation-panning .essay-canvas-area { touch-action: pan-x pan-y; }
+.pdf-container.annotation-panning .essay-canvas-area > * { pointer-events: none; }
 .exam-stage { display: block; }
 .exam-side-ctl { display: none; }
 @media (min-width: 641px) {
@@ -1556,12 +1563,29 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     class="px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 disabled:opacity-40 border-stone-200 text-stone-600 transition flex items-center gap-1">
                                 <i class="fas fa-chevron-right text-[9px]"></i>
                             </button>
+                            <div class="flex items-center rounded-lg border border-stone-200 text-stone-600">
+                                <button type="button" class="tap-44 rounded-lg text-xs font-bold disabled:opacity-40"
+                                        @click="stepAnnotationScale(-1)" :disabled="annotationScale <= 100"
+                                        :aria-label="t('Perkecil halaman anotasi','Zoom out annotation page')">A-</button>
+                                <span class="w-9 text-center text-xs tabular-nums" aria-live="polite" x-text="annotationScale + '%'"></span>
+                                <button type="button" class="tap-44 rounded-lg text-xs font-bold disabled:opacity-40"
+                                        @click="stepAnnotationScale(1)" :disabled="annotationScale >= 200"
+                                        :aria-label="t('Perbesar halaman anotasi','Zoom in annotation page')">A+</button>
+                            </div>
+                            <button type="button" x-show="annotationScale > 100" @click="annotationPanning = !annotationPanning"
+                                    class="tap-44 rounded-lg border border-stone-200 px-2 text-xs font-bold text-stone-600"
+                                    :aria-pressed="annotationPanning"
+                                    :aria-label="t('Geser halaman anotasi','Pan annotation page')">
+                                <i class="fas fa-hand" aria-hidden="true"></i>
+                            </button>
                             <button type="button" @click="openPageZoom(pages[page - 1])"
                                     class="px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 border-stone-200 text-stone-600 transition"
                                     :title="t('Perbesar halaman','Magnify this page')"
                                     :aria-label="t('Perbesar halaman','Magnify this page')"><i class="fas fa-magnifying-glass-plus"></i></button>
                         </div>
-                        <div class="pdf-container p-4 flex items-start justify-center" style="min-height:50vh">
+                        <div class="pdf-container p-4 flex items-start justify-center"
+                             :class="{ 'annotation-zoomed': pages.length && annotationScale > 100, 'annotation-panning': pages.length && annotationPanning }"
+                             :style="{ minHeight: '50vh', '--annotation-width': annotationScale + '%' }">
                             <div class="full-canvas-wrap max-w-full essay-canvas-area" :id="'ec-area-' + i" :style="pages.length > 0 ? '' : 'min-height:400px'">
                                 <!-- Two gestures on one image, and the flag is what
                                      separates them: in text mode a tap places a text
@@ -4444,6 +4468,13 @@ function examApp(duration, totalQ) {
         // making the text bigger, and pinch-zoom is left alone on top of it.
         _view() {
             return (typeof window !== 'undefined' && window.SGExamView) || null;
+        },
+        annotationScale: 100,
+        annotationPanning: false,
+        stepAnnotationScale(direction) {
+            this.annotationScale = Math.max(100, Math.min(200, this.annotationScale + direction * 25));
+            if (this.annotationScale === 100) this.annotationPanning = false;
+            this.$nextTick(() => this.refitCanvasToPaper());
         },
         _applyTextScale() {
             const v = this._view();
