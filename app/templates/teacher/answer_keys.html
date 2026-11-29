@@ -17,12 +17,12 @@
     <details class="card p-4 mb-4">
         <summary class="font-bold cursor-pointer">Impor kunci jawaban dari Excel</summary>
         <div class="space-y-3 mt-3">
-            <p class="text-sm text-gray-500">Unduh ZIP untuk ujian ini. Berikan Markdown dan template Excel kepada AI pilihan Anda, lalu salin prompt di bawah. Unggah kembali XLSX yang diisi AI untuk memeriksa kecocokan soal dan meninjau kuncinya.</p>
+            <p class="text-sm text-gray-500">Unggah ZIP ke AI pilihan Anda dan minta AI mengikuti Prompt_AI.txt di dalamnya. Paket ini berisi template Excel, Markdown, dan PDF asli jika tersedia. Unggah kembali XLSX hasil AI di bawah untuk meninjau kunci sebelum menyimpan.</p>
             <a class="btn btn-secondary inline-flex" href="{{ url_for('teacher.answer_keys', exam_id=exam.id, download='xlsx-package') }}">
-                <i class="fas fa-file-zipper" aria-hidden="true"></i> Unduh Paket AI
+                <i class="fas fa-file-zipper" aria-hidden="true"></i> Unduh Paket AI (.zip)
             </a>
             <div x-data="{ copied: false }">
-                <label class="block text-sm font-bold mb-1" for="key-workbook-prompt">Prompt AI</label>
+                <label class="block text-sm font-bold mb-1" for="key-workbook-prompt">Prompt AI (bisa disalin jika diperlukan)</label>
                 <textarea id="key-workbook-prompt" x-ref="prompt" readonly rows="4"
                           class="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm">{{ workbook_prompt }}</textarea>
                 <button type="button" class="btn btn-secondary"
