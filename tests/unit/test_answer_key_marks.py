@@ -225,7 +225,7 @@ class TestThePage:
         assert 'form="answer-form" type="submit"' in html, (
             "an all-essay paper has no save button — it used to live inside the "
             "multiple-choice branch")
-        assert "Tidak ada soal pilihan ganda" in html
+        assert "No multiple-choice questions" in html
 
 
 def test_workbook_preview_then_apply_reuses_key_rescoring(env, monkeypatch):

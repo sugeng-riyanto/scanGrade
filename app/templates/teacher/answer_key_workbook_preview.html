@@ -2,12 +2,12 @@
 {% block title %}{{ exam.title }}{% endblock %}
 {% block content %}
 <section class="p-4 lg:p-6 max-w-4xl mx-auto space-y-4">
-    <a href="{{ url_for('teacher.answer_keys', exam_id=exam.id) }}" class="text-sm text-primary-600 hover:underline">&larr; <span x-text="t('Kembali ke Kunci Jawaban','Back to Answer Keys')">Kembali ke Kunci Jawaban</span></a>
-    <h1 class="text-2xl font-bold"><span x-text="t('Pratinjau Kunci Jawaban','Answer Key Preview')">Pratinjau Kunci Jawaban</span></h1>
+    <a href="{{ url_for('teacher.answer_keys', exam_id=exam.id) }}" class="text-sm text-primary-600 hover:underline">&larr; <span x-text="t('Kembali ke Kunci Jawaban','Back to Answer Keys')">Back to Answer Keys</span></a>
+    <h1 class="text-2xl font-bold"><span x-text="t('Pratinjau Kunci Jawaban','Answer Key Preview')">Answer Key Preview</span></h1>
     <p class="text-sm text-gray-500">{{ exam.title }}</p>
     {% if issues %}
     <div class="card p-4" role="alert">
-        <p class="font-bold"><span x-text="t('Perbaiki file XLSX lalu unggah ulang.','Fix the XLSX file and upload it again.')">Perbaiki file XLSX lalu unggah ulang.</span></p>
+        <p class="font-bold"><span x-text="t('Perbaiki file XLSX lalu unggah ulang.','Fix the XLSX file and upload it again.')">Fix the XLSX file and upload it again.</span></p>
         <ul class="list-disc pl-5 mt-2 text-sm">
             {% for issue in issues %}
             <li>{{ issue }}</li>
@@ -17,26 +17,26 @@
     {% endif %}
     {% if proposed %}
     <div class="card p-4">
-        <h2 class="font-bold">{{ proposed|length }} <span x-text="t('perubahan kunci','key changes')">perubahan kunci</span></h2>
+        <h2 class="font-bold">{{ proposed|length }} <span x-text="t('perubahan kunci','key changes')">key changes</span></h2>
         <dl class="divide-y divide-gray-200">
             {% for number, answer in proposed %}
             <div class="py-3">
-                <dt class="font-semibold"><span x-text="t('Soal','Question')">Soal</span> {{ number }}</dt>
+                <dt class="font-semibold"><span x-text="t('Soal','Question')">Question</span> {{ number }}</dt>
                 <dd class="text-sm whitespace-pre-wrap break-words">{{ answer }}</dd>
             </div>
             {% endfor %}
         </dl>
     </div>
     {% elif not issues %}
-    <p class="card p-4">Tidak ada <span x-text="t('perubahan kunci','key changes')">perubahan kunci</span> pada XLSX ini.</p>
+    <p class="card p-4"><span x-text="t('Tidak ada perubahan kunci pada XLSX ini.','This XLSX contains no key changes.')">This XLSX contains no key changes.</span></p>
     {% endif %}
     {% if ticket %}
     <form method="POST" class="space-y-2">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="xlsx_action" value="apply">
         <input type="hidden" name="ticket" value="{{ ticket }}">
-        <p class="text-sm text-gray-500"><span x-text="t('Menyimpan kunci akan menghitung ulang nilai berdasarkan jawaban murid yang sudah tersimpan.','Saving the keys recalculates scores from the saved student answers.')">Menyimpan kunci akan menghitung ulang nilai berdasarkan jawaban murid yang sudah tersimpan.</span></p>
-        <button type="submit" class="btn btn-primary"><span x-text="t('Simpan &amp; Hitung Ulang','Save &amp; Recalculate')">Simpan &amp; Hitung Ulang</span></button>
+        <p class="text-sm text-gray-500"><span x-text="t('Menyimpan kunci akan menghitung ulang nilai berdasarkan jawaban murid yang sudah tersimpan.','Saving the keys recalculates scores from the saved student answers.')">Saving the keys recalculates scores from the saved student answers.</span></p>
+        <button type="submit" class="btn btn-primary"><span x-text="t('Simpan &amp; Hitung Ulang','Save &amp; Recalculate')">Save &amp; Recalculate</span></button>
     </form>
     {% endif %}
 </section>

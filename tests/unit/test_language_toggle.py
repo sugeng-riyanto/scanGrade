@@ -426,6 +426,8 @@ def test_the_button_label_offers_the_other_language():
 # would just assert the whole app is translated, which it is not yet — that
 # failure would be noise, and noise is how a guard gets switched off.
 TRANSLATED = [
+    "teacher/answer_keys.html",
+    "teacher/answer_key_workbook_preview.html",
     "teacher/essay_review.html",
     # Every role's landing page. These are the cards a user sees first and the
     # ones reported as "content di dalam cards belum eng/id": a card body here is
@@ -1047,7 +1049,7 @@ def test_the_translated_list_only_grows_with_intent():
     # 63: `super_admin/scanmeet_schools.html`, the per-NPSN ScanMeet licence page.
     # It arrived in Indonesian only; its copy is pairs now (18 of them, 0
     # leftovers), which is what this bump turns the sweep on for.
-    assert len(TRANSLATED) == 66, (
+    assert len(TRANSLATED) == 68, (
         f"{len(TRANSLATED)} pages are on the translated list. Bump this number when "
         f"you translate another one — and if you *removed* a page, put it back, "
         f"because dropping it turns the sweep off for that page: {TRANSLATED}")
