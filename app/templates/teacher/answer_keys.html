@@ -5,7 +5,7 @@
 <div class="p-4 lg:p-6 max-w-4xl mx-auto" x-data="answerKeyEditor()" x-init="init()">
     <div class="flex items-center justify-between mb-6">
         <div>
-            <a href="/teacher/exams" class="text-sm text-primary-600 hover:underline">&larr; Kembali ke Daftar Ujian</a>
+            <a href="{{ url_for('teacher.essay_review', exam_id=exam.id) }}" class="text-sm text-primary-600 hover:underline">&larr; Kembali ke Koreksi Ujian</a>
             <h1 class="text-2xl font-bold mt-1">{{ exam.title }}</h1>
             <p class="text-sm text-gray-500">Kelola kunci objektif dan jawaban acuan esai</p>
         </div>
