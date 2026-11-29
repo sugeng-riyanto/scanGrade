@@ -2932,7 +2932,9 @@ def answer_keys(exam_id):
 
     if request.method == "GET" and request.args.get("download") == "xlsx-package":
         try:
-            package = exchange.export_package(exam, pdf_service.local_path_for_url(exam.get("pdf_url")))
+            language = request.args.get("language", "id")
+            package = exchange.export_package(
+                exam, pdf_service.local_path_for_url(exam.get("pdf_url")), language)
         except ValueError as exc:
             flash(failure.sentence(exc), "error")
             return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
@@ -2941,7 +2943,7 @@ def answer_keys(exam_id):
             flash("Dokumen soal tidak bisa dibaca. Coba unduh paket lagi.", "error")
             return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
         response = send_file(package, mimetype="application/zip", as_attachment=True,
-                             download_name=f"Kunci_Jawaban_{exam_id[:8]}.zip")
+                             download_name=f"Kunci_Jawaban_{exam_id[:8]}_{language.upper()}.zip")
         response.cache_control.private = True
         response.cache_control.no_store = True
         return response
@@ -3086,7 +3088,7 @@ def answer_keys(exam_id):
         })
 
     return render_template("teacher/answer_keys.html", exam=exam, questions=questions,
-                           option_letters=list(CHOICE_OPTIONS), workbook_prompt=exchange.PROMPT)
+                           option_letters=list(CHOICE_OPTIONS), workbook_prompts=exchange.PROMPTS)
 
 
 #: The two resolutions a single-answer question with a multi-letter key can be

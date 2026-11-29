@@ -34,11 +34,15 @@ def _save(book):
     return result.getvalue()
 
 
-def test_export_uses_uploaded_markdown_and_import_preserves_question_structure(tmp_path):
+def test_export_includes_original_pdf_and_import_preserves_question_structure(tmp_path):
     exam = _exam()
     pdf = tmp_path / "ujian.pdf"
+    original_pdf = b"%PDF-1.7\nOriginal exam bytes"
+    pdf.write_bytes(original_pdf)
     pdf.with_suffix(".md").write_text("# Markdown hasil unggahan", encoding="utf-8")
     with ZipFile(exchange.export_package(exam, pdf)) as package:
+        assert package.read("Soal_Asli.pdf") == original_pdf
+        assert b"Soal_Asli.pdf" in package.read("Prompt_AI.txt")
         assert package.read("Soal.md").decode() == "# Markdown hasil unggahan"
         assert "Pilih jawabannya." in package.read("Konteks.md").decode()
         assert package.read("Prompt_AI.txt").decode() == exchange.PROMPT
@@ -67,6 +71,7 @@ def test_export_uses_uploaded_markdown_and_import_preserves_question_structure(t
 def test_import_rejects_wrong_revision_wrong_type_duplicate_and_formula():
     exam = _exam()
     with ZipFile(exchange.export_package(exam)) as package:
+        assert "Soal_Asli.pdf" not in package.namelist()
         book = load_workbook(BytesIO(package.read("Template_Kunci.xlsx")))
     sheet = book[exchange.SHEET]
     sheet["E2"] = "=2+2"
@@ -83,3 +88,16 @@ def test_import_rejects_wrong_revision_wrong_type_duplicate_and_formula():
     assert not answers
     assert len(issues) == 10
     assert all("versi lain" in issue for issue in issues)
+
+
+def test_english_package_returns_a_different_workbook_name_with_the_same_import_contract():
+    exam = _exam()
+    with ZipFile(exchange.export_package(exam, language="en")) as package:
+        prompt = package.read("Prompt_AI.txt").decode()
+        assert "Answer_Key_EN.xlsx" in prompt
+        assert "in English" in prompt
+        book = load_workbook(BytesIO(package.read("Answer_Key_Template.xlsx")))
+    book[exchange.SHEET]["E2"] = "D"
+    answers, issues = exchange.read_import(_save(book), exam)
+    assert answers == {"0": "D"}
+    assert not issues
