@@ -83,3 +83,60 @@ def test_pdf_questions_and_answers_are_interleaved_in_all_formats(tmp_path):
     sheet = load_workbook(answer_key_report.export(exam, "xlsx", source)).active
     assert [sheet[cell].value for cell in ("C3", "E3", "C4", "E4")] == [
         "1 (a) First question", "First saved answer", "2 (a) Second question", "Second saved answer"]
+
+
+def test_science_and_chart_figures_across_exports():
+    exam = {
+        "title": "Sains & Ekonomi",
+        "total_questions": 1,
+        "question_types": {"0": "essay"},
+        "question_texts": {"0": r"Hitung $\frac{2}{3}$. Jelaskan $\ce{2H2 + O2 -> 2H2O}$."},
+        "question_rubrics": {
+            "0": 'Nilai Rp1.250.000\n```chart\n{"type":"bar","x":["A","B"],"y":[5,8]}\n```',
+        },
+    }
+    workbook = load_workbook(answer_key_report.export(exam, "xlsx"))
+    assert len(workbook["Rumus dan Grafik"]._images) == 3
+    assert r"$\frac{2}{3}$" in workbook.active["C3"].value
+
+    doc = Document(answer_key_report.export(exam, "docx"))
+    assert len(doc.inline_shapes) == 3
+    with fitz.open(stream=answer_key_report.export(exam, "pdf").read(), filetype="pdf") as pdf:
+        assert sum(len(page.get_images()) for page in pdf) == 3
+        assert "Rp1.250.000" in pdf[0].get_text()
+
+    md = answer_key_report.export(exam, "md").read().decode()
+    assert r"$\frac{2}{3}$" in md and "![Grafik](data:image/png;base64," in md
+    qmd = answer_key_report.export(exam, "qmd").read().decode()
+    assert qmd.startswith("---\n") and "enabled: false" in qmd
+    assert r"\rightarrow" in qmd and '<img src="data:image/png;base64,' in qmd
+
+
+def test_shared_preview_returns_saved_keys_only_while_link_is_public(app, monkeypatch):
+    from app.routes import public
+    from app.services import answer_key_sharing
+
+    token = "a" * 43
+    exam = {
+        "title": "<script>Exam</script>",
+        "total_questions": 1,
+        "question_types": {"0": "essay"},
+        "question_texts": {"0": "Hitung $x^2$"},
+        "question_rubrics": {"0": "Jawaban pertama"},
+    }
+    shared = {token: exam}
+    monkeypatch.setattr(public, "get_supabase", lambda: None)
+    monkeypatch.setattr(answer_key_sharing, "shared_exam", lambda db, value: shared.get(value))
+    client = app.test_client()
+    url = f"/shared/answer-key/{token}"
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b"Jawaban pertama" in response.data
+    assert b"&lt;script&gt;Exam&lt;/script&gt;" in response.data
+    assert b"data:image/png;base64," in response.data
+    assert response.headers["X-Robots-Tag"] == "noindex, nofollow"
+    assert response.cache_control.no_store
+    exam["question_rubrics"]["0"] = "Jawaban terbaru"
+    assert b"Jawaban terbaru" in client.get(url).data
+    shared.clear()
+    assert client.get(url).status_code == 404

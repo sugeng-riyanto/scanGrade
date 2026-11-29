@@ -380,6 +380,8 @@ EXTENDS = re.compile(r"""\{%-?\s*extends\s+["']([^"']+)["']""")
 # dark handling. Which one a file is, is read from the file rather than asserted
 # here, so the list cannot be used to bless an ordinary page that simply forgot.
 STANDALONE_PAGES: dict[str, str] = {
+    "answer_key_shared.html":
+        "shareable paper with no account navigation and its own system dark palette",
     "monitor.html":
         "operator wall display — deliberately always dark, so it carries its own "
         "palette instead of following the reader's theme",

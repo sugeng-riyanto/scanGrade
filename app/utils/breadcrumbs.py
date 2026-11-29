@@ -229,6 +229,8 @@ NO_CHROME = frozenset({
     # read by somebody who has no account yet: a pupil, or a parent, arriving from a
     # link in a WhatsApp group. There is no crumb to name and nobody to show it to.
     "panduan", "berhasil",
+    # Shared answer-key reports are standalone documents without navigation.
+    "shared", "answer-key",
 })
 
 #: (why, which segments). The prose is the guard's documentation *and* the reason a

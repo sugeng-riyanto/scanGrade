@@ -1,0 +1,11 @@
+body {
+    font-family: Inter, system-ui, sans-serif;
+}
+main {
+    overflow-wrap: anywhere;
+}
+@media print {
+    body { background: white; }
+    [data-print-report] { display: none; }
+    article img { break-inside: avoid; }
+}

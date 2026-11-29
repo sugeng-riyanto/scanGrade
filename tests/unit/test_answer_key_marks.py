@@ -36,6 +36,12 @@ class _FakeSupabase:
         fake = self
 
         class _Query:
+            def select(self, *_):
+                return self
+
+            def maybe_single(self):
+                return self
+
             def update(self, payload):
                 fake.updates.append(dict(payload))
                 return self
@@ -44,7 +50,7 @@ class _FakeSupabase:
                 return self
 
             def execute(self):
-                return SimpleNamespace(data=fake.write_result)
+                return SimpleNamespace(data=None if name == "answer_key_shares" else fake.write_result)
 
         return _Query()
 

@@ -307,6 +307,12 @@
       "coverage": 100.0,
       "frozen": false
     },
+    "answer_key_shared.html": {
+      "pairs": 0,
+      "leftovers": 4,
+      "coverage": 0.0,
+      "frozen": false
+    },
     "compliance/privacy.html": {
       "pairs": 0,
       "leftovers": 216,

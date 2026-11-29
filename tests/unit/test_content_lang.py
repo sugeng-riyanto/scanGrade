@@ -331,6 +331,7 @@ class TestThePartsThatSwitchSaySo:
                     "report_card.html",
                     "result_detail_pdf.html",
                     "print_exam_report.html",
+                    "answer_key_shared.html",
                 ):
                     continue  # standalone documents, Indonesian by construction
                 tag = TAG.match(src, src.rfind("<", 0, m.start()))
