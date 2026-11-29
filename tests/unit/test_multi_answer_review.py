@@ -325,46 +325,22 @@ class TestTheReviewPanel:
         assert 'action="/teacher/answer-key-review/{{ detail.exam.id }}/apply"' in review_html
 
 
-# ── 6. keeping a key and rewriting marks are two decisions ──────────────────
+class TestSavingTheKeyRegrades:
 
-class TestTheRecomputeIsASeparateDecision:
-
-    def test_it_happens_only_when_it_was_asked_for(self, route_source):
+    def test_key_is_saved_before_regrading(self, route_source):
         block = _route_block(route_source, "/answer-key-review/<exam_id>/apply")
-        assert 'if request.form.get("recompute") == "1":' in block
-        # And nowhere else in the route: a `_recalculate_scores` call outside that
-        # branch would rewrite marks the teacher never confirmed.
-        before, after = block.split('if request.form.get("recompute") == "1":', 1)
-        assert "_recalculate_scores" not in before, (
-            "the resolution is written before the confirmation is read, so no marks "
-            "may be rewritten before it")
-        assert "_recalculate_scores(exam_id)" in after
-
-    def test_the_save_says_out_loud_that_marks_did_not_move(self, route_source):
-        block = _route_block(route_source, "/answer-key-review/<exam_id>/apply")
-        assert "Skor murid belum diubah" in block
+        assert 'request.form.get("recompute")' not in block
+        assert block.index('supabase.table("exams").update(') < block.index(
+            "failed = _recalculate_scores(exam_id)")
 
     def test_both_acts_are_written_to_the_audit_log(self, route_source):
         block = _route_block(route_source, "/answer-key-review/<exam_id>/apply")
         assert 'log_activity("resolve_ambiguous_key", "exam", exam_id,' in block
         assert 'log_activity("recompute", "exam", exam_id,' in block
-        assert '"reason": "resolve_ambiguous_key"' in block
 
-    def test_the_tick_is_offered_only_when_marks_would_move(self, review_html):
-        assert "{% if r.impact.moved %}" in review_html
-        assert 'name="recompute" value="1"' in review_html
-
-    def test_the_impact_is_shown_beside_the_tick_it_gates(self, review_html):
-        card = review_html.split("{% for r in q.resolutions %}", 1)[1]
-        card = card.split("{% endfor %}", 1)[0]
-        impact_at = card.index("{{ r.impact.up }}")
-        tick_at = card.index('name="recompute"')
-        assert impact_at < tick_at, (
-            "the number a teacher is agreeing to has to come before the control that "
-            "agrees to it")
-
-    def test_the_tick_is_big_enough_to_touch(self, review_html):
-        assert "min-h-[44px] cursor-pointer" in review_html
+    def test_impact_precedes_the_save_button(self, review_html):
+        assert 'name="recompute"' not in review_html
+        assert review_html.index("{{ r.impact.up }}") < review_html.index("Terapkan")
 
 
 # ── 7. the way in ───────────────────────────────────────────────────────────

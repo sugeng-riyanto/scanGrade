@@ -542,17 +542,21 @@ def _recalculate_scores(exam_id):
     updates = []
     for sub in subs:
         final, score = exam_scoring.rescore(sub, parts=parts)
-        updates.append((sub["id"], score, final))
+        updates.append((sub["id"], sub.get("student_id"), score, final))
     # Parallel DB updates — 300 subs / 20 threads ≈ 3s instead of 60s serial
     def _update_one(item):
-        sub_id, sc, fs = item
+        sub_id, student_id, sc, fs = item
         try:
             supabase.table("submissions").update({"score": sc, "final_score": fs}).eq("id", sub_id).execute()
+            if student_id:
+                cache_delete(f"dash:v5:{student_id}")
+            return True
         except Exception as exc:
             logger.warning("_recalculate_scores: failed sub %s: %s", sub_id, exc)
+            return False
     max_workers = min(len(updates), 20)
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        list(pool.map(_update_one, updates))
+        return sum(not ok for ok in pool.map(_update_one, updates))
 
 
 #: How a question's type reads in a spreadsheet export. A kind, not a type, so
@@ -2205,7 +2209,7 @@ def exam_detail(exam_id):
             data.pop(key, None)
         supabase.table("exams").update(data, returning="minimal").eq("id", exam_id).execute()
 
-    # The builder's background save stops here. Everything below — the weight-gap
+    # A background edit can save a new key before the teacher presses Save. Everything below — the weight-gap
     # flash, the PDF re-upload, the publish side effects and the redirect — belongs
     # to a *reported* save; an autosave answers JSON and writes the paper's own
     # fields, nothing else. The per-pupil roster sync waits for the explicit save
@@ -2217,6 +2221,11 @@ def exam_detail(exam_id):
                      user_id=g.user_id)
     if autosave and g.get("user_role") == "admin_sekolah":
         _invalidate_teacher_dashboard(exam_row["teacher_id"])
+    if (autosave and (exam_row.get("status") != "draft" or exam_row.get("is_published"))
+            and _as_dict(exam_row.get("answer_key")) != answer_key):
+        if _recalculate_scores(exam_id):
+            return jsonify({"ok": False, "exam_id": exam_id,
+                            "error": "Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai."}), 409
     if autosave:
         return jsonify({"ok": True, "exam_id": exam_id})
     _sync_exam_targets(supabase, exam_id, class_ids, request.form)
@@ -2226,7 +2235,8 @@ def exam_detail(exam_id):
         supabase, g.get("user_school_id"), subject_id, grade_component_id,
         active_year_id))
 
-    _recalculate_scores(exam_id)
+    if _recalculate_scores(exam_id):
+        flash("Ujian tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai.", "warning")
     log_activity("update", "exam", exam_id, new_data={"title": title, "status": data.get("status"),
                            "start_at": start_at, "total_points": points,
                            "teacher_id": exam_row["teacher_id"]}, user_id=g.user_id)
@@ -2930,13 +2940,16 @@ def answer_keys(exam_id):
             # the published numbers would otherwise be arithmetic on yesterday's
             # denominators until somebody opened the exam form.
             try:
-                from app.routes.teacher import _recalculate_scores
-                _recalculate_scores(exam_id)
+                failed = _recalculate_scores(exam_id)
             except Exception:
+                failed = True
                 logger.exception("could not recalculate exam %s after a key edit", exam_id)
             # The dashboard's warning is about this key, and that page is cached.
             _invalidate_teacher_dashboard(exam.get("teacher_id"))
-            flash("Kunci jawaban berhasil disimpan & nilai diperbarui!", "success")
+            if failed:
+                flash("Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai.", "warning")
+            else:
+                flash("Kunci jawaban berhasil disimpan & nilai diperbarui!", "success")
         else:
             flash("Tidak ada perubahan pada kunci jawaban.", "success")
         if refused:
@@ -3117,14 +3130,7 @@ def answer_key_review_exam(exam_id):
 @teacher_or_admin_required
 @open_year_required("exam_id")
 def answer_key_review_apply(exam_id):
-    """Write one resolution, and rewrite marks only if asked — in the same breath.
-
-    The key (or the type) is written by this request; the marks are not. Those are
-    two decisions with different costs: keeping a key changes what the paper *means*
-    from here on, while recomputing changes numbers already handed to pupils. So the
-    recompute is a separate, explicit tick — offered beside the impact it would have,
-    never taken on the teacher's behalf — and each one it is taken for is recorded.
-    """
+    """Save the corrected key and regrade the submitted papers."""
     supabase = get_supabase()
     exam, err = _guard_exam(supabase, exam_id, columns="*")
     if err:
@@ -3166,15 +3172,14 @@ def answer_key_review_apply(exam_id):
                            "answer_key": stored.get(index), "resolution": resolution},
                  user_id=g.user_id)
     _invalidate_teacher_dashboard()
-    if request.form.get("recompute") == "1":
-        _recalculate_scores(exam_id)
-        log_activity("recompute", "exam", exam_id,
-                     new_data={"index": index, "reason": "resolve_ambiguous_key"},
-                     user_id=g.user_id)
-        flash("Kunci diperbarui dan skor murid dihitung ulang.", "success")
+    failed = _recalculate_scores(exam_id)
+    log_activity("recompute", "exam", exam_id,
+                 new_data={"index": index, "reason": "resolve_ambiguous_key"},
+                 user_id=g.user_id)
+    if failed:
+        flash("Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai.", "warning")
     else:
-        flash("Kunci diperbarui. Skor murid belum diubah — buka panel ini lagi bila "
-              "ingin menghitung ulang dengan pratinjau dampaknya.", "success")
+        flash("Kunci diperbarui dan skor murid dihitung ulang.", "success")
     return redirect(f"/teacher/answer-key-review/{exam_id}")
 
 

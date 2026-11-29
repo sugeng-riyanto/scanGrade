@@ -22,6 +22,8 @@ what makes the preview testable against the writer instead of against a mock of 
 
 from __future__ import annotations
 
+from itertools import count
+
 import json
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -194,6 +196,13 @@ def load_parts(supabase, exam_id: str) -> tuple[dict, ExamParts] | None:
 
 def load_marked(supabase, exam_id: str) -> list[dict]:
     """Every submission of this exam whose mark a recomputation would rewrite."""
-    return supabase.table("submissions").select(
-        "id, answers, penalty, teacher_feedback, score, final_score"
-    ).eq("exam_id", exam_id).in_("status", list(MARKED_STATUSES)).execute().data or []
+    rows = []
+    page_size = 200
+    for offset in count(0, page_size):
+        page = (supabase.table("submissions").select(
+            "id, student_id, answers, penalty, teacher_feedback, score, final_score"
+        ).eq("exam_id", exam_id).in_("status", list(MARKED_STATUSES))
+                .order("id").range(offset, offset + page_size - 1).execute().data or [])
+        rows.extend(page)
+        if len(page) < page_size:
+            return rows

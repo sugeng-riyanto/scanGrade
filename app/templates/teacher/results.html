@@ -53,15 +53,9 @@
             <a href="/teacher/results/report-cards?exam_id={{ exam_id }}" target="_blank" rel="noopener" class="border-2 border-stone-200 px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl hover:bg-stone-50 text-[11px] sm:text-sm font-bold text-stone-600 transition whitespace-nowrap">
                 <i class="fas fa-copy mr-1 text-stone-500"></i><span class="hidden sm:inline" :lang="lang" x-text="t('Kartu Hasil','Report Cards')"></span>
             </a>
-            <a href="/teacher/exams/{{ exam_id }}/answer-keys" class="border-2 border-amber-200 px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl hover:bg-amber-50 text-[11px] sm:text-sm font-bold text-amber-700 transition whitespace-nowrap">
-                <i class="fas fa-key mr-1"></i><span class="hidden sm:inline">Kunci</span>
-            </a>
             <a href="{{ url_for('teacher.essay_review', exam_id=exam_id) }}"
-               class="tap-44 inline-flex items-center border px-3 rounded-xl font-bold text-primary-700"
-               :lang="lang" x-text="t('Koreksi Esai','Essay Review')"></a>
-            <a href="/teacher/grade-question/{{ exam_id }}/0" class="border-2 border-primary-200 px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl hover:bg-primary-50 text-[11px] sm:text-sm font-bold text-primary-700 transition whitespace-nowrap">
-                <i class="fas fa-tasks mr-1"></i><span class="hidden sm:inline">Koreksi per Soal</span>
-            </a>
+               class="tap-44 inline-flex items-center rounded-xl bg-primary-600 px-4 font-bold text-white"
+               :lang="lang" x-text="t('Koreksi Ujian','Exam Marking')"></a>
             {# Where a teacher goes to ask whether the *paper* worked: which
                questions measured nothing, which one the strong half missed, and
                which distractor nobody chose. None of that is on a roster. #}
