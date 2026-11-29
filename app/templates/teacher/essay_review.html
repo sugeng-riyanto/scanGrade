@@ -16,6 +16,9 @@
                 <a class="tap-44 inline-flex items-center font-bold text-primary-700"
                    href="{{ url_for('teacher.answer_keys', exam_id=exam.id) }}"
                    x-text="t('Edit kunci','Edit answer key')"></a>
+                <a class="tap-44 inline-flex items-center font-bold text-primary-700"
+                   href="{{ url_for('teacher.grade_question', exam_id=exam.id, question_index=0) }}"
+                   x-text="t('Tinjau per soal','Review by question')"></a>
             </div>
         </details>
         {% if essay_indexes %}
