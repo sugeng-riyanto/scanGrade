@@ -36,7 +36,7 @@ import pytest
 
 PAGE = pathlib.Path(__file__).resolve().parents[2] / "app" / "templates" / "student" / "take_exam.html"
 
-ROW_OPEN = '<div class="sg-box-toolbar" x-show="essayCanvasMode[i] === \'text\'" x-cloak>'
+ROW_OPEN = '<div class="sg-box-toolbar" x-show="!annotationPanning && essayCanvasMode[i] === \'text\'" x-cloak>'
 LABEL = "t('Teks:','Text:')"
 HINT = "tekan Teks untuk kotak baru"
 HINT_EN = "press Text for a new box"
