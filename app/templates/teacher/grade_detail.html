@@ -292,7 +292,7 @@
                 :aria-pressed="allAnswers" @click="allAnswers = !allAnswers"
                 x-text="allAnswers ? 'Koreksi per soal' : 'Lihat semua jawaban'"></button>
         <a class="tap-44 inline-flex items-center px-3 border rounded-xl font-bold"
-           href="{{ url_for('teacher.essay_review', exam_id=exam_id) }}">Koreksi esai per kelas</a>
+           href="{{ url_for('teacher.essay_review', exam_id=exam_id) }}">Koreksi Ujian</a>
     </div>
     <form method="POST" action="/teacher/grade/{{ submission.id }}/override" id="grade-form">
         <input type="hidden" name="teacher_feedback" id="feedback-input" value="">
