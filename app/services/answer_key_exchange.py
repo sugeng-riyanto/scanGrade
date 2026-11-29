@@ -67,7 +67,7 @@ def revision(exam):
     return sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
-def _types(exam):
+def question_types_for_exam(exam):
     types = mapping(exam.get("question_types"))
     count = int(exam.get("total_questions") or 0)
     if not count:
@@ -110,7 +110,7 @@ def _rows(exam):
     return {
         f"{stamp}-{number}": (number, qtype, keys.get(str(number - 1)),
                               _format(qtype, keys.get(str(number - 1))))
-        for number, qtype in enumerate(_types(exam), 1)
+        for number, qtype in enumerate(question_types_for_exam(exam), 1)
     }
 
 
@@ -326,7 +326,7 @@ def read_import(raw, exam):
 
 
 def changes(exam, answers):
-    types = _types(exam)
+    types = question_types_for_exam(exam)
     keys = mapping(exam.get("answer_key"))
     rubrics = mapping(exam.get("question_rubrics"))
     key_changes, rubric_changes, preview = {}, {}, []

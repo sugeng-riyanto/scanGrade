@@ -2930,10 +2930,21 @@ def answer_keys(exam_id):
 
     from app.services import answer_key_exchange as exchange
 
-    if request.method == "GET" and request.args.get("download") in ("xlsx-package", "xlsx-template"):
+    download = request.args.get("download", "")
+    if request.method == "GET" and download in (
+        "xlsx-package", "xlsx-template", "saved-xlsx", "saved-pdf", "saved-docx",
+    ):
         try:
             language = request.args.get("language", "id")
-            if request.args["download"] == "xlsx-template":
+            if download.startswith("saved-"):
+                from app.services import answer_key_report
+
+                format_name = download.removeprefix("saved-")
+                payload = answer_key_report.export(
+                    exam, format_name, pdf_service.local_path_for_url(exam.get("pdf_url")))
+                mimetype = answer_key_report.MIME_TYPES[format_name]
+                filename = f"Soal_dan_Jawaban_{exam_id[:8]}.{format_name}"
+            elif download == "xlsx-template":
                 payload = exchange.export_workbook(exam, language)
                 mimetype = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 filename = exchange.TEMPLATE_NAMES[language]
@@ -2946,8 +2957,8 @@ def answer_keys(exam_id):
             flash(failure.sentence(exc), "error")
             return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
         except OSError:
-            logger.exception("could not read exam source for answer key package %s", exam_id)
-            flash("Dokumen soal tidak bisa dibaca. Coba unduh paket lagi.", "error")
+            logger.exception("could not read exam source for answer key download %s", exam_id)
+            flash("Dokumen soal tidak bisa dibaca. Coba unduh lagi.", "error")
             return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
         response = send_file(payload, mimetype=mimetype, as_attachment=True, download_name=filename)
         response.cache_control.private = True
