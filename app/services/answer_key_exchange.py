@@ -17,6 +17,7 @@ from app.services.essay_exchange import MAX_UPLOAD, mapping
 SHEET = "Kunci_Jawaban"
 HEADERS = ("ID_Soal", "Nomor_Soal", "Tipe", "Format_Kunci", "Kunci_Jawaban")
 MAX_QUESTIONS = 2000
+MATRIX_MULTI_FORMAT = "Daftar JSON per baris berisi daftar indeks opsi, contoh [[1],[2,3]]"
 PROMPT = """Buka paket ZIP dan susun kunci jawaban untuk ujian ini. Gunakan Soal.md
 (hasil konversi unggahan jika tersedia), Konteks.md (nomor asli, teks dari editor,
 stimulus, dan opsi), serta Template_Kunci.xlsx. Cocokkan nomor soal pada template
@@ -98,7 +99,9 @@ def _format(qtype, old):
         if qt.pgk_select(old) == qt.PGK_SELECT_MULTI:
             return "Daftar JSON indeks pernyataan benar, contoh [1,3], atau [] jika tidak ada"
         return "Daftar JSON indeks kategori, satu per pernyataan, contoh [1,2,1]"
-    return "Daftar JSON per baris berisi daftar indeks opsi, contoh [[1],[2,3]]"
+    if qt.matrix_mode(old) == qt.MATRIX_MODE_SINGLE:
+        return "Daftar JSON berisi satu indeks opsi per baris, contoh [[1],[2]]"
+    return MATRIX_MULTI_FORMAT
 
 
 def _rows(exam):
@@ -111,23 +114,35 @@ def _rows(exam):
     }
 
 
-def export_package(exam, pdf_path=None, language="id"):
+def export_workbook(exam, language="id"):
     if language not in PROMPTS:
         raise ValueError("Pilihan bahasa paket AI tidak didukung.")
-    texts = mapping(exam.get("question_texts"))
-    pages = mapping(exam.get("question_pages"))
-    stimuli = mapping(exam.get("question_stimuli"))
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = SHEET
-    sheet.append(HEADERS)
+    sheet.append((*HEADERS, "Question options" if language == "en" else "Opsi soal"))
     sheet.freeze_panes = "D2"
-    for column, width in zip("ABCDE", (23, 14, 24, 70, 52)):
+    for column, width in zip("ABCDEF", (23, 14, 24, 70, 52, 65)):
         sheet.column_dimensions[column].width = width
-
-    context = [f"# {exam.get('title') or 'Soal ujian'}"]
     for row_id, (number, qtype, old, instructions) in _rows(exam).items():
-        sheet.append((row_id, number, qt.canonical_type(qtype), instructions))
+        options = qt.public_options(qtype, old)
+        sheet.append((row_id, number, qt.canonical_type(qtype), instructions, None,
+                      json.dumps(options, ensure_ascii=False) if options else None))
+        # Keep answer strings as typed, especially decimal and short-answer keys.
+        sheet.cell(sheet.max_row, 5).number_format = "@"
+    excel = BytesIO()
+    workbook.save(excel)
+    excel.seek(0)
+    return excel
+
+
+def export_package(exam, pdf_path=None, language="id"):
+    excel = export_workbook(exam, language)
+    texts = mapping(exam.get("question_texts"))
+    pages = mapping(exam.get("question_pages"))
+    stimuli = mapping(exam.get("question_stimuli"))
+    context = [f"# {exam.get('title') or 'Soal ujian'}"]
+    for number, qtype, old, _ in _rows(exam).values():
         index = str(number - 1)
         context.append(f"## Soal {number} ({qt.canonical_type(qtype)})")
         if type(pages.get(index)) is int:
@@ -155,8 +170,6 @@ def export_package(exam, pdf_path=None, language="id"):
             from app.services.pdf_parser import pdf_to_markdown
             markdown = pdf_to_markdown(source.read_bytes()).get("markdown") or editor_markdown
 
-    excel = BytesIO()
-    workbook.save(excel)
     package = BytesIO()
     with ZipFile(package, "w", ZIP_DEFLATED) as archive:
         archive.writestr("Soal.md", markdown)
@@ -265,6 +278,8 @@ def read_import(raw, exam):
                 raise ValueError("Isi XLSX terlalu besar.")
         workbook = load_workbook(BytesIO(raw), read_only=True, keep_links=False)
         try:
+            if SHEET not in workbook.sheetnames:
+                raise ValueError("Sheet Kunci_Jawaban tidak ditemukan. Gunakan template XLSX dari ujian ini.")
             sheet = workbook[SHEET]
             rows = sheet.iter_rows(max_col=len(HEADERS))
             if tuple(cell.value for cell in next(rows, ())) != HEADERS:
@@ -278,7 +293,7 @@ def read_import(raw, exam):
         finally:
             workbook.close()
     except (BadZipFile, InvalidFileException, KeyError, OSError, ParseError, IndexError) as exc:
-        raise ValueError("XLSX tidak dapat dibaca atau sheet Kunci_Jawaban tidak ditemukan.") from exc
+        raise ValueError("File tidak dapat dibaca sebagai XLSX. Unggah workbook Excel dari template ujian ini.") from exc
 
     counts = Counter(str(cells[0].value) for _, cells in records)
     answers, issues = {}, []
@@ -290,8 +305,10 @@ def read_import(raw, exam):
             issues.append(f"Baris {excel_row}: ID berulang atau paket berasal dari ujian/versi lain.")
             continue
         expected_no, expected_type, old, expected_format = target
+        valid_format = instructions == expected_format or (
+            qt.question_kind(expected_type) == qt.KIND_MATRIX and instructions == MATRIX_MULTI_FORMAT)
         if (type(number) is not int or number != expected_no
-                or qtype != qt.canonical_type(expected_type) or instructions != expected_format):
+                or qtype != qt.canonical_type(expected_type) or not valid_format):
             issues.append(f"Baris {excel_row}: nomor, tipe, atau format soal berubah.")
             continue
         if answer is None or answer == "":

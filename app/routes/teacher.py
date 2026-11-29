@@ -2930,11 +2930,18 @@ def answer_keys(exam_id):
 
     from app.services import answer_key_exchange as exchange
 
-    if request.method == "GET" and request.args.get("download") == "xlsx-package":
+    if request.method == "GET" and request.args.get("download") in ("xlsx-package", "xlsx-template"):
         try:
             language = request.args.get("language", "id")
-            package = exchange.export_package(
-                exam, pdf_service.local_path_for_url(exam.get("pdf_url")), language)
+            if request.args["download"] == "xlsx-template":
+                payload = exchange.export_workbook(exam, language)
+                mimetype = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                filename = exchange.TEMPLATE_NAMES[language]
+            else:
+                payload = exchange.export_package(
+                    exam, pdf_service.local_path_for_url(exam.get("pdf_url")), language)
+                mimetype = "application/zip"
+                filename = f"Kunci_Jawaban_{exam_id[:8]}_{language.upper()}.zip"
         except ValueError as exc:
             flash(failure.sentence(exc), "error")
             return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
@@ -2942,8 +2949,7 @@ def answer_keys(exam_id):
             logger.exception("could not read exam source for answer key package %s", exam_id)
             flash("Dokumen soal tidak bisa dibaca. Coba unduh paket lagi.", "error")
             return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
-        response = send_file(package, mimetype="application/zip", as_attachment=True,
-                             download_name=f"Kunci_Jawaban_{exam_id[:8]}_{language.upper()}.zip")
+        response = send_file(payload, mimetype=mimetype, as_attachment=True, download_name=filename)
         response.cache_control.private = True
         response.cache_control.no_store = True
         return response

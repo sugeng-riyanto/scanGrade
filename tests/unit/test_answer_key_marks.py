@@ -241,11 +241,17 @@ def test_workbook_preview_then_apply_reuses_key_rescoring(env, monkeypatch):
     monkeypatch.setattr(teacher, "_invalidate_teacher_dashboard", invalidated.append)
 
     url = f"/teacher/exams/{EXAM}/answer-keys"
+    template = client.get(url + "?download=xlsx-template&language=en")
+    assert template.status_code == 200
+    assert template.cache_control.no_store
+    assert "Answer_Key_Template.xlsx" in template.headers["Content-Disposition"]
+    direct_book = load_workbook(BytesIO(template.data))
     package = client.get(url + "?download=xlsx-package")
     assert package.status_code == 200
     assert package.cache_control.no_store
     with ZipFile(BytesIO(package.data)) as archive:
         book = load_workbook(BytesIO(archive.read("Template_Kunci.xlsx")))
+    assert list(direct_book.active.values)[1:] == list(book.active.values)[1:]
     book.active["E2"] = "C"
     book.active["E4"] = "Jawaban acuan baru"
     upload = BytesIO()
