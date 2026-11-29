@@ -158,6 +158,8 @@
                         <p class="text-xs text-surface-400">
                             <span x-text="t('Guru: email / NIP · Murid: email / NISN','Teacher: email / employee ID · Student: email / NISN')"></span>
                         </p>
+                        <p x-show="role === 'murid'" x-cloak class="text-xs text-surface-400"
+                           x-text="t('Masukkan NISN lengkap, termasuk angka nol di awal.','Enter your full NISN, including any leading zeros.')"></p>
                     </div>
                     <div class="input-icon">
                         <i class="fas fa-lock"></i>

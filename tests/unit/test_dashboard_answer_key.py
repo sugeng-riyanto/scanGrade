@@ -215,8 +215,8 @@ class TestTheDashboardFetchesWhatItJudges:
 # Every route that changes something the dashboard shows. The dashboard caches
 # for 20 seconds, so a writer that does not drop it leaves the teacher looking at
 # the page as it was — which is half of what was reported.
+# The answer-keys route is checked through manual and workbook POSTs in test_answer_key_marks.
 WRITERS = {
-    "/exams/<exam_id>/answer-keys": "saving the key the card is about",
     "/exams/<exam_id>": "editing the exam: key, question types, status",
     "/exams/new": "a new exam is a new row on the dashboard",
     "/exams/<exam_id>/delete": "a deleted exam must leave the card",
@@ -240,7 +240,6 @@ class TestTheWritersInvalidateTheCache:
         calls = {
             "/exams/new": "_invalidate_teacher_dashboard(teacher_id)",
             "/exams/<exam_id>": '_invalidate_teacher_dashboard(exam_row["teacher_id"])',
-            "/exams/<exam_id>/answer-keys": '_invalidate_teacher_dashboard(exam.get("teacher_id"))',
         }
         assert calls.get(path, "_invalidate_teacher_dashboard()") in block, (
             f"{path} changes what the dashboard shows ({WRITERS[path]}) but never "

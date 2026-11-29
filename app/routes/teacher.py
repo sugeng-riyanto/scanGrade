@@ -2897,7 +2897,7 @@ def _answer_key_workbook_post(supabase, exam):
     except BadData:
         flash("Pratinjau kedaluwarsa. Unggah ulang file XLSX.", "error")
     except ValueError as exc:
-        flash(str(exc), "error")
+        flash(failure.sentence(exc), "error")
     return redirect(editor)
 
 
@@ -2920,8 +2920,12 @@ def answer_keys(exam_id):
     if request.method == "GET" and request.args.get("download") == "xlsx-package":
         try:
             package = exchange.export_package(exam, pdf_service.local_path_for_url(exam.get("pdf_url")))
-        except (OSError, ValueError) as exc:
-            flash(f"Paket kunci jawaban gagal dibuat. {exc}", "error")
+        except ValueError as exc:
+            flash(failure.sentence(exc), "error")
+            return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
+        except OSError:
+            logger.exception("could not read exam source for answer key package %s", exam_id)
+            flash("Dokumen soal tidak bisa dibaca. Coba unduh paket lagi.", "error")
             return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
         response = send_file(package, mimetype="application/zip", as_attachment=True,
                              download_name=f"Kunci_Jawaban_{exam_id[:8]}.zip")
