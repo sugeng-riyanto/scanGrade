@@ -101,3 +101,38 @@ def test_english_package_returns_a_different_workbook_name_with_the_same_import_
     answers, issues = exchange.read_import(_save(book), exam)
     assert answers == {"0": "D"}
     assert not issues
+
+
+def test_template_tracks_saved_order_and_all_editor_modes():
+    exam = _exam()
+    exam["question_types"].update({"9": qt.ORDER, "10": qt.NUMERIC,
+                                   "11": qt.COMPLEX_MULTIPLE_CHOICE, "12": qt.MATRIX})
+    exam["answer_key"].update({
+        "9": {"order": ["A", "B"]},
+        "10": {"mode": "text", "accepted": ["air"]},
+        "11": {"select": "multi", "statements": ["One", "Two"], "key": [0]},
+        "12": {"columns": ["A", "B"], "mode": "multi",
+               "rows": [{"text": "One", "key": [0]}]},
+    })
+    exam["total_questions"] = 13
+    types = exam["question_types"]
+    types["0"], types["8"] = types["8"], types["0"]
+    book = load_workbook(exchange.export_workbook(exam, "en"))
+    rows = list(book[exchange.SHEET].values)
+    assert rows[0][:5] == exchange.HEADERS
+    assert [(row[1], row[2]) for row in rows[1:]] == [
+        (index + 1, types[str(index)]) for index in range(13)]
+    assert all(row[4] is None for row in rows[1:])
+    assert "[[1],[2]]" in rows[7][3]
+    assert "[[1],[2,3]]" in rows[13][3]
+    assert '"chips": ["A", "B"]' in rows[10][5]
+    assert '"mode": "text"' in rows[11][5]
+    assert '"select": "multi"' in rows[12][5]
+
+    sheet = book[exchange.SHEET]
+    for number, answer in {1: "BENAR", 9: "B", 10: "[2,1]", 11: '["water"]',
+                           12: "[2]", 13: "[[1,2]]"}.items():
+        sheet.cell(number + 1, 5, answer)
+    answers, issues = exchange.read_import(_save(book), exam)
+    assert not issues
+    assert set(answers) == {"0", "8", "9", "10", "11", "12"}

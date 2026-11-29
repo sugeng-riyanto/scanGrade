@@ -14,8 +14,8 @@
         </button>
     </div>
 
-    <details class="card p-4 mb-4">
-        <summary class="font-bold cursor-pointer">Impor kunci jawaban dari Excel</summary>
+    <details class="card p-4 mb-4" open>
+        <summary class="font-bold cursor-pointer">Template dan impor kunci jawaban</summary>
         <div class="space-y-3 mt-3">
             <p class="text-sm text-gray-500">Unggah ZIP ke AI pilihan Anda dan minta AI mengikuti Prompt_AI.txt di dalamnya. Paket ini berisi template Excel, Markdown, dan PDF asli jika tersedia. Unggah kembali XLSX hasil AI di bawah untuk meninjau kunci sebelum menyimpan.</p>
             <div class="space-y-3"
@@ -32,6 +32,11 @@
                    data-package-url="{{ package_url }}">
                     <i class="fas fa-file-zipper" aria-hidden="true"></i> Unduh Paket AI (.zip)
                 </a>
+                {% set template_url = url_for('teacher.answer_keys', exam_id=exam.id, download='xlsx-template') %}
+                <a class="btn btn-secondary inline-flex" href="{{ template_url }}"
+                   :href="$el.getAttribute('data-template-url') + '&language=' + language"
+                   data-template-url="{{ template_url }}">Unduh Template (.xlsx)</a>
+                <p class="text-sm text-gray-500">Template mengikuti jumlah, urutan, dan tipe soal yang tersimpan. Setelah mengubah susunan soal, simpan ujian dan unduh ulang.</p>
                 <div>
                     <label class="block text-sm font-bold mb-1" for="key-workbook-prompt">Prompt AI (bisa disalin jika diperlukan)</label>
                     <textarea id="key-workbook-prompt" x-ref="prompt" readonly rows="4"
