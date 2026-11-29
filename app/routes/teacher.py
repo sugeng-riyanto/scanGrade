@@ -4431,7 +4431,7 @@ def essay_review(exam_id):
                            selected=selected, papers=papers, indexes=indexes, context=context,
                            question=request.args.get("question", ""),
                            essay_indexes=essay_exchange.questions(exam),
-                           answer_count=len(rows), imported=imported, prompt=essay_exchange.PROMPT, work=work,
+                           answer_count=len(rows), imported=imported, prompt=essay_exchange.PROMPT, prompt_en=essay_exchange.PROMPT_EN, work=work,
                            school=school_row(exam["school_id"]) or {},
                            pdf_available=bool(pdf_service.local_path_for_url(exam.get("pdf_url"))),
                            ready_ids={row["id"] for row in papers if not row.get("is_published")
@@ -4451,9 +4451,9 @@ def essay_review_package(exam_id):
     if not selected:
         return jsonify(error="Pilih kelas ujian."), 400
     indexes = _essay_exchange_indexes(exam, request.args.get("question"))
+    if not indexes:
+        return jsonify(error="Pilih soal esai yang tersedia."), 422
     rows = _essay_exchange_rows(exam, papers, class_id, indexes)
-    if not rows:
-        return jsonify(error="Belum ada jawaban esai teks untuk pilihan ini."), 422
     path = pdf_service.local_path_for_url(exam.get("pdf_url"))
     markdown = ""
     try:

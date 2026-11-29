@@ -51,16 +51,17 @@
     <details class="card p-4 space-y-3">
         <summary class="tap-44 cursor-pointer font-extrabold"
                  x-text="t('Bantuan AI · Unduh ZIP dan impor XLSX','AI assistance · Download ZIP and import XLSX')"></summary>
-        <p class="text-sm" x-text="{{ answer_count|tojson|forceescape }} + ' ' + t('jawaban esai teks siap diekspor','text essay answers ready to export')"></p>
+        <p class="text-sm" x-text="{{ answer_count|tojson|forceescape }} + ' ' + t('jawaban esai siap diekspor','essay answers ready to export')"></p>
         <details>
             <summary class="tap-44 cursor-pointer font-bold" x-text="t('Lihat prompt','View prompt')"></summary>
-            <textarea id="essay-prompt" readonly rows="7" class="w-full rounded-xl border px-3 py-2 text-sm">{{ prompt }}</textarea>
+            <textarea id="essay-prompt" readonly rows="7" class="w-full rounded-xl border px-3 py-2 text-sm"
+                      :value="t({{ prompt|tojson|forceescape }}, {{ prompt_en|default(prompt)|tojson|forceescape }})">{{ prompt }}</textarea>
         </details>
         <div class="flex flex-wrap items-center gap-3">
             <button type="button" class="tap-44 border rounded-xl px-3 font-bold" id="copy-essay-prompt"
                     x-text="t('Salin Prompt','Copy prompt')"></button>
             <span id="essay-copy-status" class="text-sm" role="status"></span>
-            {% if answer_count %}
+            {% if indexes %}
             <form method="get" action="{{ url_for('teacher.essay_review_package', exam_id=exam.id) }}" class="flex flex-wrap items-center gap-3">
                 <input type="hidden" name="class_id" value="{{ selected.id }}">
                 <input type="hidden" name="question" value="{{ question }}">
@@ -74,7 +75,7 @@
             {% endif %}
         </div>
         {% if not answer_count %}
-        <p class="text-sm" x-text="t('ZIP tersedia setelah ada jawaban esai teks yang bisa diekspor untuk pilihan ini.','ZIP is available once this selection has exportable text essay answers.')"></p>
+        <p class="text-sm" x-text="t('ZIP berisi konteks dan template kosong. Belum ada jawaban yang bisa diimpor untuk pilihan ini.','The ZIP contains context and a blank template. This selection has no importable answers yet.')"></p>
         {% endif %}
         <h2 class="font-extrabold" x-text="t('Impor saran AI','Import AI suggestions')"></h2>
         <form id="essay-import" action="{{ url_for('teacher.essay_review_import', exam_id=exam.id) }}"

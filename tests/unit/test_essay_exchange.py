@@ -178,3 +178,33 @@ def test_publish_only_releases_ready_papers_in_the_selected_class(app, monkeypat
     assert writes[0][0]["id"] == "attempt-a"
     assert writes[0][1]["is_published"] and writes[0][1]["status"] == "published"
     assert invalidated == ["dash:student-a"]
+
+
+def test_canvas_only_answer_is_linked_to_an_anonymous_image_in_the_zip(tmp_path):
+    from base64 import b64encode
+    from PIL import Image
+
+    image = BytesIO()
+    Image.new("RGB", (20, 10), "white").save(image, "PNG")
+    raw = image.getvalue()
+    canvas = "data:image/png;base64," + b64encode(raw).decode()
+    paper = dict(PAPER, answers={"0": {"pages": {"0": {"canvas": canvas}}}})
+    rows = exchange.answer_rows(EXAM, [paper], "class-a", b"test-key", [0])
+    key = next(iter(rows))
+    pdf = tmp_path / "exam.pdf"
+    pdf.write_bytes(b"%PDF-fixture")
+    with ZipFile(exchange.export_package(EXAM, [0], rows, "# Bacaan", pdf)) as package:
+        assert package.read("Soal_Asli.pdf") == b"%PDF-fixture"
+        assert b"Grade each essay" in package.read("Grading_Prompt_EN.md")
+        assert b"Nilai esai" in package.read("Prompt_Koreksi.md")
+        book = load_workbook(BytesIO(package.read("Template_Koreksi.xlsx")))
+        filename = book["Jawaban"]["E2"].value
+        assert filename == f"Jawaban/{key}/0.png"
+        assert package.read(filename) == raw
+        assert PAPER["id"] not in filename
+        assert book["Saran_AI"]["A2"].value == key
+
+    with ZipFile(exchange.export_package(EXAM, [0], {}, "# Bacaan", pdf)) as package:
+        book = load_workbook(BytesIO(package.read("Template_Koreksi.xlsx")))
+        assert book["Konteks"].max_row == 2
+        assert book["Jawaban"].max_row == 1
