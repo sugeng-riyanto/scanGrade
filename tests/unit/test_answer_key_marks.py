@@ -283,6 +283,11 @@ def test_workbook_preview_then_apply_reuses_key_rescoring(env, monkeypatch):
     answers = load_workbook(BytesIO(report.data)).active
     assert answers["E3"].value == "C"
     assert answers["E5"].value == "Jawaban acuan baru"
+    markdown = client.get(url + "?download=saved-md")
+    assert markdown.status_code == 200
+    assert markdown.mimetype == "text/markdown"
+    assert markdown.cache_control.no_store
+    assert "### Jawaban 3\n\nJawaban acuan baru" in markdown.text
 
     exam["question_texts"] = {"0": "Soal berubah."}
     _post(client, {"xlsx_action": "apply", "ticket": ticket})

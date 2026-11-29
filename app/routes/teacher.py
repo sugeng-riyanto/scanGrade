@@ -2932,7 +2932,7 @@ def answer_keys(exam_id):
 
     download = request.args.get("download", "")
     if request.method == "GET" and download in (
-        "xlsx-package", "xlsx-template", "saved-xlsx", "saved-pdf", "saved-docx",
+        "xlsx-package", "xlsx-template", "saved-xlsx", "saved-pdf", "saved-docx", "saved-md",
     ):
         try:
             language = request.args.get("language", "id")
