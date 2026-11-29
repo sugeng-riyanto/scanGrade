@@ -97,7 +97,7 @@
            it: the tabs did nothing, the password reveal did nothing, and the
            placeholder was empty. Force-escaping turns the quotes into entities,
            which the parser decodes *after* it has found the end of the attribute. #}
-        <div x-data="{ showPw: false, loading: false, identifier: '', emailMode: false, role: {{ initial_tab | tojson | forceescape }},
+        <div x-data="{ showPw: false, loading: false, identifier: '', role: {{ initial_tab | tojson | forceescape }},
                        phId: { {% for tab, _roles in tabs %}'{{ tab }}': '{{ TAB_UI[tab].ph_id }}'{{ ',' if not loop.last }}{% endfor %} },
                        phEn: { {% for tab, _roles in tabs %}'{{ tab }}': '{{ TAB_UI[tab].ph_en }}'{{ ',' if not loop.last }}{% endfor %} } }">
             {# Flash messages belong HERE. This page is the redirect target of
@@ -149,34 +149,14 @@
                     <div class="space-y-1">
                         <div class="input-icon">
                             <i class="fas fa-id-card"></i>
-                            {# The keyboard, per group, and it is the one thing a group is
-                               allowed to change about the form. A pupil's card carries a
-                               `NISN`, so their group opens on a digits keypad — that is what
-                               a phone's keyboard offers for the common case. It is not a
-                               trap: every login card this app prints carries an *email* too
-                               (`login_cards.COLUMNS`), and `_identifier_email` reads an
-                               address first, so the digits keypad would leave that pupil with
-                               no way to type what their own card says. The escape is the one
-                               tap below the field, and it is visible whenever the pupil
-                               group is selected. Teacher and admin groups keep the full
-                               keyboard (a `NIP` and an address both start with letters). #}
                             <input type="text" name="email" required autocomplete="username"
-                                   :inputmode="role === 'murid' ? (emailMode ? 'text' : 'numeric') : (role === 'admin' ? 'email' : 'text')"
+                                   :inputmode="role === 'admin' ? 'email' : 'text'"
                                    :placeholder="t(phId[role] || phId.guru, phEn[role] || phEn.guru)"
                                    x-model="identifier"
                                    class="w-full px-4 py-3 pl-10 border border-surface-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-surface-700 font-medium placeholder:text-surface-300 transition">
                         </div>
                         <p class="text-xs text-surface-400">
                             <span x-text="t('Guru: email / NIP · Murid: email / NISN','Teacher: email / employee ID · Student: email / NISN')"></span>
-                            {# The way out of the digits keypad, and the reason it may exist:
-                               a pupil whose identifier is the email on their card needs
-                               letters. Shown only for that group and only while its own
-                               keypad is up, so it never offers what is already in front of
-                               the reader. #}
-                            <button type="button" x-show="role === 'murid' && !emailMode" x-cloak
-                                    @click="emailMode = true"
-                                    class="text-xs text-primary-600 hover:text-primary-700 font-semibold"
-                                    x-text="t('Pakai email','Use an email')"></button>
                         </p>
                     </div>
                     <div class="input-icon">

@@ -2839,6 +2839,68 @@ def _references_from_form(stored, form) -> tuple[bool, dict]:
     return changed, base
 
 
+def _refresh_after_key_change(exam):
+    try:
+        _recalculate_scores(exam["id"])
+    except Exception:
+        logger.exception("could not recalculate exam %s after a key edit", exam["id"])
+        flash("Kunci tersimpan. Penghitungan ulang nilai gagal.", "error")
+    else:
+        flash("Kunci jawaban berhasil disimpan & nilai diperbarui!", "success")
+    _invalidate_teacher_dashboard(exam.get("teacher_id"))
+
+
+def _answer_key_workbook_post(supabase, exam):
+    from app.services import answer_key_exchange as exchange
+
+    signer = URLSafeTimedSerializer(current_app.secret_key, salt="answer-key-xlsx")
+    scope = [str(g.user_id), exchange.revision(exam)]
+    exam_id = exam["id"]
+    editor = url_for("teacher.answer_keys", exam_id=exam_id)
+    action = request.form.get("xlsx_action")
+    try:
+        if action == "preview":
+            upload = request.files.get("workbook")
+            if not upload:
+                raise ValueError("Pilih file XLSX untuk diunggah.")
+            answers, issues = exchange.read_import(upload.read(exchange.MAX_UPLOAD + 1), exam)
+            _, _, proposed = exchange.changes(exam, answers)
+            ticket = signer.dumps([scope, answers]) if proposed and not issues else None
+            if ticket and len(ticket) > 400_000:
+                issues.append("Impor terlalu besar. Isi sebagian baris saja, lalu unduh paket baru setelah menyimpan.")
+                ticket = None
+            return render_template("teacher/answer_key_workbook_preview.html", exam=exam,
+                                   proposed=proposed, issues=issues, ticket=ticket)
+        if action != "apply":
+            raise ValueError("Tindakan impor tidak dikenal.")
+        preview_scope, answers = signer.loads(request.form.get("ticket", ""), max_age=1800)
+        if preview_scope != scope:
+            raise ValueError("Ujian berubah sejak pratinjau. Unduh paket baru dan ulangi impor.")
+        keys, rubrics, proposed = exchange.changes(exam, answers)
+        if not proposed:
+            raise ValueError("Tidak ada perubahan kunci untuk disimpan.")
+
+        updates = {}
+        if keys:
+            updates["answer_key"] = json.dumps({**_as_dict(exam.get("answer_key")), **keys})
+        if rubrics:
+            updates["question_rubrics"] = json.dumps({**_as_dict(exam.get("question_rubrics")), **rubrics})
+        # The exams trigger advances updated_at on every write. Use it as the
+        # compare-and-swap condition after verifying the full preview fingerprint.
+        previous = exam.get("updated_at")
+        updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+        write = supabase.table("exams").update(updates).eq("id", exam_id)
+        write = write.eq("updated_at", previous) if previous else write.is_("updated_at", "null")
+        if not write.execute().data:
+            raise ValueError("Ujian berubah saat menyimpan. Unduh paket baru dan ulangi impor.")
+        _refresh_after_key_change(exam)
+    except BadData:
+        flash("Pratinjau kedaluwarsa. Unggah ulang file XLSX.", "error")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(editor)
+
+
 @teacher_bp.route("/exams/<exam_id>/answer-keys", methods=["GET", "POST"])
 @teacher_or_admin_required
 @open_year_required("exam_id")
@@ -2853,12 +2915,22 @@ def answer_keys(exam_id):
         flash("Ujian tidak ditemukan", "error")
         return redirect("/teacher/exams")
 
-    # Parse JSON fields
-    for fld in ("answer_key", "question_types"):
-        v = exam.get(fld)
-        if isinstance(v, str):
-            try: exam[fld] = json.loads(v)
-            except: exam[fld] = {}
+    from app.services import answer_key_exchange as exchange
+
+    if request.method == "GET" and request.args.get("download") == "xlsx-package":
+        try:
+            package = exchange.export_package(exam, pdf_service.local_path_for_url(exam.get("pdf_url")))
+        except (OSError, ValueError) as exc:
+            flash(f"Paket kunci jawaban gagal dibuat. {exc}", "error")
+            return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
+        response = send_file(package, mimetype="application/zip", as_attachment=True,
+                             download_name=f"Kunci_Jawaban_{exam_id[:8]}.zip")
+        response.cache_control.private = True
+        response.cache_control.no_store = True
+        return response
+
+    if request.method == "POST" and "xlsx_action" in request.form:
+        return _answer_key_workbook_post(supabase, exam)
 
     if request.method == "POST":
         answer_key = request.form.get("answer_key", "{}")
@@ -2866,13 +2938,8 @@ def answer_keys(exam_id):
             answer_key = json.loads(answer_key)
         except json.JSONDecodeError:
             answer_key = {}
-        qtypes = exam.get("question_types", {}) or {}
-        stored = exam.get("answer_key", {}) or {}
-        if isinstance(stored, str):
-            try:
-                stored = json.loads(stored)
-            except (json.JSONDecodeError, TypeError):
-                stored = {}
+        qtypes = _as_dict(exam.get("question_types"))
+        stored = _as_dict(exam.get("answer_key"))
         # This page edits choice keys. It used to write `essay` over every other
         # question it did not understand — which is now a matching question's pairs
         # and the sequence a drag & drop or ordering question asks for — so saving a
@@ -2926,17 +2993,7 @@ def answer_keys(exam_id):
             updates["question_rubrics"] = json.dumps(references)
         if updates:
             supabase.table("exams").update(updates).eq("id", exam_id).execute()
-            # Recalculate scores. A marks edit moves every mark on the paper, so
-            # the published numbers would otherwise be arithmetic on yesterday's
-            # denominators until somebody opened the exam form.
-            try:
-                from app.routes.teacher import _recalculate_scores
-                _recalculate_scores(exam_id)
-            except Exception:
-                logger.exception("could not recalculate exam %s after a key edit", exam_id)
-            # The dashboard's warning is about this key, and that page is cached.
-            _invalidate_teacher_dashboard(exam.get("teacher_id"))
-            flash("Kunci jawaban berhasil disimpan & nilai diperbarui!", "success")
+            _refresh_after_key_change(exam)
         else:
             flash("Tidak ada perubahan pada kunci jawaban.", "success")
         if refused:
@@ -2957,8 +3014,8 @@ def answer_keys(exam_id):
         return redirect(f"/teacher/exams/{exam_id}/answer-keys")
 
     # GET: build question list from question_types
-    qtypes = exam.get("question_types", {})
-    akey = exam.get("answer_key", {})
+    qtypes = _as_dict(exam.get("question_types"))
+    akey = _as_dict(exam.get("answer_key"))
     # The page also edits what each question is worth and the reference answer an
     # essay is compared against, so both are read here — one row per question, the
     # same shape the rest of the page already uses.
@@ -3012,7 +3069,7 @@ def answer_keys(exam_id):
         })
 
     return render_template("teacher/answer_keys.html", exam=exam, questions=questions,
-                           option_letters=list(CHOICE_OPTIONS))
+                           option_letters=list(CHOICE_OPTIONS), workbook_prompt=exchange.PROMPT)
 
 
 #: The two resolutions a single-answer question with a multi-letter key can be
