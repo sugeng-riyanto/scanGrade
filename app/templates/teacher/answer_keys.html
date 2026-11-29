@@ -60,6 +60,20 @@
         </div>
     </details>
 
+    <details class="card p-4 mb-4">
+        <summary class="font-bold cursor-pointer">Unduh soal dan jawaban tersimpan</summary>
+        <div class="space-y-3 mt-3">
+            <p class="text-sm text-gray-500">Simpan kunci manual atau konfirmasi hasil impor dengan Simpan &amp; Hitung Ulang sebelum mengunduh.</p>
+            <div class="flex flex-wrap gap-2">
+                {% for format in ('xlsx', 'pdf', 'docx') %}
+                <a class="btn btn-secondary" href="{{ url_for('teacher.answer_keys', exam_id=exam.id, download='saved-' ~ format) }}">
+                    Unduh {{ format|upper }}
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+    </details>
+
     <form id="answer-form" method="POST">
         <input type="hidden" name="answer_key" id="answer-key-input" :value="getJson()">
 
