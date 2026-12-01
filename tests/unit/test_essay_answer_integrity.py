@@ -614,7 +614,11 @@ class TestTheWiring:
     def test_a_fresh_essay_has_a_paragraph_before_the_first_key(self):
         src = TAKE.read_text(encoding="utf-8")
         assert "seedParagraphs()" in src
-        assert "                this.seedParagraphs();" in src
+        init = src.split("        init() {", 1)[1]
+        seeded = init.index("this.seedParagraphs();")
+        restored = init.index("this.loadDraft();")
+        rendered = init.index("this.$nextTick(() => {", restored)
+        assert seeded < restored < rendered
         assert "if (!this.paragraphs[qIdx] || !this.paragraphs[qIdx].length)" in src
 
     def test_the_lists_have_markers_again(self):
