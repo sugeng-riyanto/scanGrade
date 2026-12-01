@@ -1,4 +1,5 @@
 import json
+import math
 import io
 import os
 import re
@@ -2752,21 +2753,13 @@ def duplicate_exam(exam_id):
         return redirect("/teacher/exams")
 
 
-#: The ceiling on one question's marks. The column is a float and every scorer
-#: divides by the paper's total, so a typo of 1000 is not a rounding error — it is
-#: a question that decides the paper. Refused at the door, with the number named.
-MAX_QUESTION_POINTS = 100.0
-
-
 def _marks_from_form(stored, form) -> tuple[bool, dict, list[str]]:
     """Merge the per-question marks this page posted (`points_<n>`) into the stored map.
 
     Real form fields rather than one JSON blob on purpose: the blob needs a script
     to assemble it, and a page that can only save with scripting on is a page half
     its users cannot save. An empty box **clears** the question's own marks — that
-    is the delete half of the CRUD — while a value out of range is refused and
-    named, because silently clamping 1000 to 100 would write a number the teacher
-    did not type.
+    is the delete half of the CRUD — while invalid or non-finite values are refused.
     """
     base = {}
     if isinstance(stored, str):
@@ -2796,15 +2789,9 @@ def _marks_from_form(stored, form) -> tuple[bool, dict, list[str]]:
         except ValueError:
             refused.append(index)
             continue
-        if points <= 0:
-            if index in base:
-                base.pop(index, None)
-                changed = True
-            continue
-        if points > MAX_QUESTION_POINTS:
+        if not math.isfinite(points):
             refused.append(index)
             continue
-        points = round(points, 2)
         if base.get(index) != points:
             base[index] = points
             changed = True
@@ -2849,7 +2836,7 @@ def _references_from_form(stored, form) -> tuple[bool, dict]:
     return changed, base
 
 
-def _refresh_after_key_change(exam):
+def _refresh_after_key_change(exam, *, notify=True):
     exam_id = exam["id"]
     try:
         failed = _recalculate_scores(exam_id)
@@ -2857,6 +2844,8 @@ def _refresh_after_key_change(exam):
         failed = True
         logger.exception("could not recalculate exam %s after a key edit", exam_id)
     _invalidate_teacher_dashboard(exam.get("teacher_id"))
+    if not notify:
+        return not failed
     if failed:
         flash("Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai.", "warning")
     else:
@@ -3052,9 +3041,16 @@ def answer_keys(exam_id):
             updates["question_weights"] = json.dumps(marks)
         if refs_changed:
             updates["question_rubrics"] = json.dumps(references)
+        autosave = request.form.get("autosave") == "1"
+        if autosave and (bad_marks or refused):
+            return jsonify(ok=False), 422
         if updates:
             supabase.table("exams").update(updates).eq("id", exam_id).execute()
+            if autosave:
+                return jsonify(ok=True, recalculated=_refresh_after_key_change(exam, notify=False))
             _refresh_after_key_change(exam)
+        elif autosave:
+            return jsonify(ok=True)
         else:
             flash("Tidak ada perubahan pada kunci jawaban.", "success")
         if refused:
@@ -3069,7 +3065,7 @@ def answer_keys(exam_id):
         if bad_marks:
             flash(
                 "Poin maksimal soal " + ", ".join(sorted(bad_marks, key=int))
-                + f" tidak disimpan: isi angka 1-{int(MAX_QUESTION_POINTS)}\u00a0poin.",
+                + " tidak disimpan: masukkan angka yang valid.",
                 "error",
             )
         return redirect(f"/teacher/exams/{exam_id}/answer-keys")
@@ -3103,7 +3099,7 @@ def answer_keys(exam_id):
             # What this question is worth, or None when the app's default
             # distribution is still in charge. A stored 0 is not a mark, so it
             # reads as unset.
-            "points": weights.get(idx) if weights.get(idx) else None,
+            "points": weights.get(idx),
             # The reference answer for a question the AI grades. Empty is the
             # normal state for an objective question.
             "reference": rubrics.get(idx, "") or "",
@@ -3282,6 +3278,8 @@ def answer_key_review_apply(exam_id):
     log_activity("recompute", "exam", exam_id,
                  new_data={"index": index, "reason": "resolve_ambiguous_key"},
                  user_id=g.user_id)
+    if not notify:
+        return not failed
     if failed:
         flash("Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai.", "warning")
     else:

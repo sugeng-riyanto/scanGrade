@@ -1,8 +1,18 @@
 {% extends "base.html" %}
 {% block title %}{{ exam.title }}{% endblock %}
+{% block body_class %}answer-key-page{% endblock %}
+{% block head_extra %}
+<style>
+.answer-key-page .sg-content {max-width:none}
+.key-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem}
+.key-grid > *, .answer-key-page details {min-width:0;overflow-wrap:anywhere}
+.key-grid button[aria-pressed="true"] {outline:2px solid currentColor;outline-offset:-5px}
+.key-status {position:sticky;top:0;z-index:2;background:var(--bg-card);border-bottom:1px solid var(--border-strong);padding:.75rem}
+</style>
+{% endblock %}
 {% block content %}
-<div class="p-4 lg:p-6 max-w-4xl mx-auto" x-data="answerKeyEditor()" x-init="init()">
-    <div class="flex items-center justify-between mb-6">
+<div class="w-full" x-data="answerKeyEditor()" x-init="init()">
+    <div class="flex items-center justify-between flex-wrap gap-3 mb-6">
         <div>
             <a href="{{ url_for('teacher.essay_review', exam_id=exam.id) }}" class="text-sm text-primary-600 hover:underline">&larr; <span x-text="t('Kembali ke Koreksi Ujian','Back to Exam Marking')">Back to Exam Marking</span></a>
             <h1 class="text-2xl font-bold mt-1">{{ exam.title }}</h1>
@@ -13,7 +23,7 @@
         </button>
     </div>
 
-    <details class="card p-4 mb-4" open>
+    <details class="card p-4 mb-4">
         <summary class="font-bold cursor-pointer"><span x-text="t('Template dan impor kunci jawaban','Answer key template and import')">Answer key template and import</span></summary>
         <div class="space-y-3 mt-3">
             <p class="text-sm text-gray-500"><span x-text="t('Unggah ZIP ke AI pilihan Anda dan minta AI mengikuti Prompt_AI.txt di dalamnya. Paket ini berisi template Excel, Markdown, dan PDF asli jika tersedia. Unggah kembali XLSX hasil AI di bawah untuk meninjau kunci sebelum menyimpan.','Upload the ZIP to your preferred AI and ask it to follow Prompt_AI.txt. The package contains the Excel template, Markdown, and the original PDF if available. Upload the returned XLSX below to review the keys before saving.')">Upload the ZIP to your preferred AI and ask it to follow Prompt_AI.txt. The package contains the Excel template, Markdown, and the original PDF if available. Upload the returned XLSX below to review the keys before saving.</span></p>
@@ -120,7 +130,9 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
         </div>
     </details>
 
-    <form id="answer-form" method="POST">
+    <form id="answer-form" method="POST" @submit.prevent="saveNow()" @input="fieldEdited($event.target)" @beforeunload.window="guardLeave($event)" @online.window="retrySave()">
+        <p class="key-status mb-4 text-sm font-semibold" role="status" aria-live="polite" x-text="saveMessage || t('Pilih jawaban dan isi poin. Perubahan disimpan otomatis. Gunakan titik untuk desimal, misalnya 1.25.','Select answers and enter points. Changes save automatically. Use a decimal point, for example 1.25.')"></p>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="answer_key" id="answer-key-input" :value="getJson()">
 
         {% if questions|selectattr("kind", "equalto", "choice")|list|length == 0 %}
@@ -130,7 +142,7 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
             <p class="text-sm text-gray-500 mt-1"><span x-text="t('Poin dan kunci tipe soal lain ada di bawah.','Points and keys for other question types are below.')">Points and keys for other question types are below.</span></p>
         </div>
         {% else %}
-        <div class="space-y-3">
+        <div class="key-grid">
             {% for q in questions %}
             {% if q.kind == 'choice' %}
             <div class="card p-4">
@@ -198,8 +210,8 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
                    them is always the stale one. #}
                 <div class="mt-3 flex items-center gap-2 flex-wrap border-t border-gray-200 pt-3">
                     <label for="points-{{ q.index }}" class="text-xs font-bold text-gray-600"><span x-text="t('Poin maksimal','Maximum points')">Maximum points</span></label>
-                    <input id="points-{{ q.index }}" type="number" name="points_{{ q.index }}"
-                           min="0" max="100" step="0.5" inputmode="decimal"
+                    <input id="points-{{ q.index }}" type="text" lang="en" name="points_{{ q.index }}"
+                           pattern="[+\-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+\-]?[0-9]+)?" inputmode="decimal" title="Enter a number such as 1.25"
                            value="{{ q.points if q.points is not none else '' }}"
                            data-key-points="{{ q.index }}"
                            class="w-24 px-3 py-1.5 border-2 border-gray-200 rounded-xl text-sm font-bold text-center focus:border-primary-500"
@@ -225,7 +237,7 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
             <p class="text-xs text-gray-500 mb-3">
                 <span x-text="t('Isi poin maksimal dan jawaban acuan esai. AI membandingkan jawaban murid dengan acuan ini. Sebutkan jawaban yang benar dan unsur yang perlu dinilai. Kunci objektif seperti pasangan dan urutan juga bisa diperbarui lewat impor Excel.','Set maximum points and essay reference answers. AI compares student responses with these references. Include correct answers and the points to assess. You can also update objective keys such as matching and ordering through Excel import.')">Set maximum points and essay reference answers. AI compares student responses with these references. Include correct answers and the points to assess. You can also update objective keys such as matching and ordering through Excel import.</span>
             </p>
-            <div class="space-y-3">
+            <div class="key-grid">
                 {% for q in others %}
                 <div class="p-3 rounded-xl bg-gray-50 border border-gray-200" data-other-key="{{ q.index }}">
                     <div class="flex items-center gap-2 flex-wrap mb-2">
@@ -241,8 +253,8 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
                             {% if q.kind == 'truefalse' %}<span x-text="t('Benar / Salah','True / False')">True / False</span>{% elif q.kind == 'pgk' %}<span x-text="t('Tabel Pernyataan (PGK)','Statement grid')">Statement grid</span>{% elif q.kind == 'match' %}<span x-text="t('Menjodohkan','Matching')">Matching</span>{% elif q.kind == 'dragdrop' %}<span x-text="t('Tarik &amp; Letakkan','Drag &amp; Drop')">Drag &amp; Drop</span>{% elif q.kind == 'ordering' %}<span x-text="t('Mengurutkan','Ordering')">Ordering</span>{% elif q.kind == 'numeric' %}<span x-text="t('Angka / Isian Singkat','Numeric / Short Answer')">Numeric / Short Answer</span>{% elif q.kind == 'matrix' %}<span x-text="t('Matriks / Tabel Pilihan','Matrix / Grid')">Matrix / Grid</span>{% else %}<span x-text="t('Esai','Essay')">Essay</span>{% endif %}
                         </span>
                         <label for="points-other-{{ q.index }}" class="text-xs font-bold text-gray-600 ml-auto"><span x-text="t('Poin maksimal','Maximum points')">Maximum points</span></label>
-                        <input id="points-other-{{ q.index }}" type="number" name="points_{{ q.index }}"
-                               min="0" max="100" step="0.5" inputmode="decimal"
+                        <input id="points-other-{{ q.index }}" type="text" lang="en" name="points_{{ q.index }}"
+                               pattern="[+\-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+\-]?[0-9]+)?" inputmode="decimal" title="Enter a number such as 1.25"
                                value="{{ q.points if q.points is not none else '' }}"
                                data-key-points="{{ q.index }}"
                                class="w-24 px-3 py-1.5 border-2 border-gray-200 rounded-xl text-sm font-bold text-center focus:border-primary-500"
@@ -429,7 +441,68 @@ function answerKeyEditor() {
             v.accepted = String(text || '').split(',').map(s => s.trim()).filter(Boolean);
             this.keys[idx] = v;
         },
-        markDirty(idx) { this.dirty[idx] = true; },
+        fieldNames: {},
+        timer: null,
+        revision: 0,
+        savedRevision: 0,
+        saving: false,
+        saveMessage: '',
+        guardLeave(event) {
+            if (this.savedRevision !== this.revision) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        },
+        fieldEdited(field) {
+            if (!field.name || !/^(points_|refkey_)/.test(field.name)) return;
+            this.fieldNames[field.name] = true;
+            this.scheduleSave();
+        },
+        markDirty(idx) {
+            this.dirty[idx] = true;
+            this.scheduleSave();
+        },
+        scheduleSave() {
+            this.revision++;
+            this.saveMessage = window.sgT('Perubahan belum tersimpan','Unsaved changes');
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => this.saveNow(), 1500);
+        },
+        retrySave() {
+            if (this.revision !== this.savedRevision) this.saveNow();
+        },
+        async saveNow() {
+            clearTimeout(this.timer);
+            if (this.saving) return;
+            const form = document.getElementById('answer-form');
+            if (!form.reportValidity()) return;
+            const revision = this.revision;
+            const data = new FormData();
+            data.set('autosave', '1');
+            data.set('_csrf_token', form.elements._csrf_token.value);
+            data.set('answer_key', this.getJson());
+            for (const name of Object.keys(this.fieldNames)) data.set(name, form.elements[name].value);
+            this.saving = true;
+            this.saveMessage = window.sgT('Menyimpan…','Saving…');
+            try {
+                const response = await fetch(form.action, {method: 'POST', body: data});
+                const result = await response.json();
+                if (!response.ok || !result.ok) throw new Error();
+                this.savedRevision = revision;
+                if (revision === this.revision) {
+                    this.dirty = {};
+                    this.fieldNames = {};
+                    this.saveMessage = result.recalculated === false
+                        ? window.sgT('Tersimpan. Periksa hitung ulang nilai.','Saved. Some grades still need recalculation.')
+                        : window.sgT('Semua perubahan tersimpan','All changes saved');
+                }
+            } catch {
+                this.saveMessage = window.sgT('Gagal menyimpan. Tekan Simpan untuk mencoba lagi.','Could not save. Select Save to retry.');
+            } finally {
+                this.saving = false;
+                if (revision !== this.revision) this.saveNow();
+            }
+        },
         // The stored value can be a letter, a list, or nothing; every reader here
         // normalises to a list first so there is one shape to reason about.
         letters(idx) {

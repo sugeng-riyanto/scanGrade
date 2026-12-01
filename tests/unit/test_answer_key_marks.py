@@ -125,15 +125,21 @@ class TestTheMarks:
         weights = json.loads(fake.updates[0]["question_weights"])
         assert "0" not in weights, "an emptied box has to be the delete half of the CRUD"
 
-    def test_marks_above_the_ceiling_are_refused_and_named(self, env):
+    def test_finite_marks_keep_precision_and_have_no_ceiling(self, env):
         client, fake, _ = env
-        _post(client, {"points_1": "1000"})
-        assert fake.updates == []
-        # The refusal names the question and the range.
-        with client.session_transaction() as sess:
-            flashes = sess.get("_flashes") or []
-        text = " ".join(m for _c, m in flashes)
-        assert "1" in text and "100" in text
+        _post(client, {"points_1": "1000.0125", "points_0": "0"})
+        weights = json.loads(fake.updates[0]["question_weights"])
+        assert weights["1"] == 1000.0125
+        assert weights["0"] == 0
+
+    def test_autosave_acknowledges_only_valid_writes(self, env):
+        client, fake, _ = env
+        bad = _post(client, {"autosave": "1", "points_1": "inf", "points_2": "2"})
+        assert bad.status_code == 422
+        assert not fake.updates
+        saved = _post(client, {"autosave": "1", "points_1": "1.23456"})
+        assert saved.get_json() == {"ok": True, "recalculated": True}
+        assert json.loads(fake.updates[0]["question_weights"])["1"] == 1.23456
 
     def test_a_comma_decimal_is_read(self, env):
         """An Indonesian keyboard writes 12,5 and the browser posts it verbatim."""

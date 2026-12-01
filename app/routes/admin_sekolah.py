@@ -13,7 +13,7 @@ from openpyxl import load_workbook, Workbook
 from app.utils.auth import (admin_sekolah_required, get_supabase,
                             subscription_write_required, list_all_auth_users,
                             login_door_for)
-from app.utils import failure
+from app.utils import exam_window, failure
 from app.utils.cache import cache_get, cache_set
 from app.utils.helpers import row_or_none
 from app.decorators.security import require_school_access
@@ -444,6 +444,29 @@ def _year_in_school(supabase, year_id, sid) -> bool:
 
 # ─── DASHBOARD ───────────────────────────────────────
 
+def _recent_seb_exams(supabase, school_id, now):
+    cutoff = now - timedelta(days=1)
+    query = (supabase.table("exams").select("id,title,end_at,start_at,duration_minutes")
+             .eq("school_id", school_id).eq("require_seb", True)
+             .not_.is_("seb_config_key", "null")
+             .or_("end_at.is.null,end_at.gt." + cutoff.isoformat())
+             .order("created_at", desc=True).order("id"))
+    visible = []
+    offset = 0
+    while len(visible) < 20:
+        rows = query.range(offset, offset + 99).execute().data or []
+        for exam in rows:
+            end = exam_window.parse_dt(exam.get("end_at"))
+            if end is None:
+                end = exam_window.deadline(exam, exam.get("start_at"))
+            if end is None or end > cutoff:
+                visible.append(exam)
+        if len(rows) < 100:
+            break
+        offset += len(rows)
+    return visible[:20]
+
+
 @admin_sekolah_bp.route("/dashboard")
 @admin_sekolah_required
 def dashboard():
@@ -470,10 +493,7 @@ def dashboard():
         "subject_count": len(supabase.table("subjects").select("id", count="exact").eq("school_id", sid).execute().data or []),
         "active_year": active_year,
         "setup_done": bool(active_year and (classes.count or 0) > 0),
-        "seb_exams": (supabase.table("exams").select("id,title")
-                      .eq("school_id", sid).eq("require_seb", True)
-                      .not_.is_("seb_config_key", "null")
-                      .order("created_at", desc=True).limit(20).execute().data or []),
+        "seb_exams": _recent_seb_exams(supabase, sid, datetime.now(timezone.utc)),
     }
     return render_template("admin_sekolah/dashboard.html", **ctx)
 

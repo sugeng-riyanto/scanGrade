@@ -206,6 +206,7 @@
                         </span>
                         <span x-text="enabled ? 'SEB On' : 'SEB Off'"></span>
                     </button>
+                    {% with seb_exam_id=exam.id %}{% include "shared/_seb_exit_code.html" %}{% endwith %}
                     <span role="status" class="text-xs" :class="failed ? 'text-red-700' : 'text-slate-600'"
                           x-text="message"></span>
                 </div>
