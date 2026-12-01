@@ -7,7 +7,7 @@
 .key-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem}
 .key-grid > *, .answer-key-page details {min-width:0;overflow-wrap:anywhere}
 .key-grid button[aria-pressed="true"] {outline:2px solid currentColor;outline-offset:-5px}
-.key-status {position:sticky;top:0;z-index:2;background:var(--bg-card);border-bottom:1px solid var(--border-strong);padding:.75rem}
+.key-status {position:sticky;top:0;background:var(--bg-card);border-bottom:1px solid var(--border-strong);padding:.75rem}
 </style>
 {% endblock %}
 {% block content %}
@@ -131,7 +131,7 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
     </details>
 
     <form id="answer-form" method="POST" @submit.prevent="saveNow()" @input="fieldEdited($event.target)" @beforeunload.window="guardLeave($event)" @online.window="retrySave()">
-        <p class="key-status mb-4 text-sm font-semibold" role="status" aria-live="polite" x-text="saveMessage || t('Pilih jawaban dan isi poin. Perubahan disimpan otomatis. Gunakan titik untuk desimal, misalnya 1.25.','Select answers and enter points. Changes save automatically. Use a decimal point, for example 1.25.')"></p>
+        <p class="key-status sg-layer-sticky mb-4 text-sm font-semibold" role="status" aria-live="polite" x-text="saveMessage || t('Pilih jawaban dan isi poin. Perubahan disimpan otomatis. Gunakan titik untuk desimal, misalnya 1.25.','Select answers and enter points. Changes save automatically. Use a decimal point, for example 1.25.')"></p>
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="answer_key" id="answer-key-input" :value="getJson()">
 
@@ -210,7 +210,7 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
                    them is always the stale one. #}
                 <div class="mt-3 flex items-center gap-2 flex-wrap border-t border-gray-200 pt-3">
                     <label for="points-{{ q.index }}" class="text-xs font-bold text-gray-600"><span x-text="t('Poin maksimal','Maximum points')">Maximum points</span></label>
-                    <input id="points-{{ q.index }}" type="text" lang="en" name="points_{{ q.index }}"
+                    <input id="points-{{ q.index }}" type="text" name="points_{{ q.index }}"
                            pattern="[+\-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+\-]?[0-9]+)?" inputmode="decimal" title="Enter a number such as 1.25"
                            value="{{ q.points if q.points is not none else '' }}"
                            data-key-points="{{ q.index }}"
@@ -253,7 +253,7 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
                             {% if q.kind == 'truefalse' %}<span x-text="t('Benar / Salah','True / False')">True / False</span>{% elif q.kind == 'pgk' %}<span x-text="t('Tabel Pernyataan (PGK)','Statement grid')">Statement grid</span>{% elif q.kind == 'match' %}<span x-text="t('Menjodohkan','Matching')">Matching</span>{% elif q.kind == 'dragdrop' %}<span x-text="t('Tarik &amp; Letakkan','Drag &amp; Drop')">Drag &amp; Drop</span>{% elif q.kind == 'ordering' %}<span x-text="t('Mengurutkan','Ordering')">Ordering</span>{% elif q.kind == 'numeric' %}<span x-text="t('Angka / Isian Singkat','Numeric / Short Answer')">Numeric / Short Answer</span>{% elif q.kind == 'matrix' %}<span x-text="t('Matriks / Tabel Pilihan','Matrix / Grid')">Matrix / Grid</span>{% else %}<span x-text="t('Esai','Essay')">Essay</span>{% endif %}
                         </span>
                         <label for="points-other-{{ q.index }}" class="text-xs font-bold text-gray-600 ml-auto"><span x-text="t('Poin maksimal','Maximum points')">Maximum points</span></label>
-                        <input id="points-other-{{ q.index }}" type="text" lang="en" name="points_{{ q.index }}"
+                        <input id="points-other-{{ q.index }}" type="text" name="points_{{ q.index }}"
                                pattern="[+\-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+\-]?[0-9]+)?" inputmode="decimal" title="Enter a number such as 1.25"
                                value="{{ q.points if q.points is not none else '' }}"
                                data-key-points="{{ q.index }}"
