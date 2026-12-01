@@ -720,10 +720,13 @@ def take_exam(exam_id):
     # INSERT (see app/services/submission_service.py for what that cost a student).
     exam_started_at = None
     sitting_id = None
+    server_draft = {}
     try:
         sitting, _opened = open_sitting(supabase, exam_id, g.user_id)
         exam_started_at = sitting.get("started_at") or None
         sitting_id = sitting.get("id") or None
+        if sitting.get("status") == "draft" and isinstance(sitting.get("answers"), dict):
+            server_draft = {k: v for k, v in sitting["answers"].items() if k.isdigit() or k == "_rev"}
     except Exception:
         current_app.logger.exception(
             "Could not open a sitting for exam %s user %s", exam_id, g.user_id
@@ -797,7 +800,7 @@ def take_exam(exam_id):
     # URL at all.
     safe_exam["question_audio"] = exam_media.with_media_urls(
         safe_exam.get("question_audio"), subject=g.user_id, exam_id=exam_id)
-    resp = make_response(render_template("student/take_exam.html", exam=safe_exam, anti_cheat_config=anti_cheat_config, exam_started_at=exam_started_at, recovery_code=recovery_code, question_options=question_options, deadline=clocks["deadline_iso"], deadline_reason=clocks["reason"], seconds_left=clocks["seconds_left"], window_end=clocks["window_end_iso"], away_grace_seconds=AWAY_GRACE_SECONDS, away_grace_chances=AWAY_GRACE_CHANCES, student_name=student_name, student_class_label=student_class_label, student_key=g.user_id, media_used=media_used))
+    resp = make_response(render_template("student/take_exam.html", exam=safe_exam, server_draft=server_draft, anti_cheat_config=anti_cheat_config, exam_started_at=exam_started_at, recovery_code=recovery_code, question_options=question_options, deadline=clocks["deadline_iso"], deadline_reason=clocks["reason"], seconds_left=clocks["seconds_left"], window_end=clocks["window_end_iso"], away_grace_seconds=AWAY_GRACE_SECONDS, away_grace_chances=AWAY_GRACE_CHANCES, student_name=student_name, student_class_label=student_class_label, student_key=g.user_id, media_used=media_used))
     resp.headers["Cache-Control"] = "private, max-age=30, stale-while-revalidate=60"
     return resp
 

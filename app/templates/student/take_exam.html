@@ -3331,6 +3331,7 @@ function examApp(duration, totalQ) {
             syncing: ['Menyinkronkan...', 'Syncing...'],
             synced: ['Tersinkron', 'Synced'],
             offline: ['Offline — tersimpan lokal', 'Offline — saved locally'],
+            retryDraft: ['Belum tersimpan di server — akan dicoba lagi', 'Not saved to server yet — will retry'],
             waiting: ['Menunggu koneksi...', 'Waiting for connection...'],
             sendingAnswers: ['Mengirim jawaban...', 'Sending answers...'],
             sending: ['Mengirim...', 'Sending...'],
@@ -3637,13 +3638,13 @@ function examApp(duration, totalQ) {
                     this._shuffledOpts[i] = shuffled;
                 }
             });
+            this.seedParagraphs();
+            this.loadDraft();
             this.$nextTick(() => {
                 const v = this.currentQ;
                 this.initEcCanvas(v);
                 this.initStatusBar();
                 this.updateScrollState();
-                this.seedParagraphs();
-                this.loadDraft();
                 // Navigate to first page of first question's range
                 var rng0 = this.parsePageRange(QUESTION_PAGES[v] || '');
                 if (rng0.length > 0) this.page = Math.max(1, Math.min(rng0[0], this.totalPages));
@@ -6372,13 +6373,17 @@ function examApp(duration, totalQ) {
                         this.timeLeft = 0;
                         this.submitExam(true);
                     }
-                    if (r.ok) {
+                    if (r.ok && data.saved === true && !data.busy && !data.throttled && !data.denied && !data.note) {
                         this.lastSyncHash = hash;
-                        this.dirty = false;
-                        this.canvasDirty = {};
+                        this.dirty = JSON.stringify(this.getAnswersLight()) !== hash;
+                        // The canvas timer acknowledges drawings independently.
                         this.lastSyncAt = Date.now();
                         this.syncStatus = 'synced';
                         this.setSyncLabel('synced');
+                    } else if (data.error !== 'past_deadline') {
+                        this.dirty = true;
+                        this.syncStatus = 'offline';
+                        this.setSyncLabel('retryDraft');
                     }
                     // Timer reconciliation: override client timer with server value
                     // Guard: hanya auto-submit jika server confirmed time habis DAN
@@ -6423,11 +6428,22 @@ function examApp(duration, totalQ) {
             })
             .then(r => r.json().then(d => {
                 if (d && typeof d.rev === 'number') sgSetDraftRev(d.rev);
-                if (r.ok) { this.canvasDirty = {}; this.lastSyncAt = Date.now(); this.syncStatus = 'synced'; this.setSyncLabel('synced'); }
+                if (r.ok && d.saved === true && !d.busy && !d.throttled && !d.denied && !d.note) { this.canvasDirty = {}; this.lastSyncAt = Date.now(); this.syncStatus = 'synced'; this.setSyncLabel('synced'); }
                 else throw new Error();
             }))
             .catch(() => { this.syncStatus = 'offline'; this.setSyncLabel('offline'); })
             .finally(() => { this._canvasSyncInFlight = false; });
+        },
+        restoreParagraphMarkup(html, fallback) {
+            if (!html) return fallback;
+            const template = document.createElement('template');
+            template.innerHTML = html;
+            const allowed = new Set('p br div b strong i em u s sub sup ul ol li span table tbody thead tr td th'.split(' '));
+            for (const node of template.content.querySelectorAll('*')) {
+                if (node.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !allowed.has(node.localName)) return fallback;
+                for (const attr of Array.from(node.attributes)) node.removeAttribute(attr.name);
+            }
+            return template.innerHTML;
         },
         loadDraft() {
             try {
@@ -6442,8 +6458,8 @@ function examApp(duration, totalQ) {
                     }
                 }
                 const saved = localStorage.getItem(sgLS('exam_draft_'));
-                if (!saved) return;
-                const data = JSON.parse(saved);
+                const data = saved ? JSON.parse(saved) : {answers: {{ server_draft|default({})|tojson }}};
+                if (!saved && Number.isInteger(data.answers._rev)) sgSetDraftRev(data.answers._rev);
                 if (!data.answers) return;
                 const answers = data.answers;
                 this.questions.forEach((q, i) => {
@@ -6475,10 +6491,13 @@ function examApp(duration, totalQ) {
                             this.answered[i] = true;
                         }
                         // Restore paragraphs
-                        if (qData && qData.paragraphs && qData.paragraphs.length > 0) {
+                        const restored = qData && (qData.paragraphs?.length ? qData.paragraphs : (qData.text ? [{text: qData.text}] : []));
+                        if (restored && restored.length) {
                             if (!this.paragraphs) this.paragraphs = {};
-                            this.paragraphs[i] = qData.paragraphs.map((p, idx) => {
-                                const html = p.html || ('<p>' + (p.text || '') + '</p>');
+                            this.paragraphs[i] = restored.map((p, idx) => {
+                                const fallback = document.createElement('p');
+                                fallback.textContent = p.text || '';
+                                const html = saved ? (p.html || fallback.outerHTML) : this.restoreParagraphMarkup(p.html, fallback.outerHTML);
                                 return {
                                     id: p.id || ('p' + idx),
                                     text: p.text || '',

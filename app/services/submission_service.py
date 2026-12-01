@@ -48,11 +48,11 @@ def _stamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def sitting_rows(supabase, exam_id, student_id):
+def sitting_rows(supabase, exam_id, student_id, *, include_answers=False):
     """Every row this student has for this exam — at most one, by the constraint."""
     return (
         supabase.table("submissions")
-        .select(ROW_COLUMNS)
+        .select(ROW_COLUMNS + ",answers" if include_answers else ROW_COLUMNS)
         .eq("exam_id", exam_id)
         .eq("student_id", student_id)
         .execute()
@@ -89,7 +89,7 @@ def open_sitting(supabase, exam_id, student_id):
     in a live status is returned untouched: whether the exam may be taken again is
     the route's judgement, not this function's.
     """
-    rows = sitting_rows(supabase, exam_id, student_id)
+    rows = sitting_rows(supabase, exam_id, student_id, include_answers=True)
     row = rows[0] if rows else None
     if row is None:
         created = (

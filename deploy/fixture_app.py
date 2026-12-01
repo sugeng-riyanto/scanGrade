@@ -174,6 +174,7 @@ class _Query:
     def __init__(self, store: dict, name: str):
         self._store, self._name = store, name
         self._filters: list[tuple[str, object, str]] = []
+        self._return_rows = True
         self._one = False
         self._pending: tuple[str, object] | None = None
         self._order: tuple[str, bool] | None = None
@@ -247,7 +248,8 @@ class _Query:
         self._one = True
         return self
 
-    def insert(self, payload):
+    def insert(self, payload, *, returning="representation"):
+        self._return_rows = returning != "minimal"
         self._pending = ("insert", payload)
         return self
 
@@ -255,7 +257,8 @@ class _Query:
         self._pending = ("upsert", payload)
         return self
 
-    def update(self, patch):
+    def update(self, patch, *, returning="representation"):
+        self._return_rows = returning != "minimal"
         self._pending = ("update", patch)
         return self
 
@@ -289,12 +292,12 @@ class _Query:
                     row.setdefault("created_at", _now())
                     self._store.setdefault(self._name, []).append(row)
                     written.append(row)
-                return SimpleNamespace(data=written, count=len(written))
+                return SimpleNamespace(data=written if self._return_rows else [], count=len(written))
             hits = self._hits()
             if kind == "update":
                 for row in hits:
                     row.update(payload or {})
-                return SimpleNamespace(data=hits, count=len(hits))
+                return SimpleNamespace(data=hits if self._return_rows else [], count=len(hits))
             for row in list(hits):
                 self._store[self._name].remove(row)
             return SimpleNamespace(data=hits, count=len(hits))

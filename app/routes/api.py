@@ -1392,6 +1392,7 @@ def student_sync_draft():
                 server_time_left = _left
     except Exception as e:
         current_app.logger.warning("sync-draft failed for exam %s user %s: %s", exam_id, g.user_id, str(e))
+        return jsonify({"saved": False, "error": "draft_write_failed"}), 503
     finally:
         _release_lock(rlock, lock_key)
     resp = {"saved": True, "at": server_now}
