@@ -2783,7 +2783,13 @@ function questionManager() {
                 self._schemeByType[t] = self.marksOf(t);
             });
         },
+        savedWeights: {{ (exam.question_weights if exam else {}) | tojson }},
+        weightLayout() {
+            return JSON.stringify([this.objectivePct, this.essayPct, this.questions.map(q => [q._id, q.type])]);
+        },
+        originalWeightLayout: null,
         init() {
+            this.originalWeightLayout = this.weightLayout();
             this.seedScheme();
             this.$watch('questions.length', () => this.seedScheme());
         },
@@ -3527,6 +3533,9 @@ function questionManager() {
             // pools, split per question. That is what keeps opening and saving an
             // older exam from re-scoring marks already in students' hands.
             if (!this._schemeOn) {
+                if (this.savedWeights && Object.keys(this.savedWeights).length && this.weightLayout() === this.originalWeightLayout) {
+                    return JSON.stringify(this.savedWeights);
+                }
                 return JSON.stringify(Object.fromEntries(this.questions.map((q,i) => [i, this.isObjectiveType(q.type) ? this.objectivePerQ : this.essayPerQ])));
             }
             // With a scheme, the marks are the scheme's own — and the save route
