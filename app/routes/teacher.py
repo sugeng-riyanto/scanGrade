@@ -2127,7 +2127,16 @@ def exam_detail(exam_id):
         _start_dt = old_start
     start_changed = old_start != _start_dt
     points_changed = points != old_points
-    if (start_changed or points_changed) and exam_management.has_sittings(supabase, exam_id):
+    old_end = exam_window.parse_dt(exam_row.get("end_at"))
+    old_duration = int(exam_row.get("duration_minutes") or 0)
+    duration_shortened = duration_minutes > 0 and (old_duration <= 0 or duration_minutes < old_duration)
+    window_shortened = auto_submit_on_window_end and _end_dt and (
+        not exam_row.get("auto_submit_on_window_end") or not old_end
+        or _end_dt < old_end.replace(second=0, microsecond=0)
+    )
+    if (start_changed or points_changed or duration_shortened or window_shortened) and exam_management.has_sittings(supabase, exam_id):
+        if duration_shortened or window_shortened:
+            return _exam_save_refused(autosave, "Siswa sudah mulai mengerjakan. Waktu ujian hanya dapat diperpanjang.")
         message = (exam_management.SITTING_LOCKED if start_changed else
                    "Konfirmasi perubahan total poin melalui tombol Hitung Ulang Nilai.")
         return _exam_save_refused(autosave, message)

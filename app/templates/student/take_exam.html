@@ -3393,6 +3393,9 @@ function examApp(duration, totalQ) {
         canvasDirty: {},
         lastSyncHash: '',
         _syncInFlight: false,
+        _draftEdit: 0,
+        _localSaveTimer: null,
+        _deadlineCheckAt: 0,
         _canvasSyncInFlight: false,
         // Anti-cheat state
         violationCount: 0,
@@ -3514,10 +3517,10 @@ function examApp(duration, totalQ) {
                 // No deadline, no clock: nothing to count down, and nothing this
                 // page may end. Only the server closes a paper.
                 if (this.timeLeft === null) return;
-                if (this.timeLeft <= 0) this.submitExam(true);
+                if (this.timeLeft <= 0) this.confirmDeadline();
                 else { this.timeLeft--; this._deadlineAlert(); }
             }, 1000);
-            this.autoSaveTimer = setInterval(() => this.periodicSync(), 60000);
+            this.autoSaveTimer = setInterval(() => this.periodicSync(), 12000 + Math.floor(Math.random() * 6000));
             this.canvasSyncTimer = setInterval(() => this.periodicCanvasSync(), 15000);
             // The server's clock, once at load and then on the liveness cadence.
             // The device clock is never the source of truth: a wrong phone clock
@@ -3577,7 +3580,7 @@ function examApp(duration, totalQ) {
             window.addEventListener('orientationchange', _refit);
             this.$watch('chromeHidden', () => _refit());
             {% if not preview %}
-            window.addEventListener('beforeunload', (e) => {
+            window.addEventListener('pagehide', () => {
                 this.saveToLocal();
                 if (this.dirty) {
                     const data = this.getAnswersLight();
@@ -3597,7 +3600,7 @@ function examApp(duration, totalQ) {
                         });
                     });
                     navigator.sendBeacon('/api/student/sync-draft',
-                        new Blob([JSON.stringify({exam_id: '{{ exam.id }}', answers: data, light: true, rev: sgGetDraftRev()})], {type: 'application/json'}));
+                        new Blob([JSON.stringify({exam_id: '{{ exam.id }}', answers: data, light: true, rev: sgGetDraftRev(), _csrf_token: this._csrfToken()})], {type: 'application/json'}));
                 }
             });
             {% endif %}
@@ -3766,8 +3769,34 @@ function examApp(duration, totalQ) {
             // safe before anything is played at the student.
             this.beep(2, 330);
         },
+        confirmDeadline() {
+            const now = Date.now();
+            if (this.submitted || now - this._deadlineCheckAt < 5000) return;
+            this._deadlineCheckAt = now;
+            if (this.dirty) this.saveToLocal();
+            if (!navigator.onLine) return;
+            fetch('/student/attempt-status/{{ exam.id }}', {
+                headers: {'Accept': 'application/json'},
+            }).then(r => r.ok ? r.json() : null).then(d => {
+                if (!d || !d.ok || this.submitted) return;
+                const remaining = sgCountdown(d.seconds_left);
+                if (remaining === null) return;
+                this.timeLeft = remaining;
+                if (remaining <= 0) this.submitExam(true);
+            }).catch(() => {});
+        },
         markDirty() {
             this.dirty = true;
+            this._draftEdit++;
+            if (window.SG_EXAM_PREVIEW || this.submitted || this._localSaveTimer !== null) return;
+            this._localSaveTimer = setTimeout(() => {
+                this._localSaveTimer = null;
+                this.saveToLocal();
+            }, 350);
+        },
+        draftAccepted(response, data) {
+            return response.ok && data?.saved === true && !data.error &&
+                !data.throttled && !data.busy && !data.denied && !data.note;
         },
         // ─── When the anti-cheat may watch ──────────────────────────────────
         // Arming on page load meant a student who had not started yet was already
@@ -6182,7 +6211,7 @@ function examApp(duration, totalQ) {
             const fullText = this.paragraphs[qIdx].map(p => p.text).join('\n\n').trim();
             this.answersText[qIdx] = fullText;
             this.answered[qIdx] = fullText.length > 0;
-            this.dirty = true;
+            this.markDirty();
         },
         // Bold / italic / underline, on the same target every other writing tool
         // uses. It used to read `_activeEditor` alone, which is null until the pupil
@@ -6327,7 +6356,8 @@ function examApp(duration, totalQ) {
             return data;
         },
         syncToServer() {
-            if (this.submitted || this._syncInFlight) return;
+            if (this.submitted || this._syncInFlight || this._canvasSyncInFlight) return;
+            const sentEdit = this._draftEdit;
             const lightData = this.getAnswersLight();
             const hash = JSON.stringify(lightData);
             if (hash === this.lastSyncHash && Object.keys(this.canvasDirty).length === 0) { this.dirty = false; return; }
@@ -6373,13 +6403,15 @@ function examApp(duration, totalQ) {
                         this.timeLeft = 0;
                         this.submitExam(true);
                     }
-                    if (r.ok) {
+                    if (this.draftAccepted(r, data)) {
                         this.lastSyncHash = hash;
-                        this.dirty = false;
-                        this.canvasDirty = {};
                         this.lastSyncAt = Date.now();
-                        this.syncStatus = 'synced';
-                        this.setSyncLabel('synced');
+                        if (sentEdit === this._draftEdit) {
+                            this.dirty = false;
+                            this.canvasDirty = {};
+                            this.syncStatus = 'synced';
+                            this.setSyncLabel('synced');
+                        }
                     }
                     // Timer reconciliation: override client timer with server value
                     // Guard: hanya auto-submit jika server confirmed time habis DAN
@@ -6409,7 +6441,8 @@ function examApp(duration, totalQ) {
             .finally(() => { this._syncInFlight = false; });
         },
         syncCanvasToServer() {
-            if (this.submitted || this._canvasSyncInFlight) return;
+            if (this.submitted || this._canvasSyncInFlight || this._syncInFlight) return;
+            const sentEdit = this._draftEdit;
             this._saveCurrentPage();
             const data = this.getAnswersWithCanvas();
             this._canvasSyncInFlight = true;
@@ -6424,8 +6457,12 @@ function examApp(duration, totalQ) {
             })
             .then(r => r.json().then(d => {
                 if (d && typeof d.rev === 'number') sgSetDraftRev(d.rev);
-                if (r.ok) { this.canvasDirty = {}; this.lastSyncAt = Date.now(); this.syncStatus = 'synced'; this.setSyncLabel('synced'); }
-                else throw new Error();
+                if (this.draftAccepted(r, d) && sentEdit === this._draftEdit) {
+                    this.canvasDirty = {};
+                    this.lastSyncAt = Date.now();
+                    this.syncStatus = 'synced';
+                    this.setSyncLabel('synced');
+                }
             }))
             .catch(() => { this.syncStatus = 'offline'; this.setSyncLabel('offline'); })
             .finally(() => { this._canvasSyncInFlight = false; });
