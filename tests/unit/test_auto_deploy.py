@@ -3343,7 +3343,7 @@ def test_the_reasons_that_were_thrown_away_are_captured():
     script = DEPLOY_SH.read_text(encoding="utf-8")
     for variable, command in (
         ("FETCH_OUT", 'fetch --quiet origin "$BRANCH" 2>&1'),
-        ("MERGE_OUT", 'merge --ff-only --quiet "origin/$BRANCH" 2>&1'),
+        ("MERGE_OUT", 'merge --ff-only --quiet "$AFTER_FULL" 2>&1'),
         ("SNAP_OUT", "--quiet 2>&1"),
     ):
         assert f"{variable}=$(" in script, f"{variable} is never captured"
