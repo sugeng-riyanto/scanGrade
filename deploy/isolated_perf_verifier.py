@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,10 +29,13 @@ def verify(candidate, report, signature, trust, now):
     payload = report.read_bytes()
     if not 0 < len(payload) <= 65536:
         raise ValueError("invalid report size")
+    openssl = shutil.which("openssl", path="/usr/bin:/bin" if sys.platform.startswith("linux") else None)
+    if openssl is None:
+        raise ValueError("OpenSSL is unavailable")
     with tempfile.TemporaryDirectory() as tmp:
         snapshot = Path(tmp) / "report"
         snapshot.write_bytes(payload)
-        subprocess.run(["/usr/bin/openssl", "pkeyutl", "-verify", "-pubin",
+        subprocess.run([openssl, "pkeyutl", "-verify", "-pubin",
                         "-inkey", str(trust / "runner.pub"), "-rawin", "-in", str(snapshot),
                         "-sigfile", str(signature)], check=True, capture_output=True, timeout=10)
     data = json.loads(payload)

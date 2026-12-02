@@ -2799,6 +2799,18 @@ else
   log "no migration in this release — no snapshot needed"
 fi
 
+# Require independently signed measurements before changing the checkout.
+verify_isolated_release() {
+  local candidate="$AFTER_FULL"
+  [[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || return 1
+  local evidence="/var/lib/scangrade/isolated-perf/$candidate"
+  /usr/bin/python3 -I /etc/scangrade/isolated-perf/verifier.py "$candidate" "$evidence/report.json" "$evidence/report.sig"
+}
+if ! verify_isolated_release; then
+  log "Deploy refused: missing or invalid signed capacity and performance evidence for $AFTER_FULL"
+  exit 1
+fi
+
 # ── The last look before the merge ───────────────────────────────────────────
 # The heal above ran before the fetch and, on a release that ships a migration,
 # before a data snapshot that can take minutes. A lock that appears in between
@@ -2813,20 +2825,7 @@ lock_heal
 # status` succeeds, so "not a fast-forward" is a guess — and it was the guess the
 # runner printed for three hours while nothing deployed.
 MERGE_OUT=""
-# Require independently signed measurements before changing the checkout.
-verify_isolated_release() {
-  local candidate="$ISOLATED_CANDIDATE"
-  [[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || return 1
-  local evidence="/var/lib/scangrade/isolated-perf/$candidate"
-  /usr/bin/python3 -I /etc/scangrade/isolated-perf/verifier.py "$candidate" "$evidence/report.json" "$evidence/report.sig"
-}
-ISOLATED_CANDIDATE=$(as_owner git -C "$REPO" rev-parse --verify "origin/$BRANCH^{commit}")
-if ! verify_isolated_release; then
-  log "Deploy refused: missing or invalid signed capacity and performance evidence for $ISOLATED_CANDIDATE"
-  exit 1
-fi
-
-if ! MERGE_OUT=$(as_owner git -C "$REPO" merge --ff-only --quiet "origin/$BRANCH" 2>&1); then
+if ! MERGE_OUT=$(as_owner git -C "$REPO" merge --ff-only --quiet "$AFTER_FULL" 2>&1); then
   log "could not merge origin/$BRANCH into $BEFORE — leaving $BEFORE in place"
   [ -n "$MERGE_OUT" ] && printf '%s\n' "$MERGE_OUT" | sed 's/^/    /'
   # Git's words above are the record; this only adds what git cannot know — who
@@ -3765,7 +3764,7 @@ fi
 # Recheck the actual checkout and evidence before recording a successful release.
 if [ "$HEALTHY" = "1" ]; then
   deployed_commit=$(as_owner git -C "$REPO" rev-parse --verify HEAD)
-  if [ "$deployed_commit" != "$ISOLATED_CANDIDATE" ] || ! verify_isolated_release; then
+  if [ "$deployed_commit" != "$AFTER_FULL" ] || ! verify_isolated_release; then
     HEALTHY=0
     FAIL_REASON="invalid signed capacity or performance evidence"
   fi
