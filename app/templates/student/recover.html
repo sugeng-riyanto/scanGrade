@@ -19,7 +19,7 @@
         </div>
         <div class="space-y-2">
             {% for s in open_sessions %}
-            <a href="/student/exams/{{ s.exam_id }}"
+            <a href="/student/exams/{{ s.exam_id }}?restore=1"
                class="flex items-center gap-3 p-3 rounded-xl border-2 border-surface-100 hover:border-primary-300 hover:bg-primary-50/40 transition">
                 <div class="w-9 h-9 rounded-xl bg-primary-100 flex items-center justify-center shrink-0">
                     <i class="fas fa-file-alt text-primary-600 text-sm"></i>
@@ -110,7 +110,9 @@ function recoverApp() {
                 const d = await r.json().catch(() => ({}));
                 if (r.ok && d.redirect) {
                     try { sessionStorage.removeItem('sg_recovery_code'); } catch (e) {}
-                    window.location.href = d.redirect;
+                    const target = new URL(d.redirect, window.location.origin);
+                    target.searchParams.set('restore', '1');
+                    window.location.href = target.href;
                     return;
                 }
                 this.error = d.error || 'Kode tidak valid. Periksa kembali 6 angkanya.';

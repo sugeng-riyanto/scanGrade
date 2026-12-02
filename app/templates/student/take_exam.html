@@ -2827,6 +2827,7 @@ const SG_EXAM = '{{ exam.id }}';
 // lock on the same door, for a function reached from somewhere the first cannot see.
 window.SG_EXAM_PREVIEW = {{ 'true' if preview else 'false' }};
 const SG_STUDENT = {{ (student_key or '') | tojson }};
+const SG_RECOVERY_ANSWERS = {{ recovery_answers | default(none) | tojson }};
 function sgLS(prefix) { return prefix + SG_EXAM + '__' + SG_STUDENT; }
 // The order of this sitting's drafts, as the server last told it to us. The page
 // sends it with every sync so a payload the network replays later — an old request
@@ -6442,10 +6443,13 @@ function examApp(duration, totalQ) {
                     }
                 }
                 const saved = localStorage.getItem(sgLS('exam_draft_'));
-                if (!saved) return;
-                const data = JSON.parse(saved);
-                if (!data.answers) return;
-                const answers = data.answers;
+                // Keep unsent local work. The recovery link can supply the
+                // server's draft when the pupil is on a fresh browser.
+                const server = typeof SG_RECOVERY_ANSWERS === 'string'
+                    ? JSON.parse(SG_RECOVERY_ANSWERS) : SG_RECOVERY_ANSWERS;
+                const answers = saved ? JSON.parse(saved).answers : server;
+                if (!answers || typeof answers !== 'object') return;
+                if (!saved && typeof answers._rev === 'number') sgSetDraftRev(answers._rev);
                 this.questions.forEach((q, i) => {
                     const oi = q.origIdx !== undefined ? q.origIdx : i;
                 const qData = answers[oi];
