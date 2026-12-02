@@ -6,7 +6,7 @@ from deploy.isolated_perf_verifier import REPO, verify
 
 
 @pytest.mark.parametrize("failure", ["", "live", "sha", "old", "missing", "untrusted",
-                                     "unsigned_edit", "latency", "partial", "db"])
+                                     "unsigned_edit", "latency", "partial", "db", "claims"])
 def test_signed_evidence(tmp_path, failure):
     sha = "a" * 40
     revision = "b" * 40
@@ -25,8 +25,8 @@ def test_signed_evidence(tmp_path, failure):
                 target="isolated-loopback", base_url="http://127.0.0.1:8030",
                 database="isolated-postgres", cache="isolated-redis", verdict="passed",
                 finished_at=9999, sessions=22, verified_sessions=22, requests=220,
-                errors=0, p95_ms=500, browser_autosave_readback=True, baseline_gate_passed=True)
-    data.update({"live": dict(base_url="https://scangrade.web.id"), "sha": dict(candidate="c"*40),
+                errors=0, p95_ms=500, browser_autosave_readback=True, baseline_gate_passed=True, claims_gate_passed=True)
+    data.update({"claims": dict(claims_gate_passed=False), "live": dict(base_url="https://scangrade.web.id"), "sha": dict(candidate="c"*40),
                  "old": dict(finished_at=1), "latency": dict(p95_ms=1501),
                  "partial": dict(verified_sessions=21), "db": dict(database="memory")}.get(failure, {}))
     report.write_text(json.dumps(data))

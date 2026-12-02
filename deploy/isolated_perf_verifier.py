@@ -51,7 +51,7 @@ def verify(candidate, report, signature, trust, now):
     if (sessions < max(1, number(policy["min_sessions"])) or data["verified_sessions"] != sessions
             or number(data["errors"]) != 0 or number(data["requests"]) < sessions
             or number(data["p95_ms"]) > number(policy["max_p95_ms"])
-            or data["browser_autosave_readback"] is not True or data["baseline_gate_passed"] is not True):
+            or data["claims_gate_passed"] is not True or data["browser_autosave_readback"] is not True or data["baseline_gate_passed"] is not True):
         raise ValueError("required measurements failed")
 
 
