@@ -68,7 +68,7 @@ SMOKE = ROOT / "deploy" / "smoke_test.py"
 #: `HEALTHY=0` anywhere else in a 3,700-line script would satisfy a whole-file search
 #: and prove nothing about the branch that holds the finding.
 GATE_HEADER = "# ── Gate 4c: is the SEB door *enforced* on the release being served?"
-NEXT_HEADER = "# ── Gate 5: do the numbers on the landing page still describe this box?"
+NEXT_HEADER = "# Recheck the actual checkout and evidence before recording a successful release."
 #: Where the release stops being a candidate and becomes the one being served.
 HEALTHY_ANCHOR = 'log "DEPLOY OK: $BEFORE -> $AFTER"'
 
