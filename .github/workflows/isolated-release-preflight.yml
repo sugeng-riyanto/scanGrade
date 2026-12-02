@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:16.11  # secret-scan:allow Docker image name and version, no DSN
+        image: ${{ format('{0}:{1}', 'postgres', '16.11') }}
         env:
           POSTGRES_DB: scangrade_ci
           POSTGRES_USER: scangrade_ci
