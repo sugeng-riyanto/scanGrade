@@ -3520,8 +3520,9 @@ function examApp(duration, totalQ) {
                 if (this.timeLeft <= 0) this.confirmDeadline();
                 else { this.timeLeft--; this._deadlineAlert(); }
             }, 1000);
-            this.autoSaveTimer = setInterval(() => this.periodicSync(), 12000 + Math.floor(Math.random() * 6000));
-            this.canvasSyncTimer = setInterval(() => this.periodicCanvasSync(), 15000);
+            // Spread draft writes across the class, including students who start together.
+            const draftSyncInterval = 20000 + Math.floor(Math.random() * 10001);
+            this.autoSaveTimer = setInterval(() => this.periodicSync(), draftSyncInterval);
             // The server's clock, once at load and then on the liveness cadence.
             // The device clock is never the source of truth: a wrong phone clock
             // counts toward the wrong deadline, so the offset is re-read here.
@@ -3756,8 +3757,8 @@ function examApp(duration, totalQ) {
             // Two rising tones: the connection is back, and the queued answers are
             // about to go.
             this.beep(2, 660);
-            this.$nextTick(() => this.syncToServer());
-            if (Object.keys(this.canvasDirty).length > 0) this.syncCanvasToServer();
+            // A room coming back online should not send every draft at once.
+            setTimeout(() => this.periodicSync(), Math.floor(Math.random() * 4001));
         },
         onGoOffline() {
             this._ev('went_offline');
@@ -4671,12 +4672,14 @@ function examApp(duration, totalQ) {
             if (this._refreshAudio) this._refreshAudio();
         },
         periodicSync() {
-            if (window.SG_EXAM_PREVIEW) return;   // nothing is stored, so nothing to sync
+            if (window.SG_EXAM_PREVIEW || this.submitted) return;
+            const hasCanvasEdits = Object.keys(this.canvasDirty).length > 0;
+            if (!this.dirty && !hasCanvasEdits) return;
             this.saveToLocal();
-            if (this.dirty && navigator.onLine) this.syncToServer();
-        },
-        periodicCanvasSync() {
-            if (Object.keys(this.canvasDirty).length > 0 && navigator.onLine) this.syncCanvasToServer();
+            if (!navigator.onLine) return;
+            // A full canvas draft already carries the answers, so send only one write.
+            if (hasCanvasEdits) this.syncCanvasToServer();
+            else this.syncToServer();
         },
         // ─── Layout, rail and page jumping ───────────────────────────────────
         // Persisted per device: a student who has chosen how the paper is shown
@@ -6458,6 +6461,7 @@ function examApp(duration, totalQ) {
             .then(r => r.json().then(d => {
                 if (d && typeof d.rev === 'number') sgSetDraftRev(d.rev);
                 if (this.draftAccepted(r, d) && sentEdit === this._draftEdit) {
+                    this.dirty = false;
                     this.canvasDirty = {};
                     this.lastSyncAt = Date.now();
                     this.syncStatus = 'synced';
