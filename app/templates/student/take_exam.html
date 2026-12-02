@@ -447,8 +447,16 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
 .sg-box-toolbar button { min-width: 30px; min-height: 30px; border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--text); }
 .sg-box-toolbar button:hover { background: var(--bg-hover); }
 .sg-box-toolbar select { height: 30px; font-size: 10px; font-weight: 700; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card); color: var(--text); padding: 0 2px; }
-.sg-box-toolbar .sg-pop { position: relative; }
-.sg-box-toolbar .sg-pop > div { position: absolute; left: 0; top: 100%; z-index: var(--sg-layer-canvas-item-ctl); background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 4px; }
+.sg-annotation-picker {
+    position: fixed; inset: auto; margin: 0; padding: .4rem; max-width: calc(100vw - 1rem);
+    max-height: min(50vh, 18rem); overflow: auto; background: var(--bg-card); color: var(--text);
+    border: 1px solid var(--border); border-radius: .65rem; box-shadow: 0 6px 20px rgba(0,0,0,.18);
+}
+.sg-annotation-picker:not(:popover-open) { display: none; }
+.sg-annotation-picker:popover-open { display: grid; gap: .25rem; }
+.sg-annotation-picker[data-grid="swatches"], .sg-annotation-picker[data-grid="symbols"] { grid-template-columns: repeat(4, minmax(44px, 1fr)); }
+.sg-annotation-picker[data-grid="tables"] { grid-template-columns: repeat(2, minmax(4rem, 1fr)); }
+.sg-box-toolbar .sg-annotation-picker button { width: auto; min-width: 44px; min-height: 44px; white-space: nowrap; }
 @media (max-width: 768px) {
     /* One scrolling row rather than seven wrapped ones: the controls keep the
        44px target a finger needs, and the paper keeps the vertical space those
@@ -1506,8 +1514,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 <!-- `@mousedown.prevent` on every control: a button outside the
                                      editable takes focus on mousedown, and a command with no
                                      selection in the box does nothing. The palette, symbols,
-                                     equations and table are <details> disclosures, so their open
-                                     state is an attribute rather than a field per box. -->
+                                     equations and tables open in the browser’s top layer so the
+                                     scrollable toolbar cannot clip them. -->
                                 <button type="button" :disabled="activeBox[i] == null" @mousedown.prevent="boxCmd(i, 'bold')" class="w-8 h-8 text-sm font-bold" :title="t('Tebal','Bold')">B</button>
                                 <button type="button" :disabled="activeBox[i] == null" @mousedown.prevent="boxCmd(i, 'italic')" class="w-8 h-8 text-sm italic" :title="t('Miring','Italic')">I</button>
                                 <button type="button" :disabled="activeBox[i] == null" @mousedown.prevent="boxCmd(i, 'underline')" class="w-8 h-8 text-sm underline" :title="t('Garis bawah','Underline')">U</button>
@@ -1521,42 +1529,42 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     <option value="justify" x-text="t('Rata','Justify')"></option>
                                 </select>
                                 <button type="button" :disabled="activeBox[i] == null" @mousedown.prevent="boxTab(i, null, false)" class="w-8 h-8" :title="t('Tab / indentasi','Tab / indent')"><i class="fas fa-indent"></i></button>
-                                <details class="sg-pop">
-                                    <summary class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-stone-600" :title="t('Warna huruf','Text colour')"><i class="fas fa-palette"></i></summary>
-                                    <div class="flex gap-1">
-                                        <button type="button" @mousedown.prevent="boxColor(i, '#111827')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-stone-300" style="background:#111827" :title="t('Hitam','Black')"></button>
-                                        <button type="button" @mousedown.prevent="boxColor(i, '#b91c1c')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-stone-300" style="background:#b91c1c" :title="t('Merah','Red')"></button>
-                                        <button type="button" @mousedown.prevent="boxColor(i, '#1d4ed8')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-stone-300" style="background:#1d4ed8" :title="t('Biru','Blue')"></button>
-                                        <button type="button" @mousedown.prevent="boxColor(i, '#15803d')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-stone-300" style="background:#15803d" :title="t('Hijau','Green')"></button>
-                                        <button type="button" @mousedown.prevent="boxColor(i, '#c2410c')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-stone-300" style="background:#c2410c" :title="t('Jingga','Orange')"></button>
-                                        <button type="button" @mousedown.prevent="boxColor(i, '#7e22ce')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-stone-300" style="background:#7e22ce" :title="t('Ungu','Purple')"></button>
+                                <button type="button" class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-stone-600" :title="t('Warna huruf','Text colour')" :aria-label="t('Warna huruf','Text colour')"
+                                        :disabled="activeBox[i] == null" :popovertarget="'annotation-swatches-' + i"
+                                        @mousedown.prevent @click="positionAnnotationPicker($el)"><i class="fas fa-palette"></i></button>
+                                <div popover="auto" class="sg-annotation-picker" data-grid="swatches" :id="'annotation-swatches-' + i">
+                                        <button type="button" @mousedown.prevent @click="boxColor(i, '#111827'); $el.closest('[popover]').hidePopover()" class="h-8 w-8 rounded-full border border-stone-300" style="background:#111827" :title="t('Hitam','Black')"></button>
+                                        <button type="button" @mousedown.prevent @click="boxColor(i, '#b91c1c'); $el.closest('[popover]').hidePopover()" class="h-8 w-8 rounded-full border border-stone-300" style="background:#b91c1c" :title="t('Merah','Red')"></button>
+                                        <button type="button" @mousedown.prevent @click="boxColor(i, '#1d4ed8'); $el.closest('[popover]').hidePopover()" class="h-8 w-8 rounded-full border border-stone-300" style="background:#1d4ed8" :title="t('Biru','Blue')"></button>
+                                        <button type="button" @mousedown.prevent @click="boxColor(i, '#15803d'); $el.closest('[popover]').hidePopover()" class="h-8 w-8 rounded-full border border-stone-300" style="background:#15803d" :title="t('Hijau','Green')"></button>
+                                        <button type="button" @mousedown.prevent @click="boxColor(i, '#c2410c'); $el.closest('[popover]').hidePopover()" class="h-8 w-8 rounded-full border border-stone-300" style="background:#c2410c" :title="t('Jingga','Orange')"></button>
+                                        <button type="button" @mousedown.prevent @click="boxColor(i, '#7e22ce'); $el.closest('[popover]').hidePopover()" class="h-8 w-8 rounded-full border border-stone-300" style="background:#7e22ce" :title="t('Ungu','Purple')"></button>
                                     </div>
-                                </details>
-                                <details class="sg-pop">
-                                    <summary class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-stone-600" :title="t('Simbol','Symbols')"><i class="fas fa-square-root-variable"></i></summary>
-                                    <div class="grid grid-cols-6 gap-1">
+                                <button type="button" class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-stone-600" :title="t('Simbol','Symbols')" :aria-label="t('Simbol','Symbols')"
+                                        :disabled="activeBox[i] == null" :popovertarget="'annotation-symbols-' + i"
+                                        @mousedown.prevent @click="positionAnnotationPicker($el)"><i class="fas fa-square-root-variable"></i></button>
+                                <div popover="auto" class="sg-annotation-picker" data-grid="symbols" :id="'annotation-symbols-' + i">
                                         <template x-for="sym in ['×','÷','±','≠','≤','≥','≈','√','∛','π','∑','∫','∞','°','∠','Δ']" :key="'bsym-'+sym">
-                                            <button type="button" @mousedown.prevent="boxSymbol(i, sym)" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-md hover:bg-stone-100 text-sm text-stone-700" x-text="sym"></button>
+                                            <button type="button" @mousedown.prevent @click="boxSymbol(i, sym); $el.closest('[popover]').hidePopover()" class="h-8 w-8 rounded-md hover:bg-stone-100 text-sm text-stone-700" x-text="sym"></button>
                                         </template>
                                     </div>
-                                </details>
-                                <details class="sg-pop">
-                                    <summary class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-stone-600" :title="t('Sisipkan rumus','Insert equation')"><i class="fas fa-function"></i></summary>
-                                    <div class="w-60">
+                                <button type="button" class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-stone-600" :title="t('Sisipkan rumus','Insert equation')" :aria-label="t('Sisipkan rumus','Insert equation')"
+                                        :disabled="activeBox[i] == null" :popovertarget="'annotation-equations-' + i"
+                                        @mousedown.prevent @click="positionAnnotationPicker($el)"><i class="fas fa-superscript"></i></button>
+                                <div popover="auto" class="sg-annotation-picker" data-grid="equations" :id="'annotation-equations-' + i">
                                         <template x-for="eq in ['a² + b² = c²','x = (−b ± √(b² − 4ac)) / 2a','v = s / t','F = m × a','E = m c²','pH = −log[H⁺]']" :key="'beq-'+eq">
-                                            <button type="button" @mousedown.prevent="boxSymbol(i, eq)" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-stone-100 text-xs text-stone-700" x-text="eq"></button>
+                                            <button type="button" @mousedown.prevent @click="boxSymbol(i, eq); $el.closest('[popover]').hidePopover()" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-stone-100 text-xs text-stone-700" x-text="eq"></button>
                                         </template>
                                     </div>
-                                </details>
-                                <details class="sg-pop">
-                                    <summary class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-stone-600" :title="t('Sisipkan tabel','Insert table')"><i class="fas fa-table"></i></summary>
-                                    <div class="grid grid-cols-2 gap-1">
-                                        <button type="button" @mousedown.prevent="boxTable(i, 2, 2)" @click="$el.closest('details').open=false" class="h-8 px-2 rounded-md hover:bg-stone-100 text-xs font-semibold">2 × 2</button>
-                                        <button type="button" @mousedown.prevent="boxTable(i, 3, 3)" @click="$el.closest('details').open=false" class="h-8 px-2 rounded-md hover:bg-stone-100 text-xs font-semibold">3 × 3</button>
-                                        <button type="button" @mousedown.prevent="boxTable(i, 2, 4)" @click="$el.closest('details').open=false" class="h-8 px-2 rounded-md hover:bg-stone-100 text-xs font-semibold">2 × 4</button>
-                                        <button type="button" @mousedown.prevent="boxTable(i, 4, 3)" @click="$el.closest('details').open=false" class="h-8 px-2 rounded-md hover:bg-stone-100 text-xs font-semibold">4 × 3</button>
+                                <button type="button" class="w-8 h-8 rounded-lg hover:bg-stone-100 flex items-center justify-center text-stone-600" :title="t('Sisipkan tabel','Insert table')" :aria-label="t('Sisipkan tabel','Insert table')"
+                                        :disabled="activeBox[i] == null" :popovertarget="'annotation-tables-' + i"
+                                        @mousedown.prevent @click="positionAnnotationPicker($el)"><i class="fas fa-table"></i></button>
+                                <div popover="auto" class="sg-annotation-picker" data-grid="tables" :id="'annotation-tables-' + i">
+                                        <button type="button" @mousedown.prevent @click="boxTable(i, 2, 2); $el.closest('[popover]').hidePopover()" class="h-8 px-2 rounded-md hover:bg-stone-100 text-xs font-semibold">2 × 2</button>
+                                        <button type="button" @mousedown.prevent @click="boxTable(i, 3, 3); $el.closest('[popover]').hidePopover()" class="h-8 px-2 rounded-md hover:bg-stone-100 text-xs font-semibold">3 × 3</button>
+                                        <button type="button" @mousedown.prevent @click="boxTable(i, 2, 4); $el.closest('[popover]').hidePopover()" class="h-8 px-2 rounded-md hover:bg-stone-100 text-xs font-semibold">2 × 4</button>
+                                        <button type="button" @mousedown.prevent @click="boxTable(i, 4, 3); $el.closest('[popover]').hidePopover()" class="h-8 px-2 rounded-md hover:bg-stone-100 text-xs font-semibold">4 × 3</button>
                                     </div>
-                                </details>
                                 <select :disabled="activeBox[i] == null" :value="activeBoxData(i)?.fontSize || 16" @change="boxFontSize(i, +$event.target.value)" class="ml-1" :aria-label="t('Ukuran huruf','Text size')" :title="t('Ukuran huruf','Text size')">
                                     <template x-for="sz in [12,14,16,18,20,24,28,32]" :key="'bsz-'+sz"><option :value="sz" x-text="sz+'pt'"></option></template>
                                 </select>
@@ -2455,7 +2463,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                          and a CDN would break the offline rule. The pupil edits
                                          the template, and the teacher reads the same characters. -->
                                     <details class="sg-tool-pop">
-                                        <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan rumus','Insert equation')" :aria-label="t('Sisipkan rumus','Insert equation')"><i class="fas fa-function"></i></summary>
+                                        <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan rumus','Insert equation')" :aria-label="t('Sisipkan rumus','Insert equation')"><i class="fas fa-superscript"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float w-60 p-2 bg-white border border-surface-200 rounded-xl shadow-lg">
                                             <div x-data="{ notation: '' }">
                                                 <label class="block text-xs font-semibold"><span x-text="t('Tulis notasi','Type notation')"></span>
@@ -2645,7 +2653,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                          and a CDN would break the offline rule. The pupil edits
                                          the template, and the teacher reads the same characters. -->
                                     <details class="sg-tool-pop">
-                                        <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan rumus','Insert equation')" :aria-label="t('Sisipkan rumus','Insert equation')"><i class="fas fa-function"></i></summary>
+                                        <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan rumus','Insert equation')" :aria-label="t('Sisipkan rumus','Insert equation')"><i class="fas fa-superscript"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float w-60 p-2 bg-white border border-surface-200 rounded-xl shadow-lg">
                                             <div x-data="{ notation: '' }">
                                                 <label class="block text-xs font-semibold"><span x-text="t('Tulis notasi','Type notation')"></span>
@@ -6967,6 +6975,20 @@ function examApp(duration, totalQ) {
             box.orient = box.orient === 'vertical' ? 'horizontal' : 'vertical';
             this.textBoxes[i] = { ...(this.textBoxes[i] || {}) };
             this.markDirty();
+        },
+        positionAnnotationPicker(button) {
+            const panel = button.popoverTargetElement;
+            if (!panel) return;
+            requestAnimationFrame(() => {
+                if (!panel.matches(':popover-open')) return;
+                const anchor = button.getBoundingClientRect();
+                const box = panel.getBoundingClientRect();
+                const gap = 8;
+                panel.style.left = Math.max(gap, Math.min(anchor.left, document.documentElement.clientWidth - box.width - gap)) + 'px';
+                const above = anchor.top - box.height - gap;
+                panel.style.top = (anchor.bottom + box.height + gap <= innerHeight ? anchor.bottom + gap :
+                    Math.max(gap, above)) + 'px';
+            });
         },
         boxColor(i, hex) { this.boxExec(i, (el, api) => api.foreColor(el, hex)); },
         boxSymbol(i, value) { this.boxExec(i, (el, api) => api.insertText(el, value)); },
