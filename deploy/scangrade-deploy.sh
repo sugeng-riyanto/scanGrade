@@ -2815,13 +2815,13 @@ lock_heal
 MERGE_OUT=""
 # Require independently signed measurements before changing the checkout.
 verify_isolated_release() {
-  local candidate="$1"
+  local candidate="$ISOLATED_CANDIDATE"
   [[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || return 1
   local evidence="/var/lib/scangrade/isolated-perf/$candidate"
   /usr/bin/python3 -I /etc/scangrade/isolated-perf/verifier.py "$candidate" "$evidence/report.json" "$evidence/report.sig"
 }
 ISOLATED_CANDIDATE=$(as_owner git -C "$REPO" rev-parse --verify "origin/$BRANCH^{commit}")
-if ! verify_isolated_release "$ISOLATED_CANDIDATE"; then
+if ! verify_isolated_release; then
   log "Deploy refused: missing or invalid signed capacity and performance evidence for $ISOLATED_CANDIDATE"
   exit 1
 fi
@@ -3765,7 +3765,7 @@ fi
 # Recheck the actual checkout and evidence before recording a successful release.
 if [ "$HEALTHY" = "1" ]; then
   deployed_commit=$(as_owner git -C "$REPO" rev-parse --verify HEAD)
-  if [ "$deployed_commit" != "$ISOLATED_CANDIDATE" ] || ! verify_isolated_release "$deployed_commit"; then
+  if [ "$deployed_commit" != "$ISOLATED_CANDIDATE" ] || ! verify_isolated_release; then
     HEALTHY=0
     FAIL_REASON="invalid signed capacity or performance evidence"
   fi
