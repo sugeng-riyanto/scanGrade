@@ -2136,9 +2136,11 @@ def exam_detail(exam_id):
     )
     if (start_changed or points_changed or duration_shortened or window_shortened) and exam_management.has_sittings(supabase, exam_id):
         if duration_shortened or window_shortened:
-            return _exam_save_refused(autosave, "Siswa sudah mulai mengerjakan. Waktu ujian hanya dapat diperpanjang.")
-        message = (exam_management.SITTING_LOCKED if start_changed else
-                   "Konfirmasi perubahan total poin melalui tombol Hitung Ulang Nilai.")
+            message = "Siswa sudah mulai mengerjakan. Waktu ujian hanya dapat diperpanjang."
+        elif start_changed:
+            message = exam_management.SITTING_LOCKED
+        else:
+            message = "Konfirmasi perubahan total poin melalui tombol Hitung Ulang Nilai."
         return _exam_save_refused(autosave, message)
     try:
         pdf_fields = _builder_pdf_fields(request.form)
