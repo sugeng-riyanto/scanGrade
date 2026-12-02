@@ -201,20 +201,20 @@ def _volume(percent, volume=0.5, muted=False, *, toggle=True):
 
 CONNECTION = """
 const calls = [];
+const scheduled = [];
+globalThis.setTimeout = (fn, delay) => {{ scheduled.push(delay); fn(); }};
 const obj = {{
   syncStatus: '', isOnline: {online}, canvasDirty: {{}},
   dirty: false, pendingSync: false,
   setSyncLabel() {{}},
   saveToLocal() {{}},
   _ev() {{}},
-  syncToServer() {{}},
-  syncCanvasToServer() {{}},
-  $nextTick(fn) {{ if (fn) fn(); }},
+  periodicSync() {{}},
   beep(n, f) {{ calls.push([n, f]); }},
 {method},
 }};
 obj.{name}();
-console.log(JSON.stringify({{ online: obj.isOnline, calls }}));
+console.log(JSON.stringify({{ online: obj.isOnline, calls, scheduled }}));
 """
 
 
@@ -411,6 +411,7 @@ def test_losing_and_regaining_the_connection_is_audible():
     back = _connection("onGoOnline", online=False)
     assert back["online"] is True, "the online indicator does not follow"
     assert back["calls"] == [[2, 660]]
+    assert len(back["scheduled"]) == 1 and 0 <= back["scheduled"][0] <= 4000
 
 
 def test_the_indicator_is_read_from_state_not_from_the_browser_each_render():
