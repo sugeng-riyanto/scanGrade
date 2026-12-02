@@ -92,8 +92,9 @@ class TestTheBoxIsRichText:
         # command with no selection in the editable does nothing at all.
         for handler in ('boxCmd(', 'boxColor(', 'boxSymbol(', 'boxTable(',
                         'boxTab(', 'boxOrient('):
-            pattern = r'@mousedown\.prevent="[^"]*' + re.escape(handler)
-            assert re.search(pattern, text), handler
+            buttons = [tag for tag in re.findall(r'<button\b[^>]*>', text) if handler in tag]
+            assert buttons, handler
+            assert all('@mousedown.prevent' in tag for tag in buttons), handler
         assert re.search(r'@change="boxFontSize\(', text)
         assert re.search(r'@change="boxFontFamily\(', text)
 
