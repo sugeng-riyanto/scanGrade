@@ -119,18 +119,19 @@ class TestTheExamPageUncapsItsOwnColumn:
                     % match.group(1).strip())
 
     def test_no_other_template_asks_for_the_hook(self):
-        """The hook is a door out of the reading column; one page may use it.
-
-        A second page naming it would inherit a full-bleed layout nothing measured
-        — and this is the guard that makes the coupling visible before somebody
-        copies the class into a dashboard for the same reason the exam asked.
-        """
+        """Only the base layout and the three explicitly scoped pages use the hook."""
         users = sorted(
             path.relative_to(TEMPLATES).as_posix()
             for path in TEMPLATES.rglob("*.html")
             if "sg-content" in path.read_text(encoding="utf-8", errors="replace"))
-        assert users == ["base.html", "student/take_exam.html", "teacher/grade_question.html"], (
+        assert users == [
+            "base.html", "student/take_exam.html", "teacher/answer_keys.html", "teacher/grade_question.html",
+        ], (
             "unexpected template using the content hook: %s" % users)
+        answer_keys = (TEMPLATES / "teacher/answer_keys.html").read_text(encoding="utf-8")
+        assert re.findall(r"([^{}\n]+\.sg-content)\s*\{([^{}]+)\}", answer_keys) == [
+            (".answer-key-page .sg-content", "max-width:none"),
+        ]
         grading = (TEMPLATES / "teacher/grade_question.html").read_text(encoding="utf-8")
         assert re.findall(r"([^{}\n]+\.sg-content)\s*\{([^{}]+)\}", grading) == [
             ("    .sg-grade-question .sg-content", " padding-inline: 12px; "),

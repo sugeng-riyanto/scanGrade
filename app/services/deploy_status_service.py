@@ -293,6 +293,7 @@ GATE_KEYS = frozenset({
     "checkout_not_reproducible",
     "theme_gate",
     "smoke_test",
+    "invalid_signed_capacity_or_performance_evidence",
     "claims_gate",
     "perf_gate",
     #: The exam builder's finger floor, measured on a real headless browser
@@ -967,6 +968,7 @@ PREFLIGHT_GATES = frozenset({
     "dirty_checkout",
     "fetch_failed",
     "snapshot_refused",
+    "isolated_evidence_refused",
     "lock_refused",
     "merge_refused",
 })

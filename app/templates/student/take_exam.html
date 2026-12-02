@@ -75,6 +75,13 @@
 .exam-stage { display: block; }
 .exam-side-ctl { display: none; }
 @media (min-width: 641px) {
+    @media (min-width: 1280px) {
+        .exam-stage[data-essay-side="left"] { display: grid; grid-template-columns: minmax(20rem, 2fr) minmax(0, 3fr); gap: 1rem; align-items: start; }
+        .exam-stage[data-essay-side="left"] .exam-paper { grid-column: 2; grid-row: 1; min-width: 0; }
+        .exam-stage[data-essay-side="left"] .exam-answers { grid-column: 1; grid-row: 1; position: sticky; top: 6rem; max-height: calc(100dvh - 7rem); overflow: auto; min-width: 0; }
+    }
+    .essay-format-tools > summary { cursor: pointer; padding: .5rem .75rem; }
+    .sg-essay-sheet .sg-essay-para { min-height: 8rem; line-height: 1.65; }
     .exam-stage--left { display: flex; align-items: flex-start; gap: 12px; }
     .exam-stage--left .exam-paper { flex: 1 1 auto; min-width: 0; order: 2; margin-bottom: 0; }
     /* The card follows the paper. A paper can be up to four times the height of
@@ -1415,7 +1422,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                  paper (the default, and what a phone needs) or in a column on its
                  left, the way an answer sheet is read. One wrapper, so all five
                  kinds move together; see .exam-stage--left above. -->
-            <div class="exam-stage sg-exam-zoom" x-ref="examStage"
+            <div class="exam-stage sg-exam-zoom" x-ref="examStage" :data-essay-side="isEssayCurrent && answersSide === 'left' ? 'left' : null"
                  :class="answersSide === 'left' && !isEssayCurrent ? 'exam-stage--left' : ''">
             <!-- MCQ: PDF + drawing canvas + tools — placed BEFORE soal -->
             <div x-show="!submitted" style="display:none" class="mb-3 exam-paper">
@@ -1430,6 +1437,13 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                             <span class="text-[9px] font-extrabold text-stone-400 uppercase tracking-wider mr-1" x-text="t('Gambar:','Draw:')"></span>
                             <button type="button" @click="setEssayCanvasMode(i, 'pen')" :class="!annotationPanning && essayCanvasMode[i] === 'pen' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Pena bebas','Freehand pen')"><i class="fas fa-pencil-alt mr-1"></i><span x-text="t('Pena','Pen')"></span></button>
                             <button type="button" @click="setEssayCanvasMode(i, 'line')" :class="!annotationPanning && essayCanvasMode[i] === 'line' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Garis lurus','Straight line')"><i class="fas fa-slash mr-1"></i><span x-text="t('Garis','Line')"></span></button>
+                            <select class="tap-44" :aria-label="t('Bentuk diagram','Diagram shape')" :value="['rectangle','ellipse','arrow','cuboid'].includes(essayCanvasMode[i]) ? essayCanvasMode[i] : ''" @change="setEssayCanvasMode(i, $el.value || 'pen')">
+                                <option value="" x-text="t('Bentuk','Shapes')"></option>
+                                <option value="rectangle" x-text="t('Persegi panjang','Rectangle')"></option>
+                                <option value="ellipse" x-text="t('Elips','Ellipse')"></option>
+                                <option value="arrow" x-text="t('Panah','Arrow')"></option>
+                                <option value="cuboid" x-text="t('Balok','Cuboid')"></option>
+                            </select>
                             <button type="button" @click="setEssayCanvasMode(i, 'eraser')" :class="!annotationPanning && essayCanvasMode[i] === 'eraser' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Hapus','Erase')"><i class="fas fa-eraser mr-1"></i><span x-text="t('Hapus','Eraser')"></span></button>
                             <!-- `@mousedown.prevent`, like every control in the box row
                                  below: a button takes focus on mousedown, which lands
@@ -2348,6 +2362,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                      is a command that does nothing — which is what the list
                                      buttons did. The list buttons do not call the deprecated
                                      execCommand at all; SGEssayEditor builds the <ul>/<ol>. -->
+                                <details class="essay-format-tools">
+                                    <summary class="tap-44 text-sm font-semibold" x-text="t('Format, rumus, dan tabel','Formatting, equations and tables')"></summary>
                                 <div class="flex flex-wrap items-center gap-1 px-3 py-2 bg-surface-50 border border-surface-200 rounded-t-xl relative">
                                     <button type="button" @mousedown.prevent="execCmd(i, 'bold')" class="w-8 h-8 rounded-lg hover:bg-surface-200 text-sm font-bold text-surface-700" :title="t('Tebal','Bold')">B</button>
                                     <button type="button" @mousedown.prevent="execCmd(i, 'italic')" class="w-8 h-8 rounded-lg hover:bg-surface-200 text-sm italic text-surface-700" :title="t('Miring','Italic')">I</button>
@@ -2441,6 +2457,14 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     <details class="sg-tool-pop">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan rumus','Insert equation')" :aria-label="t('Sisipkan rumus','Insert equation')"><i class="fas fa-function"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float w-60 p-2 bg-white border border-surface-200 rounded-xl shadow-lg">
+                                            <div x-data="{ notation: '' }">
+                                                <label class="block text-xs font-semibold"><span x-text="t('Tulis notasi','Type notation')"></span>
+                                                    <input class="w-full" dir="ltr" x-model="notation" placeholder="x^2 · H_2O" @keydown.enter.stop="if (!$event.isComposing && $event.keyCode !== 229 && notation.trim()) { $event.preventDefault(); insertSymbol(i, formatNotation(notation)); notation=''; $el.closest('details').open=false }">
+                                                </label>
+                                                <button type="button" class="tap-44" :disabled="!notation.trim()" @click="insertSymbol(i, formatNotation(notation)); notation=''; $el.closest('details').open=false">
+                                                    <span x-text="t('Sisipkan','Insert')"></span> <b dir="ltr" x-text="formatNotation(notation)"></b>
+                                                </button>
+                                            </div>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'a² + b² = c²')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">a² + b² = c²</button>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'x = (−b ± √(b² − 4ac)) / 2a')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">x = (−b ± √(b² − 4ac)) / 2a</button>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'v = s / t')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">v = s / t</button>
@@ -2460,6 +2484,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     </details>
                                     <button type="button" @mousedown.prevent="addParagraph(i)" class="ml-auto px-2.5 h-8 rounded-lg hover:bg-surface-200 text-xs font-semibold text-primary-600" :title="t('Tambah paragraf','Add paragraph')"><span x-text="t('+ Paragraf','+ Paragraph')"></span></button>
                                 </div>
+                                </details>
                                 <!-- Paragraphs -->
                                 <div class="sg-essay-sheet border border-t-0 border-surface-200 rounded-b-xl divide-y divide-surface-100">
                                     <template x-for="(para, pIdx) in (paragraphs[i] || [{id:'p0',text:'',html:'<p><br></p>',order:0}])" :key="para.id">
@@ -2475,9 +2500,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  `initialHtml` is kept in step so a re-render (adding
                                                  or deleting a paragraph) restores what is there. -->
                                             <div :data-para="i + ':' + para.id"
-                                                 x-init="$el.innerHTML = para.html || '<p><br></p>'"
                                                  contenteditable="true"
-                                                 role="textbox"
+                                                 role="textbox" dir="auto" aria-multiline="true"
                                                  :aria-label="t('Jawaban paragraf ','Answer paragraph ') + (pIdx + 1)"
                                                  @input="onParagraphInput(i, pIdx, $event.target)"
                                                  @focus="focusPara(i, pIdx, $event.target)"
@@ -2488,7 +2512,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  @paste="onParagraphPaste(i, pIdx, $event)"
                                                  class="sg-essay-para min-h-[3.5rem] px-4 py-2.5 leading-relaxed focus:outline-none"
                                                  :style="essayStyle(i)"
-                                                 x-init="$el.innerHTML = para.initialHtml || '<p><br></p>'"></div>
+                                                 x-init="$el.innerHTML = para.initialHtml || para.html || '<p><br></p>'"></div>
                                         </div>
                                     </template>
                                 </div>
@@ -2497,8 +2521,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                      nobody has to hunt for "is my essay safe?". -->
                                 <div class="flex flex-wrap items-center gap-2 px-3 py-2 text-[11px] font-semibold border border-t-0 border-surface-200 rounded-b-xl bg-surface-50 text-surface-500">
                                     <i class="fas" :class="syncStatus === 'synced' ? 'fa-circle-check text-emerald-500' : syncStatus === 'saving' ? 'fa-arrows-rotate fa-spin text-amber-500' : 'fa-cloud-arrow-up text-surface-400'"></i>
-                                    <span x-text="syncLabel"></span>
-                                    <span class="ml-auto" x-text="t('Tersimpan otomatis di perangkat ini','Saved automatically on this device')"></span>
+                                    <span x-show="!previewMode" x-text="syncLabel"></span>
+                                    <span class="ml-auto" x-text="previewMode ? t('Pratinjau — jawaban tidak disimpan','Preview — answers are not saved') : t('Tersimpan otomatis di perangkat ini','Saved automatically on this device')"></span>
                                 </div>
                             </div>
                             <!-- Canvas mode -->
@@ -2528,6 +2552,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     </span>
                                     <span class="text-xs text-slate-400" x-text="'(' + ((answersText[i] || '').length) + t(' karakter, ',' characters, ') + ((paragraphs[i]||[]).length) + t(' paragraf)',' paragraphs)')"></span>
                                 </div>
+                                <details class="essay-format-tools">
+                                    <summary class="tap-44 text-sm font-semibold" x-text="t('Format, rumus, dan tabel','Formatting, equations and tables')"></summary>
                                 <div class="flex flex-wrap items-center gap-1 px-3 py-2 bg-surface-50 border border-surface-200 rounded-t-xl relative">
                                     <button type="button" @mousedown.prevent="execCmd(i, 'bold')" class="w-8 h-8 rounded-lg hover:bg-surface-200 text-sm font-bold text-surface-700" :title="t('Tebal','Bold')">B</button>
                                     <button type="button" @mousedown.prevent="execCmd(i, 'italic')" class="w-8 h-8 rounded-lg hover:bg-surface-200 text-sm italic text-surface-700" :title="t('Miring','Italic')">I</button>
@@ -2621,6 +2647,14 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     <details class="sg-tool-pop">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan rumus','Insert equation')" :aria-label="t('Sisipkan rumus','Insert equation')"><i class="fas fa-function"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float w-60 p-2 bg-white border border-surface-200 rounded-xl shadow-lg">
+                                            <div x-data="{ notation: '' }">
+                                                <label class="block text-xs font-semibold"><span x-text="t('Tulis notasi','Type notation')"></span>
+                                                    <input class="w-full" dir="ltr" x-model="notation" placeholder="x^2 · H_2O" @keydown.enter.stop="if (!$event.isComposing && $event.keyCode !== 229 && notation.trim()) { $event.preventDefault(); insertSymbol(i, formatNotation(notation)); notation=''; $el.closest('details').open=false }">
+                                                </label>
+                                                <button type="button" class="tap-44" :disabled="!notation.trim()" @click="insertSymbol(i, formatNotation(notation)); notation=''; $el.closest('details').open=false">
+                                                    <span x-text="t('Sisipkan','Insert')"></span> <b dir="ltr" x-text="formatNotation(notation)"></b>
+                                                </button>
+                                            </div>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'a² + b² = c²')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">a² + b² = c²</button>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'x = (−b ± √(b² − 4ac)) / 2a')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">x = (−b ± √(b² − 4ac)) / 2a</button>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'v = s / t')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">v = s / t</button>
@@ -2640,6 +2674,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     </details>
                                     <button type="button" @mousedown.prevent="addParagraph(i)" class="ml-auto px-2.5 h-8 rounded-lg hover:bg-surface-200 text-xs font-semibold text-primary-600" :title="t('Tambah paragraf','Add paragraph')"><span x-text="t('+ Paragraf','+ Paragraph')"></span></button>
                                 </div>
+                                </details>
                                 <!-- Paragraphs (Canvas mode) -->
                                 <div class="sg-essay-sheet border border-t-0 border-surface-200 rounded-b-xl divide-y divide-surface-100">
                                     <template x-for="(para, pIdx) in (paragraphs[i] || [{id:'p0',text:'',html:'<p><br></p>',order:0}])" :key="para.id">
@@ -2655,9 +2690,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  `initialHtml` is kept in step so a re-render (adding
                                                  or deleting a paragraph) restores what is there. -->
                                             <div :data-para="i + ':' + para.id"
-                                                 x-init="$el.innerHTML = para.html || '<p><br></p>'"
                                                  contenteditable="true"
-                                                 role="textbox"
+                                                 role="textbox" dir="auto" aria-multiline="true"
                                                  :aria-label="t('Jawaban paragraf ','Answer paragraph ') + (pIdx + 1)"
                                                  @input="onParagraphInput(i, pIdx, $event.target)"
                                                  @focus="focusPara(i, pIdx, $event.target)"
@@ -2668,7 +2702,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  @paste="onParagraphPaste(i, pIdx, $event)"
                                                  class="sg-essay-para min-h-[3.5rem] px-4 py-2.5 leading-relaxed focus:outline-none"
                                                  :style="essayStyle(i)"
-                                                 x-init="$el.innerHTML = para.initialHtml || '<p><br></p>'"></div>
+                                                 x-init="$el.innerHTML = para.initialHtml || para.html || '<p><br></p>'"></div>
                                         </div>
                                     </template>
                                 </div>
@@ -2677,8 +2711,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                      nobody has to hunt for "is my essay safe?". -->
                                 <div class="flex flex-wrap items-center gap-2 px-3 py-2 text-[11px] font-semibold border border-t-0 border-surface-200 rounded-b-xl bg-surface-50 text-surface-500">
                                     <i class="fas" :class="syncStatus === 'synced' ? 'fa-circle-check text-emerald-500' : syncStatus === 'saving' ? 'fa-arrows-rotate fa-spin text-amber-500' : 'fa-cloud-arrow-up text-surface-400'"></i>
-                                    <span x-text="syncLabel"></span>
-                                    <span class="ml-auto" x-text="t('Tersimpan otomatis di perangkat ini','Saved automatically on this device')"></span>
+                                    <span x-show="!previewMode" x-text="syncLabel"></span>
+                                    <span class="ml-auto" x-text="previewMode ? t('Pratinjau — jawaban tidak disimpan','Preview — answers are not saved') : t('Tersimpan otomatis di perangkat ini','Saved automatically on this device')"></span>
                                 </div>
                             </div>
                             <!-- Canvas mode -->
@@ -2793,6 +2827,7 @@ const SG_EXAM = '{{ exam.id }}';
 // lock on the same door, for a function reached from somewhere the first cannot see.
 window.SG_EXAM_PREVIEW = {{ 'true' if preview else 'false' }};
 const SG_STUDENT = {{ (student_key or '') | tojson }};
+const SG_RECOVERY_ANSWERS = {{ recovery_answers | default(none) | tojson }};
 function sgLS(prefix) { return prefix + SG_EXAM + '__' + SG_STUDENT; }
 // The order of this sitting's drafts, as the server last told it to us. The page
 // sends it with every sync so a payload the network replays later — an old request
@@ -4668,10 +4703,7 @@ function examApp(duration, totalQ) {
         // a bubble strip that was sized for the matching question beside it would
         // take room the paper is using. Whole class strings per branch, so the
         // compiler and the CSS both see a name rather than a fragment.
-        // An essay needs the page's width. The side-by-side arrangement puts the
-        // answer column at 34rem (45% of the stage) — right for a strip of bubbles,
-        // wrong for two pages of writing — so an essay question always draws the
-        // editor full width under the paper, whatever column the pupil chose.
+        // Essay layout reserves a full writing column only on wide screens.
         get isEssayCurrent() {
             const q = this.questions[this.currentQ] || {};
             return sgKind(q.type) === 'essay';
@@ -4937,7 +4969,7 @@ function examApp(duration, totalQ) {
                 }
                 e.preventDefault();
                 const p = getPos(e);
-                if (mode === 'line') {
+                if (['line','rectangle','ellipse','arrow','cuboid'].includes(mode)) {
                     lineDrawing = true;
                     lineStartX = p.x; lineStartY = p.y;
                     lineSnapshot = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -4992,8 +5024,31 @@ function examApp(duration, totalQ) {
                     else if (dash === 'dotted') ctx.setLineDash([lw, lw * 2]);
                     else ctx.setLineDash([]);
                     ctx.beginPath();
-                    ctx.moveTo(lineStartX, lineStartY);
-                    ctx.lineTo(p.x, p.y);
+                    const dx = p.x - lineStartX, dy = p.y - lineStartY;
+                    const shape = this.essayCanvasMode[i];
+                    if (shape === 'ellipse') {
+                        ctx.ellipse(lineStartX + dx/2, lineStartY + dy/2, Math.abs(dx/2), Math.abs(dy/2), 0, 0, 2*Math.PI);
+                    } else if (shape === 'rectangle') {
+                        ctx.rect(lineStartX, lineStartY, dx, dy);
+                    } else if (shape === 'cuboid') {
+                        const depth = Math.min(Math.abs(dx), Math.abs(dy)) / 4;
+                        const x = Math.min(lineStartX, p.x), y = Math.min(lineStartY, p.y);
+                        const width = Math.abs(dx) - depth, height = Math.abs(dy) - depth;
+                        ctx.rect(x, y + depth, width, height);
+                        ctx.moveTo(x, y + depth); ctx.lineTo(x + depth, y);
+                        ctx.lineTo(x + width + depth, y); ctx.lineTo(x + width, y + depth);
+                        ctx.moveTo(x + width + depth, y); ctx.lineTo(x + width + depth, y + height);
+                        ctx.lineTo(x + width, y + height + depth);
+                    } else {
+                        ctx.moveTo(lineStartX, lineStartY); ctx.lineTo(p.x, p.y);
+                        if (shape === 'arrow') {
+                            const angle = Math.atan2(dy, dx), head = Math.min(Math.hypot(dx, dy)/3, 12*lw);
+                            for (const side of [-1, 1]) {
+                                ctx.moveTo(p.x, p.y);
+                                ctx.lineTo(p.x-head*Math.cos(angle + side*Math.PI/6), p.y-head*Math.sin(angle + side*Math.PI/6));
+                            }
+                        }
+                    }
                     ctx.stroke();
                     ctx.restore();
                     return;
@@ -6078,6 +6133,11 @@ function examApp(duration, totalQ) {
         applyTab(i) {
             this.runEssayCommand(i, (el, api) => api.insertTab(el, false));
         },
+        formatNotation(text) {
+            const scripts = {'^': '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻', '_': '₀₁₂₃₄₅₆₇₈₉₊₋'};
+            return text.replace(/([_^])([+-]?\d+)/g, (_, marker, digits) =>
+                Array.from(digits, digit => scripts[marker]['0123456789+-'.indexOf(digit)]).join(''));
+        },
         insertSymbol(i, text) {
             this.runEssayCommand(i, (el, api) => api.insertText(el, text));
         },
@@ -6104,6 +6164,7 @@ function examApp(duration, totalQ) {
         // bullet (and an empty item leaves the list), which is what a bulleted
         // answer needs, so that case is left alone.
         onParagraphEnter(qIdx, pIdx, ev) {
+            if (ev.isComposing || ev.keyCode === 229) return;
             if (window.SGEssayEditor && window.SGEssayEditor.inListItem(ev.target)) return;
             ev.preventDefault();
             if (!window.SGEssayEditor) return;
@@ -6382,10 +6443,13 @@ function examApp(duration, totalQ) {
                     }
                 }
                 const saved = localStorage.getItem(sgLS('exam_draft_'));
-                if (!saved) return;
-                const data = JSON.parse(saved);
-                if (!data.answers) return;
-                const answers = data.answers;
+                // Keep unsent local work. The recovery link can supply the
+                // server's draft when the pupil is on a fresh browser.
+                const server = typeof SG_RECOVERY_ANSWERS === 'string'
+                    ? JSON.parse(SG_RECOVERY_ANSWERS) : SG_RECOVERY_ANSWERS;
+                const answers = saved ? JSON.parse(saved).answers : server;
+                if (!answers || typeof answers !== 'object') return;
+                if (!saved && typeof answers._rev === 'number') sgSetDraftRev(answers._rev);
                 this.questions.forEach((q, i) => {
                     const oi = q.origIdx !== undefined ? q.origIdx : i;
                 const qData = answers[oi];

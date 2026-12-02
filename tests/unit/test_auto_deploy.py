@@ -1815,44 +1815,6 @@ def _detail_filter(reason: str) -> str:
     raise AssertionError("the refusal sets no FAIL_DETAIL — the runner changed shape")
 
 
-@pytest.mark.skipif(BASH is None, reason="needs a bash to run the gate's filter")
-def test_the_selected_lines_are_the_finding_and_not_the_narration(tmp_path):
-    """A gate prints progress, then its reasons, then its verdict — and the record is
-    capped. Selecting by a broad prefix fills the cap with the progress and cuts the
-    verdict and the numbers off the end, which is the failure this checks for: the
-    refusal would reach the page with everything except the reason for it.
-    """
-    printed = "\n".join(
-        ["perf gate: box is quiet (p95 21 ms on /landing); probing 20 concurrent "
-         "students for 20s",
-         "perf gate: first probe is worse than the baseline —",
-         "    - slowest page p50 812 ms against 480 ms on 366abdf (1.69x, allowed "
-         "1.50x) — worst endpoint(s): GET /teacher/results",
-         "    - heaviest page sends 240.3 KB against 224.6 KB on 366abdf (1.07x, "
-         "allowed 1.05x) — GET /student/exams",
-         "perf gate: confirming with a second probe before refusing the release ...",
-         "perf gate: REGRESSED — both probes diverged from 366abdf",
-         "perf gate: find what the release changed that costs response time."])
-    program = ("set -uo pipefail\n"
-               "PERF_OUT=$(cat <<'GATEOUT'\n" + printed + "\nGATEOUT\n)\n"
-               + _detail_filter("perf gate (slower than the last release that passed)")
-               + '\nprintf \'%s\\n\' "$FAIL_DETAIL"')
-    script = tmp_path / "filter.sh"
-    script.write_text(program, encoding="utf-8")
-    run = subprocess.run([BASH, str(script)], capture_output=True, text=True)
-    assert run.returncode == 0, run.stderr
-    kept = run.stdout.splitlines()
-
-    assert any("REGRESSED" in ln for ln in kept), (
-        "the gate's verdict was cut, so the record says a release was refused "
-        f"without saying what the gate concluded: {kept!r}")
-    assert any("1.69x" in ln for ln in kept), (
-        f"the ratio that makes the refusal checkable is not in the record: {kept!r}")
-    assert not any("probing 20 concurrent" in ln or "find what the release" in ln
-                   for ln in kept), (
-        f"the gate's narration filled the record instead of the finding: {kept!r}")
-
-
 def test_every_gate_that_has_output_quotes_it():
     """The static half: each refusal with something to quote puts it in the record.
 
@@ -1865,10 +1827,8 @@ def test_every_gate_that_has_output_quotes_it():
     for reason in (
         "app did not construct (exit 9)",
         "theme gate (exit $THEME_RC)",
-        "claims gate (the page promises what this box no longer does)",
-        "claims gate (not armed: exit 4)",
-        "perf gate (slower than the last release that passed)",
-        "perf gate (not armed: exit 4)",
+        "perf gate (deployed commit differs from signed evidence)",
+        "perf gate (signed isolated evidence no longer valid)",
         # The smoke test used to be the exception here, on the grounds that its output
         # is *streamed* to the journal as it runs, so the stream was the output. That
         # is a choice about the journal, not a reason the record cannot carry the
@@ -3257,6 +3217,7 @@ RECORD_GATES = {
     "dirty_checkout",
     "fetch_failed",
     "snapshot_refused",
+    "isolated_evidence_refused",
     "lock_refused",
     "merge_refused",
 }
@@ -3343,7 +3304,7 @@ def test_the_reasons_that_were_thrown_away_are_captured():
     script = DEPLOY_SH.read_text(encoding="utf-8")
     for variable, command in (
         ("FETCH_OUT", 'fetch --quiet origin "$BRANCH" 2>&1'),
-        ("MERGE_OUT", 'merge --ff-only --quiet "origin/$BRANCH" 2>&1'),
+        ("MERGE_OUT", 'merge --ff-only --quiet "$AFTER_FULL" 2>&1'),
         ("SNAP_OUT", "--quiet 2>&1"),
     ):
         assert f"{variable}=$(" in script, f"{variable} is never captured"

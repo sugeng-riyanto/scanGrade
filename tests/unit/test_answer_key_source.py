@@ -184,7 +184,9 @@ def this_empty(branch: str) -> bool:
 def test_the_page_posts_only_the_questions_edited():
     html = _answer_keys_template()
     assert "dirty: {}" in html
-    assert "markDirty(idx) { this.dirty[idx] = true; }" in html
+    dirty = html.split("markDirty(idx) {", 1)[1].split("scheduleSave() {", 1)[0]
+    assert "this.dirty[idx] = true;" in dirty
+    assert "this.scheduleSave();" in dirty
     getjson = html.split("getJson() {", 1)[1].split("\n        }", 1)[0]
     assert "if (!this.dirty[k]) return;" in getjson
 

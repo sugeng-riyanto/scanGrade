@@ -2223,7 +2223,9 @@ def exam_detail(exam_id):
     if autosave and g.get("user_role") == "admin_sekolah":
         _invalidate_teacher_dashboard(exam_row["teacher_id"])
     if (autosave and (exam_row.get("status") != "draft" or exam_row.get("is_published"))
-            and _as_dict(exam_row.get("answer_key")) != answer_key):
+            and (any(_as_dict(exam_row.get(field)) != _as_dict(data[field])
+                     for field in ("answer_key", "question_types", "question_weights") if field in data)
+                 or exam_row.get("total_questions") != total_questions)):
         if _recalculate_scores(exam_id):
             return jsonify({"ok": False, "exam_id": exam_id,
                             "error": "Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai."}), 409
@@ -3097,8 +3099,7 @@ def answer_keys(exam_id):
             "index": int(idx),
             "type": qtype,
             # What this question is worth, or None when the app's default
-            # distribution is still in charge. A stored 0 is not a mark, so it
-            # reads as unset.
+            # distribution is still in charge. An explicit zero is preserved.
             "points": weights.get(idx),
             # The reference answer for a question the AI grades. Empty is the
             # normal state for an objective question.

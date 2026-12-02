@@ -339,7 +339,7 @@ quarantine_honour_release() {
     log "explicit release requested ($asked) — clearing the quarantine on ${held:0:7}"
   fi
   [ "${REBASELINE_REQUESTED:-0}" = "1" ] && log \
-    "the perf gate will re-measure the box (--rebaseline): the baseline is rewritten from the box as it is now"
+    "rebaseline needs a fresh signed report from isolated staging; this launcher never runs a performance probe"
   rm -f "$QUARANTINE_FILE" "$RELEASE_FILE" "$RELEASE_REQUEST" "$REBASELINE_REQUEST" 2>/dev/null || true
   return 0
 }
@@ -513,7 +513,7 @@ preflight_diff() {
 # refusal added later cannot arrive as neither answer.
 SITUATION_FILE="$STATE_DIR/situation"
 SITUATION_SELF_GATES=" fetch_failed snapshot_refused lock_refused merge_refused dirty_checkout "
-SITUATION_HUMAN_GATES=" not_root no_checkout no_virtualenv checkout_unreadable "
+SITUATION_HUMAN_GATES=" not_root no_checkout no_virtualenv checkout_unreadable isolated_evidence_refused "
 
 #: Set by `situation_classify` and read by `situation_write`. Globals rather than
 #: arguments for the same reason every other helper here uses them: this script takes
@@ -2686,8 +2686,7 @@ FAIL_REASON=""
 FAIL_DETAIL=""
 
 #: Set by `quarantine_honour_release` when the operator asked for a re-measurement.
-#: Initialised here because the script runs under `set -u` and the perf step reads it
-#: whether or not a request was seen.
+#: Initialised here because the script runs under `set -u`.
 REBASELINE_REQUESTED=0
 
 # An operator's explicit release is consumed even when there is nothing to
@@ -2710,9 +2709,25 @@ if ! quarantine_gate; then
   exit 0
 fi
 
+# ── Signed isolated release evidence (capacity and regression gates) ────────
+# Pin the same full object ID for examination, merge, and served-code validation.
+verify_isolated_release() {
+  local candidate="$AFTER_FULL"
+  [[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || return 1
+  local evidence="/var/lib/scangrade/isolated-perf/$candidate"
+  /usr/bin/python3 -I /etc/scangrade/isolated-perf/verifier.py "$candidate" "$evidence/report.json" "$evidence/report.sig"
+}
+if ! EVIDENCE_OUT=$(verify_isolated_release 2>&1); then
+  log "Deploy refused: missing or invalid signed capacity and performance evidence for $AFTER_FULL"
+  PREFLIGHT_GATE=isolated_evidence_refused PREFLIGHT_EXIT=14 \
+    PREFLIGHT_DETAIL="${EVIDENCE_OUT:-no valid isolated performance report for this release}" \
+    preflight_write
+  exit 14
+fi
+
 log "new commit on origin/$BRANCH: $BEFORE -> $AFTER"
 
-CHANGED=$(as_owner git -C "$REPO" diff --name-only "$BEFORE" "origin/$BRANCH")
+CHANGED=$(as_owner git -C "$REPO" diff --name-only "$BEFORE" "$AFTER_FULL")
 
 # ── The dirty guard's decision, now that what can be clobbered is known ───────
 # A path this release writes and the box has changed is set aside (preserved, and
@@ -2813,7 +2828,7 @@ lock_heal
 # status` succeeds, so "not a fast-forward" is a guess — and it was the guess the
 # runner printed for three hours while nothing deployed.
 MERGE_OUT=""
-if ! MERGE_OUT=$(as_owner git -C "$REPO" merge --ff-only --quiet "origin/$BRANCH" 2>&1); then
+if ! MERGE_OUT=$(as_owner git -C "$REPO" merge --ff-only --quiet "$AFTER_FULL" 2>&1); then
   log "could not merge origin/$BRANCH into $BEFORE — leaving $BEFORE in place"
   [ -n "$MERGE_OUT" ] && printf '%s\n' "$MERGE_OUT" | sed 's/^/    /'
   # Git's words above are the record; this only adds what git cannot know — who
@@ -3749,196 +3764,20 @@ if [ "$HEALTHY" = "1" ] && [ -f "$SMOKE_CONF" ]; then
   esac
 fi
 
-# ── Gate 5: do the numbers on the landing page still describe this box? ──────
-# The page publishes a capacity table (concurrent students -> p50, p95, errors)
-# that was measured against this deployment once, by hand, and never again. A
-# claim like that lives on regardless of what happens underneath it, which is
-# how 46,698 and 74,923 requests sat on the page with nothing able to produce
-# them. This gate re-measures the page's own lowest rung -- loading more at
-# deploy time would cost the students the deploy is for -- and refuses the
-# release when the box no longer behaves the way the page says.
-#
-# It runs here, after the reload, because the thing being measured is the code
-# that is now serving: a probe before the reload would measure the old release.
-# That also means a failure has to go through the shared rollback path below --
-# resetting the checkout without reloading would leave the rejected release
-# running, and the next tick would fail the same way forever.
-#
-# Exit 2 is "could not measure" — a box already busy with real students, a probe
-# that did not complete, a divergence a second probe did not confirm. Never a
-# rollback: an unconfirmed measurement is not evidence of a bad release, and a
-# busy box must not refuse a good one. Exit 1 is a confirmed divergence and does.
-#
-# Exit 4 is the different answer, and the one this gate used to give as 2: the box
-# is **not armed** to check the claim at all (no roster, a roster too small, no
-# harness, no base URL, a claim above this gate's cap). That release was not
-# measured, and shipping it means the published capacity table is no longer
-# re-checked by anything. So it rolls back, and the preflight above normally
-# refuses the whole run before this point — reaching 4 here means the box changed
-# mid-release, where the rollback is the safe half of the race.
-CLAIMS_CONF="/etc/scangrade-claims.conf"
-if [ "$HEALTHY" != "1" ]; then
-  : # already unhealthy; the rollback path owns it
-elif [ ! -f "$CLAIMS_CONF" ]; then
-  log "no $CLAIMS_CONF — the published capacity claims cannot be re-measured, so"
-  log "    this release is NOT claim-checked: rolling back to $BEFORE"
-  HEALTHY=0
-  FAIL_REASON="claims gate (unarmed: no $CLAIMS_CONF)"
-elif ! bash -n "$CLAIMS_CONF" 2>/dev/null; then
-  log "$CLAIMS_CONF does not parse — the claims gate cannot run, so this release"
-  log "    is NOT claim-checked: rolling back to $BEFORE"
-  HEALTHY=0
-  FAIL_REASON="claims gate (unarmed: $CLAIMS_CONF does not parse)"
-else
-  set -a
-  # shellcheck disable=SC1090
-  . "$CLAIMS_CONF"
-  set +a
-
-  CLAIMS_ENV=()
-  for v in CLAIMS_BASE_URL CLAIMS_ROSTER CLAIMS_SESSIONS CLAIMS_DURATION \
-           CLAIMS_MAX_SESSIONS CLAIMS_EVIDENCE; do
-    [ -n "${!v:-}" ] && CLAIMS_ENV+=("$v=${!v}")
-  done
-
-  CLAIMS_ARGS=(--page "$REPO/app/templates/landing.html"
-                --harness "$REPO/loadtest_concurrent.py")
-  CLAIMS_OUT=$(as_owner env "${CLAIMS_ENV[@]}" "$REPO/.venv/bin/python" \
-      "$REPO/deploy/claims_gate.py" "${CLAIMS_ARGS[@]}" 2>&1)
-  CLAIMS_RC=$?
-
-  case "$CLAIMS_RC" in
-    0)
-      log "$(echo "$CLAIMS_OUT" | head -1)" ;;
-    2)
-      log "claims gate could not measure (exit 2) — NOT re-verified this release:"
-      echo "$CLAIMS_OUT" | head -3 | sed 's/^/    /' ;;
-    4)
-      log "claims gate NOT ARMED (exit 4) — this release was not measured against"
-      log "    the published claims, so it is not kept: rolling back to $BEFORE"
-      echo "$CLAIMS_OUT" | head -3 | sed 's/^/    /'
-      HEALTHY=0
-      FAIL_REASON="claims gate (not armed: exit 4)"
-      FAIL_DETAIL=$(printf '%s\n' "$CLAIMS_OUT" | grep -E '^claims gate: NOT ARMED') ;;
-    *)
-      if [ "${CLAIMS_ENFORCE:-false}" = "true" ]; then
-        log "claims gate FAILED — the page promises what this box no longer does:"
-        echo "$CLAIMS_OUT" | sed 's/^/    /'
-        log "rolling $AFTER back rather than publishing numbers we cannot deliver"
-        HEALTHY=0
-        FAIL_REASON="claims gate (the page promises what this box no longer does)"
-        # The gate's own verdict and its divergent lines, which carry the ratio
-        # between what the page advertises and what the box now answers. The verdict
-        # comes first because the record is capped: a release with a wall of divergent
-        # metrics must not lose the sentence that says it diverged.
-        FAIL_DETAIL=$({ printf '%s\n' "$CLAIMS_OUT" | grep -E '^claims gate: (DIVERGED|CANNOT MEASURE)'
-                        printf '%s\n' "$CLAIMS_OUT" | grep -E '^    - '; })
-      else
-        log "claims gate FAILED but CLAIMS_ENFORCE is not 'true' — keeping the release:"
-        echo "$CLAIMS_OUT" | head -6 | sed 's/^/    /'
-        log "    to enforce it: CLAIMS_ENFORCE=\"true\" in $CLAIMS_CONF"
-      fi ;;
-  esac
-fi
-
-# ── Gate 6: is this release slower than the last one at a reference load? ─────
-# Gate 5 compares the box with a number written in an HTML file, at the rung that
-# page advertises. That question is about the claim, and it cannot see a release
-# that makes every page 40% slower while staying inside the published bound: five
-# of those in a row are a box that no longer does what it did, and each one passes
-# a claim check on its own.
-#
-# This gate asks the other question — did *this release* cost us response time? —
-# by running a small fixed load (20 students, 20s: this is the box that serves
-# students, so the deploy does not get to load it like a benchmark) and comparing
-# the result with the last release that passed. The baseline is written only when
-# a release passes, so a bad release cannot become the new normal.
-#
-# It runs after the reload for the same reason Gate 5 does: what is measured is
-# the code that is now serving, and a failure therefore belongs to the shared
-# rollback path below.
-#
-# Exit 2 is "could not measure" — a box already busy, a probe that did not
-# complete, a divergence a second probe did not confirm. Never a rollback. The
-# first run after installation has no baseline, so that release becomes one and
-# passes: the gate arms itself rather than needing an operator to remember it.
-#
-# Exit 4 is "not armed": no roster, a roster too small, no harness, no base URL, or
-# a baseline taken at a different reference load. Then this release was never
-# compared with the last one that passed, which is the only thing the gate is for.
-PERF_CONF="/etc/scangrade-perf.conf"
-if [ "$HEALTHY" != "1" ]; then
-  : # already unhealthy; the rollback path owns it
-elif [ ! -f "$PERF_CONF" ]; then
-  log "no $PERF_CONF — this release cannot be compared with the previous one, so"
-  log "    it is not kept: rolling back to $BEFORE"
-  HEALTHY=0
-  FAIL_REASON="perf gate (unarmed: no $PERF_CONF)"
-elif ! bash -n "$PERF_CONF" 2>/dev/null; then
-  log "$PERF_CONF does not parse — the performance gate cannot run, so this"
-  log "    release is not compared: rolling back to $BEFORE"
-  HEALTHY=0
-  FAIL_REASON="perf gate (unarmed: $PERF_CONF does not parse)"
-else
-  set -a
-  # shellcheck disable=SC1090
-  . "$PERF_CONF"
-  set +a
-
-  PERF_ENV=()
-  for v in PERF_BASE_URL PERF_ROSTER PERF_SESSIONS PERF_TEACHERS PERF_DURATION \
-           PERF_BASELINE PERF_EVIDENCE PERF_BYTES_SLACK PERF_ROUNDTRIPS_SLACK \
-           PERF_BASELINE_MAX_AGE; do
-    [ -n "${!v:-}" ] && PERF_ENV+=("$v=${!v}")
-  done
-
-  # An operator asked this tick to re-measure the box: hand the gate `--rebaseline`
-  # so it rewrites the baseline from the box as it is now instead of comparing
-  # against one that predates the change. Unarmed by default, so an ordinary tick is
-  # byte-for-byte the command it always was.
-  PERF_REBASELINE_ARGS=()
-  if [ "${REBASELINE_REQUESTED:-0}" = "1" ]; then
-    PERF_REBASELINE_ARGS=(--rebaseline)
+# ── Signed isolated release evidence after reload ──────────────────────────
+# Never probe production for load. If the evidence expired or disappeared
+# mid-deploy, the ordinary restore-and-reload path keeps the previous release.
+if [ "$HEALTHY" = "1" ]; then
+  if ! deployed_commit=$(as_owner git -C "$REPO" rev-parse --verify HEAD) \
+    || [ "$deployed_commit" != "$AFTER_FULL" ]; then
+    HEALTHY=0
+    FAIL_REASON="perf gate (deployed commit differs from signed evidence)"
+    FAIL_DETAIL="Expected $AFTER_FULL; checkout reported ${deployed_commit:-unknown}."
+  elif ! EVIDENCE_OUT=$(verify_isolated_release 2>&1); then
+    HEALTHY=0
+    FAIL_REASON="perf gate (signed isolated evidence no longer valid)"
+    FAIL_DETAIL="${EVIDENCE_OUT:-signed evidence is no longer valid for this release}"
   fi
-
-  PERF_OUT=$(as_owner env "${PERF_ENV[@]}" "$REPO/.venv/bin/python" \
-      "$REPO/deploy/perf_gate.py" --harness "$REPO/loadtest_concurrent.py" \
-      --commit "$AFTER" "${PERF_REBASELINE_ARGS[@]}" 2>&1)
-  PERF_RC=$?
-
-  case "$PERF_RC" in
-    0)
-      log "$(echo "$PERF_OUT" | grep -m1 '^perf gate: OK' || echo 'perf gate: OK')" ;;
-    2)
-      log "perf gate could not measure (exit 2) — this release is NOT compared:"
-      echo "$PERF_OUT" | grep -m2 '^perf gate' | sed 's/^/    /' ;;
-    4)
-      log "perf gate NOT ARMED (exit 4) — this release was never compared with the"
-      log "    last one that passed, so it is not kept: rolling back to $BEFORE"
-      echo "$PERF_OUT" | grep -m2 '^perf gate' | sed 's/^/    /'
-      HEALTHY=0
-      FAIL_REASON="perf gate (not armed: exit 4)"
-      FAIL_DETAIL=$(printf '%s\n' "$PERF_OUT" | grep -E '^perf gate: NOT ARMED') ;;
-    *)
-      if [ "${PERF_ENFORCE:-false}" = "true" ]; then
-        log "perf gate FAILED — this release is slower than the last one that passed:"
-        echo "$PERF_OUT" | grep -E '^perf gate|^    -' | sed 's/^/    /'
-        log "rolling $AFTER back rather than serving it"
-        HEALTHY=0
-        FAIL_REASON="perf gate (slower than the last release that passed)"
-        # The numbers themselves: the gate's verdict line and the `    - ` lines it
-        # refused on, each carrying a ratio against the baseline commit. This is the
-        # reading that turns "slower" into something an operator can adjudicate. The
-        # verdict is selected *first* — the progressed narration that the gate also
-        # prints would otherwise fill the cap and cut the reasons off the bottom.
-        FAIL_DETAIL=$({ printf '%s\n' "$PERF_OUT" | grep -E '^perf gate: (REGRESSED|CANNOT MEASURE)'
-                        printf '%s\n' "$PERF_OUT" | grep -E '^    - '; })
-      else
-        log "perf gate FAILED but PERF_ENFORCE is not 'true' — keeping the release:"
-        echo "$PERF_OUT" | grep -E '^perf gate|^    -' | head -8 | sed 's/^/    /'
-        log "    to enforce it: PERF_ENFORCE=\"true\" in $PERF_CONF"
-      fi ;;
-  esac
 fi
 
 if [ "$HEALTHY" = "1" ]; then

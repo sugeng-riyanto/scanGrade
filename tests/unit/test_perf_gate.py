@@ -1212,86 +1212,10 @@ class TestTheGateEndToEnd:
 class TestTheDeployWiring:
     script = DEPLOY.read_text(encoding="utf-8")
 
-    def test_the_gate_runs_on_every_release(self):
-        assert "deploy/perf_gate.py" in self.script
-        assert "/etc/scangrade-perf.conf" in self.script
-
-    def test_it_runs_after_the_reload_and_of_the_measured_code(self):
-        """A probe before the reload would measure the previous release."""
-        reload_at = self.script.index("reload_app")
-        gate_at = self.script.index("deploy/perf_gate.py")
-        assert gate_at > reload_at
-
-    def test_it_sits_with_the_other_gates_before_the_release_is_declared_good(self):
-        gate_at = self.script.index("# ── Gate 6")
-        claims_at = self.script.index("# ── Gate 5")
-        success_at = self.script.index('if [ "$HEALTHY" = "1" ]; then')
-        assert claims_at < gate_at < success_at, (
-            "Gate 6 must sit after the claims gate and before the block that declares the "
-            "release deployed, or its verdict is written after the deploy already said OK")
-
-    def test_a_confirmed_regression_rolls_back_only_when_asked(self):
-        """Within the confirmed-regression arm, and only there.
-
-        The gate has three other arms that roll back now — exit 4, and the two
-        unarmed paths — so counting across the whole section would be measuring the
-        wrong thing, and the ordering claim only makes sense inside `*)`.
-        """
-        block = self.script[self.script.index("# ── Gate 6"):]
-        block = block[:block.index('if [ "$HEALTHY" = "1" ]; then')]
-        assert 'PERF_ENFORCE' in block
-        assert 'if [ "${PERF_ENFORCE:-false}" = "true" ]' in block, (
-            "enforcement has to be an explicit switch, like CLAIMS_ENFORCE")
-        confirmed = block[block.index("    *)"):]
-        assert confirmed.count("HEALTHY=0") == 1
-        assert confirmed.index('if [ "${PERF_ENFORCE:-false}" = "true" ]') \
-            < confirmed.index("HEALTHY=0")
-        assert 'keeping the release' in confirmed, (
-            "with enforcement off the release is kept, and the log has to say that")
-
-    def test_could_not_measure_is_logged_as_not_compared(self):
-        """Exit 2 is \"the box was in the way\", and it still keeps the release.
-
-        The slice ends at the `4)` arm on purpose: the two answers are adjacent in
-        the case statement and mean opposite things, which is the whole point of
-        splitting them — see `test_not_armed_does_roll_back`.
-        """
-        block = self.script[self.script.index("# ── Gate 6"):]
-        block = block[:block.index('if [ "$HEALTHY" = "1" ]; then')]
-        cant = block[block.index("    2)"):block.index("    4)")]
-        assert "HEALTHY=0" not in cant, "exit 2 must never roll a release back"
-        assert "NOT compared" in cant
-
-    def test_not_armed_does_roll_back(self):
-        """Exit 4 is the different answer: this release was never compared.
-
-        It used to be exit 2 — the same arm as the busy box above — so a box with
-        no roster deployed every commit while reporting a comparison it never
-        made.
-        """
-        block = self.script[self.script.index("# ── Gate 6"):]
-        block = block[:block.index('if [ "$HEALTHY" = "1" ]; then')]
-        not_armed = block[block.index("    4)"):block.index("    *)")]
-        assert "HEALTHY=0" in not_armed, (
-            "a release that was never compared with the last one that passed is kept")
-        assert "NOT ARMED" in not_armed
-
-    def test_a_missing_conf_is_loud_rather_than_silent(self):
-        block = self.script[self.script.index("# ── Gate 6"):]
-        assert "no $PERF_CONF" in block, (
-            "a gate that is not installed must say so on every release, not disappear")
-
-    def test_the_payload_slacks_are_passed_through_to_the_gate(self):
-        """Reading a conf and then not passing it is how the claims gate shipped off.
-
-        `perf_gate.py` reads these from the environment; the deploy is the only thing
-        that puts them there. A setting the conf names but the deploy drops is a
-        setting an operator can change with no effect, which is worse than none.
-        """
-        loop = self.script[self.script.index("for v in PERF_BASE_URL"):]
-        loop = loop[:loop.index("do")]
-        for name in ("PERF_BYTES_SLACK", "PERF_ROUNDTRIPS_SLACK"):
-            assert name in loop, f"{name} is read from the conf but never passed"
+    def test_production_launcher_never_runs_a_performance_probe(self):
+        assert "deploy/perf_gate.py" not in self.script
+        assert "loadtest_concurrent.py" not in self.script
+        assert "perf gate (signed isolated evidence no longer valid)" in self.script
 
     def test_the_gate_reads_the_slacks_from_the_environment(self):
         source = GATE_PATH.read_text(encoding="utf-8")
@@ -1394,17 +1318,6 @@ class TestTheConfReachesTheGate:
             f"{ignored}. The deploy passes each one as an environment variable, so the gate "
             f"needs env_default() for it.")
 
-    @pytest.mark.parametrize("which", ["perf", "claims"])
-    def test_the_deploy_passes_every_generated_setting(self, which):
-        conf_var, _, switch = GATES[which]
-        names = _conf_names(self.installer, conf_var)
-        block = self.deploy[self.deploy.index(f"{conf_var}="):]
-        listed = re.search(r"for v in ([^;]+); do", block)
-        assert listed, f"the deploy no longer passes {conf_var} settings through the environment"
-        missing = sorted(n for n in names - {switch} if n not in listed.group(1))
-        assert not missing, (
-            f"the deploy sources the conf but does not pass these to the gate: {missing}")
-
     def test_the_verdict_names_what_was_compared(self):
         """The verdict rule is shared with the claims gate, so the nouns have to
         be this gate's: a refusal that says "the published numbers" would send
@@ -1505,16 +1418,8 @@ class TestADeclaredMeasurementDrift:
 
 
 class TestThePageCanAskForAReMeasure:
-    """The flag reaches the gate only when the operator asked, and it is passed."""
-
-    def test_the_deploy_builds_the_flag_from_the_request(self):
+    def test_rebaseline_waits_for_new_evidence_and_does_not_measure_production(self):
         text = DEPLOY.read_text(encoding="utf-8")
-        assert "PERF_REBASELINE_ARGS=()" in text, (
-            "the ordinary tick must run the gate with no flag at all")
-        assert "PERF_REBASELINE_ARGS=(--rebaseline)" in text
-        assert '"${PERF_REBASELINE_ARGS[@]}"' in text, (
-            "the args are built but never handed to the gate")
-        # Gated on the request, and read after the request was consumed.
-        guard = text.index('if [ "${REBASELINE_REQUESTED:-0}" = "1" ]')
-        assert text.index("PERF_REBASELINE_ARGS=(--rebaseline)") > guard
         assert 'REBASELINE_REQUEST="$REQUEST_DIR/rebaseline"' in text
+        assert "rebaseline needs a fresh signed report from isolated staging" in text
+        assert "PERF_REBASELINE_ARGS" not in text
