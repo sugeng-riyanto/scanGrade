@@ -144,7 +144,7 @@ class TestTheRunnerClassifies:
             f"{gate} is a condition the runner retries by itself: {done.stdout}")
 
     @pytest.mark.parametrize("gate", ["not_root", "no_checkout", "no_virtualenv",
-                                      "checkout_unreadable"])
+                                      "checkout_unreadable", "isolated_evidence_refused"])
     def test_a_static_pre_merge_refusal_says_a_person_is_needed(self, tmp_path, gate):
         done = _run(tmp_path, gate=gate, code="3")
         assert done.returncode == 0, done.stderr

@@ -513,7 +513,7 @@ preflight_diff() {
 # refusal added later cannot arrive as neither answer.
 SITUATION_FILE="$STATE_DIR/situation"
 SITUATION_SELF_GATES=" fetch_failed snapshot_refused lock_refused merge_refused dirty_checkout "
-SITUATION_HUMAN_GATES=" not_root no_checkout no_virtualenv checkout_unreadable "
+SITUATION_HUMAN_GATES=" not_root no_checkout no_virtualenv checkout_unreadable isolated_evidence_refused "
 
 #: Set by `situation_classify` and read by `situation_write`. Globals rather than
 #: arguments for the same reason every other helper here uses them: this script takes
