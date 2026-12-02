@@ -61,7 +61,7 @@
     {% if rebaselined == 'written' %}
     <div class="card p-4 border bg-emerald-50 border-emerald-200 flex items-start gap-3">
         <i class="fas fa-circle-check text-emerald-700 mt-0.5"></i>
-        <p class="text-sm text-emerald-700" x-text="t('Permintaan ukur-ulang dicatat — runner akan mengukur ulang kotak pada tick berikutnya dan menyimpan baseline itu, lalu membandingkan rilis berikutnya secara ketat lagi.','Re-baseline requested — the runner will re-measure the box on the next tick, keep that baseline, and compare the next release strictly again.')"></p>
+        <p class="text-sm text-emerald-700" x-text="t('Percobaan rilis ulang dicatat. Runner memerlukan bukti uji baru dari staging terisolasi dan tidak mengukur produksi.','Retry requested. The runner needs fresh evidence from isolated staging and does not measure production.')"></p>
     </div>
     {% elif rebaselined == 'nothing_held' %}
     <div class="card p-4 border bg-surface-100 border-surface-200 flex items-start gap-3">
@@ -234,7 +234,7 @@
                 <form method="POST" action="/super-admin/deploy-status/rebaseline" class="mt-4">
                     <button type="submit" class="bg-surface-700 hover:bg-surface-800 text-white px-4 py-2 rounded-xl font-bold text-sm transition">
                         <i class="fas fa-gauge-high mr-1"></i>
-                        <span x-text="t('Ukur ulang kotak ini lalu rilis (satu percobaan)','Re-measure this box, then release (one attempt)')"></span>
+                        <span x-text="t('Coba rilis dengan bukti staging baru','Retry release with fresh staging evidence')"></span>
                     </button>
                     <span class="block text-xs text-surface-500 mt-2" x-text="t('Menulis ulang baseline kinerja dari kotak sebagaimana adanya sekarang, lalu mencoba commit yang ditahan sekali lagi — karena yang melambat adalah kotaknya, bukan kodenya.','Rewrites the performance baseline from the box as it is now, then retries the held commit once — because the box, not the code, is what got slower.')"></span>
                 </form>
@@ -505,6 +505,7 @@
                                 {% elif pf.gate_key == 'dirty_checkout' %}<span x-text="t('checkout punya perubahan yang belum di-commit','the checkout has uncommitted changes')"></span>
                                 {% elif pf.gate_key == 'fetch_failed' %}<span x-text="t('git fetch gagal — jaringan atau kredensial','git fetch failed — network or credentials')"></span>
                                 {% elif pf.gate_key == 'snapshot_refused' %}<span x-text="t('snapshot data sebelum migrasi tidak bisa diambil','the data snapshot before the migration could not be taken')"></span>
+                                {% elif pf.gate_key == 'isolated_evidence_refused' %}<span x-text="t('bukti uji terisolasi tidak tersedia atau tidak valid','signed isolated test evidence is missing or invalid')"></span>
                                 {% elif pf.gate_key == 'lock_refused' %}<span x-text="t('checkout terkunci index git yang masih dipegang proses lain','the checkout’s git index is locked by another process')"></span>
                                 {% elif pf.gate_key == 'merge_refused' %}<span x-text="t('commit tidak bisa di-merge ke checkout','the commit could not be merged into the checkout')"></span>
                                 {% else %}<span x-text="t('langkah dari runner yang lebih baru','a step from a newer runner')"></span>
@@ -1072,7 +1073,7 @@
                     <form method="POST" action="/super-admin/deploy-status/rebaseline" class="mt-4 pt-4 border-t border-surface-200">
                         <button type="submit" class="bg-surface-700 hover:bg-surface-800 text-white px-4 py-2 rounded-xl font-bold text-sm transition">
                             <i class="fas fa-gauge-high mr-1"></i>
-                            <span x-text="t('Ukur ulang kotak ini (satu percobaan)','Re-measure this box (one attempt)')"></span>
+                            <span x-text="t('Coba lagi dengan bukti staging baru','Retry with fresh staging evidence')"></span>
                         </button>
                         <span class="block text-xs text-surface-500 mt-2" x-text="t('Menulis ulang baseline kinerja dari kotak sebagaimana adanya sekarang, alih-alih mengulang rilis yang sama terhadap tolok ukur yang sudah tidak menggambarkan kotak ini. Pakai ini ketika yang melambat adalah kotaknya, bukan kodenya.','Rewrites the performance baseline from the box as it is now, instead of retrying the same release against a yardstick that no longer describes it. Use it when the box, not the code, is what got slower.')"></span>
                     </form>
@@ -1117,7 +1118,7 @@
 
                 {% if p.key == 'present' %}
                     {% if p.verdict_key == 'regressed' %}
-                    <p class="text-sm text-surface-600 mt-1 leading-relaxed" x-text="t('Gerbang ini menolak rilis ini: angka di bawah adalah angka gerbang itu sendiri, dan rilis sebelumnya yang tetap melayani. Kalau menurut Anda ini cuma noise, jalankan gerbangnya sekali lagi dari shell dengan --rebaseline setelah Anda yakin; kalau ini nyata, inilah halaman yang melambat.','The gate refused this release: the figures below are the gate’s own, and the release before it is what is still serving. If this is noise, re-run the gate from a shell with --rebaseline once you are sure; if it is real, this is the page that got slower.')"></p>
+                    <p class="text-sm text-surface-600 mt-1 leading-relaxed" x-text="t('Gerbang ini menolak rilis ini: angka di bawah adalah angka gerbang itu sendiri, dan rilis sebelumnya yang tetap melayani. Kalau menurut Anda ini cuma noise, jalankan ulang pengukuran di staging terisolasi dan lampirkan bukti yang ditandatangani; kalau ini nyata, inilah halaman yang melambat.','The gate refused this release: the figures below are the gate’s own, and the release before it is what is still serving. If this is noise, re-measure on isolated staging and provide fresh signed evidence; if it is real, this is the page that got slower.')"></p>
                     {% elif p.verdict_key == 'pass' %}
                     <p class="text-sm text-surface-600 mt-1 leading-relaxed" x-text="t('Rilis ini diukur dan tidak lebih buruk dari rilis yang dibandingkan dengannya. Angkanya disimpan, dan rilis ini menjadi pembanding untuk rilis berikutnya.','This release was measured and is not worse than the release it was compared against. The figures are kept, and this release becomes the comparison for the next one.')"></p>
                     {% elif p.verdict_key == 'baseline' %}

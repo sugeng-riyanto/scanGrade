@@ -1,5 +1,9 @@
 # Automated deployment (pull-based)
 
+> For the signed-evidence launcher, follow [Isolated performance evidence](ISOLATED_PERFORMANCE_GATE_PROPOSAL.md). The production launcher does not measure capacity or performance. References below to live measurement and installer arming describe the legacy workflow; do not run it against production to activate the new gate.
+
+
+
 Pushing to `main` reaches production without anyone opening a console.
 
 The VPS polls `origin/main` every two minutes. When it finds a new commit it
@@ -2204,7 +2208,7 @@ behind still be told what to do.
 |---|---|
 | `recover` | runs the lever in preparation-only mode inside the deploy unit, then the calling tick performs the release with all normal gates; it never synchronously starts its own unit |
 | `release` | writes the same `requests/release` the status page writes, so the quarantine on the held commit is lifted |
-| `rebaseline` | writes `requests/rebaseline`, so the perf gate re-measures the box instead of comparing against a stale baseline |
+| `rebaseline` | writes `requests/rebaseline` for one retry after fresh signed staging evidence; the isolated-evidence launcher never measures production |
 | `pause` / `resume` | creates and removes `/etc/scangrade-deploy.pause` — the exam-week freeze, set and lifted from the pipeline |
 | `none` | the no-op, so the channel has a state meaning "nothing is being asked" rather than an absent file |
 

@@ -339,7 +339,7 @@ quarantine_honour_release() {
     log "explicit release requested ($asked) — clearing the quarantine on ${held:0:7}"
   fi
   [ "${REBASELINE_REQUESTED:-0}" = "1" ] && log \
-    "the perf gate will re-measure the box (--rebaseline): the baseline is rewritten from the box as it is now"
+    "rebaseline needs a fresh signed report from isolated staging; this launcher never runs a performance probe"
   rm -f "$QUARANTINE_FILE" "$RELEASE_FILE" "$RELEASE_REQUEST" "$REBASELINE_REQUEST" 2>/dev/null || true
   return 0
 }
@@ -2686,8 +2686,7 @@ FAIL_REASON=""
 FAIL_DETAIL=""
 
 #: Set by `quarantine_honour_release` when the operator asked for a re-measurement.
-#: Initialised here because the script runs under `set -u` and the perf step reads it
-#: whether or not a request was seen.
+#: Initialised here because the script runs under `set -u`.
 REBASELINE_REQUESTED=0
 
 # An operator's explicit release is consumed even when there is nothing to
@@ -2710,9 +2709,25 @@ if ! quarantine_gate; then
   exit 0
 fi
 
+# ── Signed isolated release evidence (capacity and regression gates) ────────
+# Pin the same full object ID for examination, merge, and served-code validation.
+verify_isolated_release() {
+  local candidate="$AFTER_FULL"
+  [[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || return 1
+  local evidence="/var/lib/scangrade/isolated-perf/$candidate"
+  /usr/bin/python3 -I /etc/scangrade/isolated-perf/verifier.py "$candidate" "$evidence/report.json" "$evidence/report.sig"
+}
+if ! EVIDENCE_OUT=$(verify_isolated_release 2>&1); then
+  log "Deploy refused: missing or invalid signed capacity and performance evidence for $AFTER_FULL"
+  PREFLIGHT_GATE=isolated_evidence_refused PREFLIGHT_EXIT=14 \
+    PREFLIGHT_DETAIL="${EVIDENCE_OUT:-no valid isolated performance report for this release}" \
+    preflight_write
+  exit 14
+fi
+
 log "new commit on origin/$BRANCH: $BEFORE -> $AFTER"
 
-CHANGED=$(as_owner git -C "$REPO" diff --name-only "$BEFORE" "origin/$BRANCH")
+CHANGED=$(as_owner git -C "$REPO" diff --name-only "$BEFORE" "$AFTER_FULL")
 
 # ── The dirty guard's decision, now that what can be clobbered is known ───────
 # A path this release writes and the box has changed is set aside (preserved, and
@@ -2797,18 +2812,6 @@ if echo "$CHANGED" | grep -qE '^supabase/migrations/[^/]+\.sql$'; then
   fi
 else
   log "no migration in this release — no snapshot needed"
-fi
-
-# Require independently signed measurements before changing the checkout.
-verify_isolated_release() {
-  local candidate="$AFTER_FULL"
-  [[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || return 1
-  local evidence="/var/lib/scangrade/isolated-perf/$candidate"
-  /usr/bin/python3 -I /etc/scangrade/isolated-perf/verifier.py "$candidate" "$evidence/report.json" "$evidence/report.sig"
-}
-if ! verify_isolated_release; then
-  log "Deploy refused: missing or invalid signed capacity and performance evidence for $AFTER_FULL"
-  exit 1
 fi
 
 # ── The last look before the merge ───────────────────────────────────────────
@@ -3761,12 +3764,19 @@ if [ "$HEALTHY" = "1" ] && [ -f "$SMOKE_CONF" ]; then
   esac
 fi
 
-# Recheck the actual checkout and evidence before recording a successful release.
+# ── Signed isolated release evidence after reload ──────────────────────────
+# Never probe production for load. If the evidence expired or disappeared
+# mid-deploy, the ordinary restore-and-reload path keeps the previous release.
 if [ "$HEALTHY" = "1" ]; then
-  deployed_commit=$(as_owner git -C "$REPO" rev-parse --verify HEAD)
-  if [ "$deployed_commit" != "$AFTER_FULL" ] || ! verify_isolated_release; then
+  if ! deployed_commit=$(as_owner git -C "$REPO" rev-parse --verify HEAD) \
+    || [ "$deployed_commit" != "$AFTER_FULL" ]; then
     HEALTHY=0
-    FAIL_REASON="invalid signed capacity or performance evidence"
+    FAIL_REASON="perf gate (deployed commit differs from signed evidence)"
+    FAIL_DETAIL="Expected $AFTER_FULL; checkout reported ${deployed_commit:-unknown}."
+  elif ! EVIDENCE_OUT=$(verify_isolated_release 2>&1); then
+    HEALTHY=0
+    FAIL_REASON="perf gate (signed isolated evidence no longer valid)"
+    FAIL_DETAIL="${EVIDENCE_OUT:-signed evidence is no longer valid for this release}"
   fi
 fi
 

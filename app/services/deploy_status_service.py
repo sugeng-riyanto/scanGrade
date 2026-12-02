@@ -968,6 +968,7 @@ PREFLIGHT_GATES = frozenset({
     "dirty_checkout",
     "fetch_failed",
     "snapshot_refused",
+    "isolated_evidence_refused",
     "lock_refused",
     "merge_refused",
 })
