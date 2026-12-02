@@ -998,6 +998,7 @@
                                 {% elif q.gate_key == 'checkout_not_reproducible' %}<span x-text="t('checkout tidak bisa mereproduksi commit-nya sendiri','the checkout cannot reproduce its own commit')"></span>
                                 {% elif q.gate_key == 'theme_gate' %}<span x-text="t('gerbang tema','the theme gate')"></span>
                                 {% elif q.gate_key == 'smoke_test' %}<span x-text="t('uji asap setelah deploy','the post-deploy smoke test')"></span>
+                                {% elif q.gate_key == 'invalid_signed_capacity_or_performance_evidence' %}<span x-text="t('bukti kapasitas atau kinerja tidak sah','invalid signed capacity or performance evidence')"></span>
                                 {% elif q.gate_key == 'claims_gate' %}<span x-text="t('gerbang klaim','the claims gate')"></span>
                                 {% elif q.gate_key == 'perf_gate' %}<span x-text="t('gerbang kinerja','the performance gate')"></span>
                                 {% elif q.gate_key == 'touch_gate' %}<span x-text="t('gerbang sentuh','the touch gate')"></span>
