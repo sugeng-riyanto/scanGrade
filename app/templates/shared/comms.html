@@ -596,7 +596,7 @@
                                 </template>
                                 <template x-if="!msg.is_deleted">
                                     <div>
-                                        <p class="text-[15px] leading-relaxed whitespace-pre-wrap break-words" x-text="msg.content"></p>
+                                        <p class="text-[15px] leading-relaxed whitespace-pre-wrap break-words" x-html="linkify(msg.content)"></p>
                                         <p x-show="msg.is_edited" class="text-[11px] text-surface-400 italic mt-0.5" x-text="t('diedit','edited')"></p>
                                     </div>
                                 </template>
@@ -726,7 +726,9 @@
                 <h3 class="font-extrabold text-surface-800 text-lg" x-text="selectedPengumuman?.title"></h3>
                 <button @click="$refs.pengumumanDetailModal.classList.add('hidden'); showReadStatus=false" class="text-surface-400 hover:text-surface-600 text-xl leading-none">&times;</button>
             </div>
-            <p class="text-sm text-surface-600 whitespace-pre-wrap" x-text="selectedPengumuman?.content"></p>
+            <p class="text-sm text-surface-600 whitespace-pre-wrap break-words" x-html="linkify(selectedPengumuman?.content)"></p>
+            <p x-show="selectedPengumuman?.attachment_url" class="mt-2 text-sm break-words"
+               x-html="linkify(selectedPengumuman?.attachment_url)"></p>
             <div class="mt-4 flex justify-between text-xs text-surface-400 border-t border-surface-100 pt-3">
                 <span x-text="selectedPengumuman?.sender_name || ''"></span>
                 <span x-text="formatDateTime(selectedPengumuman?.created_at)"></span>

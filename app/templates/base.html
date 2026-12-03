@@ -1044,10 +1044,36 @@ document.addEventListener('htmx:configRequest', function (e) {
 </script>
 <script>
 function linkify(text) {
-    if (!text) return '';
-    var s = String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-    s = s.replace(/\n/g, '<br>');
-    return s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer" class="text-primary-600 underline hover:text-primary-800 font-medium">$1</a>');
+    const container = document.createElement('div');
+    const source = String(text ?? '');
+    let cursor = 0;
+    for (const match of source.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
+        const value = match[0];
+        let url = value.replace(/[.,!?;:]+$/, '');
+        // Keep closing parentheses that belong to the URL, e.g. a Wikipedia article.
+        while (url.endsWith(')') && (url.match(/\)/g) || []).length > (url.match(/\(/g) || []).length) {
+            url = url.slice(0, -1);
+        }
+        container.append(source.slice(cursor, match.index));
+        let destination;
+        try {
+            destination = new URL(url);
+        } catch {
+            container.append(value);
+            cursor = match.index + value.length;
+            continue;
+        }
+        const link = document.createElement('a');
+        link.href = destination.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'text-primary-600 underline hover:text-primary-800 font-medium';
+        link.textContent = url;
+        container.append(link, value.slice(url.length));
+        cursor = match.index + value.length;
+    }
+    container.append(source.slice(cursor));
+    return container.innerHTML;
 }
 </script>
 {% block scripts %}{% endblock %}
