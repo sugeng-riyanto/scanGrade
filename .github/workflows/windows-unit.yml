@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/windows-unit.yml'
+      - 'tests/unit/test_canvas_box_graph.py'
       - 'tests/unit/test_deploy_alerts.py'
       - 'tests/unit/test_essay_keyboard.py'
       - 'tests/unit/test_stem_ink.py'
