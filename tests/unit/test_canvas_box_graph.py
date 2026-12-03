@@ -312,3 +312,39 @@ class TestTheCalculatorEvaluates:
         assert values[2] == pytest.approx(5)
         assert values[3] is None
         assert values[4] is None
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_graph_placement_marks_canvas_dirty_and_waits_for_server_ack():
+    methods = ",\n".join(method_source(page_text(), name) for name in (
+        "placeGraphAnswer", "graphAnswerStatus",
+    ))
+    script = """
+    const assert = require('node:assert/strict');
+    Object.defineProperty(globalThis, 'navigator', {value: {onLine: true}});
+    const calls = [];
+    const canvas = {width: 800, height: 1000, toDataURL: () => 'data:image/png;base64,graph'};
+    const ctx = {
+        save() {}, restore() {}, fillRect() {},
+        drawImage(_, x, y, w, h) { assert.equal(x + w, 800); assert.equal(y + h, 1000); },
+    };
+    const paper = {
+        page: 2, canvasHistory: {}, canvasDirty: {}, canvasData: {}, hasDrawn: {},
+        pendingGraph: {question: 0, page: 2, source: {width: 600, height: 400}},
+        markAnswered() { this.dirty = true; },
+        saveCanvasState() { calls.push('history'); },
+        setSyncLabel() {}, saveToLocal() { calls.push('local'); }, syncToServer() { calls.push('server'); },
+    """ + methods + """
+    };
+    assert.equal(paper.placeGraphAnswer(1, {x: 790, y: 990}, canvas, ctx), false);
+    assert.equal(paper.placeGraphAnswer(0, {x: 790, y: 990}, canvas, ctx), true);
+    assert.equal(paper.canvasDirty[0][1], true);
+    assert.equal(paper.canvasData[0][1], 'data:image/png;base64,graph');
+    assert.deepEqual(calls, ['history', 'history', 'local', 'server']);
+    assert.equal(paper.graphAnswerStatus(0), 'pending');
+    paper.dirty = false;
+    paper.syncStatus = 'synced';
+    assert.equal(paper.graphAnswerStatus(0), 'saved');
+    """
+    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
