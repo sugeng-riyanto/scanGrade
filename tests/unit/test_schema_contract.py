@@ -1101,3 +1101,9 @@ class TestTheGateRunsIt:
         clean = run(0, "schema contract: OK  -  every table and column this repository "
                        "declares is in the live schema (78 object(s) served)")
         assert clean.returncode == 0 and "REACHED" in clean.stdout, clean.stdout + clean.stderr
+
+
+def test_json_projection_checks_the_column_instead_of_the_alias_or_path():
+    references = []
+    sc.columns_of("id,automatic_reason:answers->>_auto_submit_reason", "submissions", references)
+    assert [reference["name"] for reference in references] == ["id", "answers"]
