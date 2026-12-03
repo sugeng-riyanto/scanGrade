@@ -128,8 +128,8 @@ MUTATIONS = [
 
     ('the target stops putting the caret in the paragraph',
      PAGE,
-     "            target.el.focus();\n            if (kept && selection) {",
-     "            if (false) target.el.focus();\n            if (kept && selection) {"),
+     "            target.el.focus({preventScroll: true});\n            if (kept && selection) {",
+     "            if (false) target.el.focus({preventScroll: true});\n            if (kept && selection) {"),
 
     # A select, a tab or `+ Paragraph` takes the focus off the paragraph and
     # leaves the pupil's selection where it was. Reading the focus alone replaced

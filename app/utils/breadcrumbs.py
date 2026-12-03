@@ -164,6 +164,8 @@ ARTIFACT = frozenset({
     # an `<audio>`/`<video>` element: there is no document, so there is no chrome
     # and no trail. The crumb is the exam page that asked for it.
     "media",
+    # The essay review photo route streams an original image, not a page.
+    "photos",
     # `/admin-sekolah/download-template/<kind>` hands over the spreadsheets a
     # school fills in: `murid` and `guru` are role words and dropped above by
     # `PREFIXES`, while `pejabat` (officials) and `semua` (every sheet in one

@@ -5,10 +5,10 @@
             <select class="tap-44 rounded-md border border-surface-200 bg-white px-2"
                     :value="answerInputLanguage || t('id','en')"
                     @change="setAnswerInputLanguage($event.target.value)">
-                <option value="id" lang="id">Bahasa Indonesia</option>
-                <option value="en" lang="en">English</option>
-                <option value="ar" lang="ar" dir="rtl">العربية</option>
-                <option value="zh-Hans" lang="zh-Hans">简体中文 · Pinyin</option>
+                {# Autonyms always declare their own script, independent of the UI toggle. #}
+                {% for code, label in [('id', 'Bahasa Indonesia'), ('en', 'English'), ('ar', 'العربية'), ('zh-Hans', '简体中文 · Pinyin')] %}
+                <option value="{{ code }}" lang="{{ code }}"{% if code == 'ar' %} dir="rtl"{% endif %}>{{ label }}</option>
+                {% endfor %}
             </select>
         </label>
         <button type="button" class="tap-44 rounded-md border border-surface-200 px-2 text-sm font-semibold text-surface-700"
