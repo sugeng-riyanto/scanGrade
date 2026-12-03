@@ -263,12 +263,11 @@ def finalize_for_retraction(supabase, row, exam, reason):
         answers = payload["answers"] if isinstance(payload["answers"], dict) else {}
         revision = answers.get("_rev")
         payload["answers"] = {**answers, "_auto_submit_reason": reason}
-        update = supabase.table("submissions").update(payload).eq("id", row["id"]).eq("status", row["status"])
-        if revision is None:
-            update = update.is_("answers->>_rev", "null")
-        else:
-            update = update.eq("answers->>_rev", str(revision))
-        if update.execute().data:
+        saved_id = finish_sitting(
+            supabase, row["exam_id"], row["student_id"], payload,
+            rows=[{**row, "exams": exam}], closing=True, expected_revision=revision,
+        )
+        if saved_id == row["id"]:
             _record_finalized(supabase, row, ended_at)
             row.update(payload)
             return True
