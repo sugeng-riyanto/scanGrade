@@ -2885,7 +2885,8 @@ def _answer_key_workbook_post(supabase, exam):
                 issues.append("Impor terlalu besar. Isi sebagian baris saja, lalu unduh paket baru setelah menyimpan.")
                 ticket = None
             return render_template("teacher/answer_key_workbook_preview.html", exam=exam,
-                                   proposed=proposed, issues=issues, ticket=ticket)
+                                   proposed=proposed, issues=issues, ticket=ticket,
+                                   visuals=exchange.preview_visuals(proposed) if ticket else {})
         if action != "apply":
             raise ValueError("Tindakan impor tidak dikenal.")
         preview_scope, answers = signer.loads(request.form.get("ticket", ""), max_age=1800)

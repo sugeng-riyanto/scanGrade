@@ -35,9 +35,11 @@
                  x-data='{ language: lang === "id" ? "id" : "en", copied: false, prompts: {{ workbook_prompts | tojson }} }'>
                 <label class="block text-sm font-bold" for="key-workbook-language"><span x-text="t('Bahasa prompt dan jawaban acuan','Prompt and reference answer language')">Prompt and reference answer language</span></label>
                 <select id="key-workbook-language" class="block rounded-xl border border-gray-200 px-3 py-2"
-                        x-model="language" @change="copied = false" x-init="$watch('lang', value => { language = value === 'id' ? 'id' : 'en'; copied = false; })">
+                        x-model="language" @change="copied = false" x-init="$watch('lang', value => { if (['id','en'].includes(language)) language = value === 'id' ? 'id' : 'en'; copied = false; })">
                     <option value="id">Bahasa Indonesia</option>
                     <option value="en">English</option>
+                    <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+                    <option value="ar" lang="ar" dir="rtl">العربية</option>
                 </select>
                 {% set package_url = url_for('teacher.answer_keys', exam_id=exam.id, download='xlsx-package') %}
                 <a class="btn btn-secondary inline-flex" href="{{ package_url }}"
@@ -52,7 +54,7 @@
                 <p class="text-sm text-gray-500"><span x-text="t('Template mengikuti jumlah, urutan, dan tipe soal yang tersimpan. Setelah mengubah susunan soal, simpan ujian dan unduh ulang.','The template follows the saved question count, order, and types. Save the exam and download a fresh template after editing the questions.')">The template follows the saved question count, order, and types. Save the exam and download a fresh template after editing the questions.</span></p>
                 <div>
                     <label class="block text-sm font-bold mb-1" for="key-workbook-prompt"><span x-text="t('Prompt AI (bisa disalin jika diperlukan)','AI prompt (copy if needed)')">AI prompt (copy if needed)</span></label>
-                    <textarea id="key-workbook-prompt" x-ref="prompt" readonly rows="4"
+                    <textarea id="key-workbook-prompt" x-ref="prompt" readonly rows="4" dir="auto"
                               :lang="language" :value="prompts[language]"
                               class="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm">{{ workbook_prompts.id }}</textarea>
                     <button type="button" class="btn btn-secondary"
@@ -134,7 +136,9 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
         </div>
     </details>
 
-    <form id="answer-form" method="POST" @submit.prevent="saveNow()" @input="fieldEdited($event.target)" @beforeunload.window="guardLeave($event)" @online.window="retrySave()">
+    <form id="answer-form" method="POST" @submit.prevent="saveNow()"
+          @input="if (!$event.isComposing) fieldEdited($event.target)" @compositionend="fieldEdited($event.target)"
+          @beforeunload.window="guardLeave($event)" @online.window="retrySave()">
         <p class="key-status mb-4 text-sm font-semibold" role="status" aria-live="polite" x-text="saveMessage || t('Pilih jawaban dan isi poin. Perubahan disimpan otomatis. Gunakan titik untuk desimal, misalnya 1.25.','Select answers and enter points. Changes save automatically. Use a decimal point, for example 1.25.')"></p>
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="answer_key" id="answer-key-input" :value="getJson()">
@@ -303,7 +307,7 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
                         </div>
                         <label x-show="num({{ q.index }}).mode === 'text'" class="block">
                             <span class="text-[10px] font-extrabold text-gray-500"><span x-text="t('Ejaan yang diterima (pisahkan dengan koma)','Accepted spellings (separate with commas)')">Accepted spellings (separate with commas)</span></span>
-                            <input type="text" data-numeric-accepted="{{ q.index }}"
+                            <input type="text" dir="auto" data-numeric-accepted="{{ q.index }}"
                                    :value="(num({{ q.index }}).accepted || []).join(', ')"
                                    @change="numAccepted({{ q.index }}, $el.value)"
                                    class="w-full px-3 py-1.5 border-2 border-gray-200 rounded-xl text-sm font-bold focus:border-primary-500">
@@ -344,11 +348,63 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
                     </div>
                     <a href="/teacher/exams/{{ exam.id }}" class="inline-block mt-1 text-[11px] font-bold text-primary-600 hover:underline"><span x-text="t('Ubah baris &amp; opsi di editor ujian','Edit rows and options in the exam editor')">Edit rows and options in the exam editor</span></a>
                     {% elif q.graded_by_ai %}
+                    <div x-data="teacherKeyInput()" class="space-y-2">
                     <label for="refkey-{{ q.index }}" class="block text-xs font-bold text-gray-600 mb-1"><span x-text="t('Kunci / jawaban acuan (dibaca AI)','Key / reference answer (used by AI)')">Key / reference answer (used by AI)</span></label>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label class="text-xs text-gray-600" for="refmode-{{ q.index }}" x-text="t('Mode input','Input mode')">Input mode</label>
+                        <select id="refmode-{{ q.index }}" x-model="mode" @change="updateMode($event.target.value)" class="tap-44 rounded-xl border border-gray-200 px-2">
+                            <option value="" x-text="t('Teks biasa','Plain text')">Plain text</option>
+                            <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+                            <option value="ar" lang="ar" dir="rtl">العربية</option>
+                            <option value="math" x-text="t('Matematika','Math')">Math</option>
+                        </select>
+                        <template x-if="mode === 'math'">
+                            <div class="flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-secondary tap-44" @click="insertKeyMath($refs.reference, 'fraction')" x-text="t('Pecahan','Fraction')">Fraction</button>
+                                <button type="button" class="btn btn-secondary tap-44" @click="insertKeyMath($refs.reference, 'root')" x-text="t('Akar','Square root')">Square root</button>
+                                <button type="button" class="btn btn-secondary tap-44" @click="insertKeyMath($refs.reference, 'power')" x-text="t('Pangkat','Exponent')">Exponent</button>
+                            </div>
+                        </template>
+                    </div>
                     <textarea id="refkey-{{ q.index }}" name="refkey_{{ q.index }}" rows="3"
-                              data-key-reference="{{ q.index }}"
+                              data-key-reference="{{ q.index }}" x-ref="reference" maxlength="4000"
+                              dir="auto" :dir="mode === 'ar' ? 'rtl' : mode === 'math' ? 'ltr' : 'auto'"
+                              :lang="['ar', 'zh-Hans'].includes(mode) ? mode : null"
                               class="w-full px-3 py-2 border-2 border-gray-200 rounded-xl text-xs font-medium focus:border-primary-500 resize-y"
                               :placeholder="t('Contoh: fotosintesis terjadi di kloroplas. Faktor pembatasnya meliputi cahaya, CO2, dan suhu.','Example: Photosynthesis takes place in chloroplasts. Limiting factors include light, CO2, and temperature.')">{{ q.reference }}</textarea>
+                    <template x-if="hasAssist && mode === 'zh-Hans'">
+                        <div class="space-y-2" role="group" :aria-label="t('Bantuan Pinyin','Pinyin assistance')">
+                            <label class="flex flex-wrap items-center gap-2 text-sm">
+                                <span x-text="t('Suku kata Pinyin','Pinyin syllable')"></span>
+                                <input type="text" lang="zh-Latn" dir="ltr" maxlength="8" placeholder="ni, hao"
+                                       class="tap-44 rounded-lg border border-gray-200 px-2" autocomplete="off" spellcheck="false"
+                                       autocapitalize="none" :value="answerPinyin"
+                                       @input="if (!$event.isComposing) { updateAnswerPinyin($el.value); $el.value = answerPinyin }"
+                                       @compositionend="updateAnswerPinyin($el.value); $el.value = answerPinyin"
+                                       @keydown.enter.stop="if (!$event.isComposing && $event.keyCode !== 229) $event.preventDefault()">
+                            </label>
+                            <div class="flex flex-wrap gap-1" aria-live="polite">
+                                <template x-for="character in answerPinyinPageKeys()" :key="character">
+                                    <button type="button" lang="zh-Hans" class="tap-44 px-3 rounded-lg bg-white border border-gray-200"
+                                            @click="insertKeyText($refs.reference, character); updateAnswerPinyin('')" x-text="character"></button>
+                                </template>
+                                <button type="button" class="btn btn-secondary tap-44" x-show="answerPinyinCandidates().length > 12" :disabled="answerPinyinPage === 0"
+                                        @click="answerPinyinPage--" x-text="t('Sebelumnya','Previous')"></button>
+                                <button type="button" class="btn btn-secondary tap-44" x-show="answerPinyinCandidates().length > 12" :disabled="(answerPinyinPage + 1) * 12 >= answerPinyinCandidates().length"
+                                        @click="answerPinyinPage++" x-text="t('Berikutnya','Next')"></button>
+                            </div>
+                        </div>
+                    </template>
+                    <template x-if="hasAssist && mode === 'ar'">
+                        <div class="flex flex-wrap gap-1" role="group" dir="rtl" :aria-label="t('Papan ketik Arab','Arabic keyboard')">
+                            <template x-for="key in answerKeyboardRows().flat()" :key="key">
+                                <button type="button" lang="ar" class="tap-44 px-3 rounded-lg bg-white border border-gray-200"
+                                        @click="insertKeyText($refs.reference, key)" x-text="window.SGEssayKeyboard.keyLabel(key)"></button>
+                            </template>
+                        </div>
+                    </template>
+                    <p class="text-xs text-gray-500" x-show="['ar','zh-Hans'].includes(mode)" x-text="t('Papan ketik perangkat tetap dapat dipakai. Mode ini tidak mengubah pengaturan perangkat.','You can still use your device keyboard. This mode does not change device settings.')"></p>
+                    </div>
                     {% else %}
                     <p class="text-xs text-gray-500"><span x-text="t('Kunci:','Key:')">Key:</span> <span class="font-mono font-bold text-gray-700 break-words">{% if q.answer_text %}{{ q.answer_text }}{% else %}<span x-text="t('Belum diatur','Not set')">Not set</span>{% endif %}</span></p>
                     <a href="/teacher/exams/{{ exam.id }}" class="inline-block mt-1 text-[11px] font-bold text-primary-600 hover:underline"><span x-text="t('Ubah kunci di editor ujian','Edit the key in the exam editor')">Edit the key in the exam editor</span></a>
@@ -371,7 +427,21 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
     </form>
 </div>
 
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
 <script>
+function teacherKeyInput() {
+    const helpers = window.SGEssayKeyboard?.state?.();
+    return {
+        ...helpers,
+        mode: '',
+        hasAssist: Boolean(helpers),
+        updateMode(mode) {
+            if (this.hasAssist && ['zh-Hans', 'ar'].includes(mode)) this.setAnswerInputLanguage(mode);
+        },
+    };
+}
+
 function answerKeyEditor() {
     return {
         keys: {},
@@ -461,6 +531,20 @@ function answerKeyEditor() {
             if (!field.name || !/^(points_|refkey_)/.test(field.name)) return;
             this.fieldNames[field.name] = true;
             this.scheduleSave();
+        },
+        insertKeyMath(field, kind) {
+            const notation = {fraction: ['$\\frac{a}{b}$', 7], root: ['$\\sqrt{x}$', 7], power: ['$x^{2}$', 1]}[kind];
+            if (notation) this.insertKeyText(field, ...notation);
+        },
+        insertKeyText(field, text, mark = null) {
+            if (!field) return;
+            const start = field.selectionStart;
+            const end = field.selectionEnd;
+            if (field.value.length - (end - start) + text.length > field.maxLength) return;
+            field.setRangeText(text, start, end, 'end');
+            field.focus({preventScroll: true});
+            if (mark !== null) field.setSelectionRange(start + mark, start + mark + 1);
+            field.dispatchEvent(new Event('input', {bubbles: true}));
         },
         markDirty(idx) {
             this.dirty[idx] = true;

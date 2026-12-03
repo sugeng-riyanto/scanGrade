@@ -22,7 +22,20 @@
             {% for number, answer in proposed %}
             <div class="py-3">
                 <dt class="font-semibold"><span x-text="t('Soal','Question')">Question</span> {{ number }}</dt>
-                <dd class="text-sm whitespace-pre-wrap break-words">{{ answer }}</dd>
+                {% if visuals and visuals.get(number) %}
+                <dd class="mt-2 space-y-1 text-sm break-words" dir="auto">
+                    {% for text, src in visuals[number] %}
+                    {% if src %}<img src="{{ src }}" alt="{{ text }}" class="block max-w-full h-auto rounded" loading="lazy">
+                    {% elif text.strip() %}<p dir="auto" class="whitespace-pre-wrap">{{ text }}</p>{% endif %}
+                    {% endfor %}
+                    <details class="mt-2 text-xs text-gray-500">
+                        <summary class="cursor-pointer" x-text="t('Lihat teks asli','View source text')">View source text</summary>
+                        <p class="whitespace-pre-wrap" dir="auto">{{ answer }}</p>
+                    </details>
+                </dd>
+                {% else %}
+                <dd class="text-sm whitespace-pre-wrap break-words" dir="auto">{{ answer }}</dd>
+                {% endif %}
             </div>
             {% endfor %}
         </dl>

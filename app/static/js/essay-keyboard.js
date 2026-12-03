@@ -96,9 +96,9 @@
                 answerPinyin: '',
                 answerPinyinPage: 0,
                 setAnswerInputLanguage: function (language) {
-                    if (!['id', 'en', 'ar', 'zh-Hans'].includes(language)) return;
+                    if (!['', 'id', 'en', 'ar', 'zh-Hans'].includes(language)) return;
                     this.answerInputLanguage = language;
-                    this.answerKeyboardOpen = true;
+                    this.answerKeyboardOpen = language !== '';
                     this.answerKeyboardShift = false;
                     this.updateAnswerPinyin('');
                 },

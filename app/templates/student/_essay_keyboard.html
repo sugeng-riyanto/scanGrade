@@ -3,8 +3,9 @@
         <label class="flex flex-wrap items-center gap-2 text-sm font-semibold text-surface-700">
             <span x-text="t('Bahasa jawaban','Answer language')"></span>
             <select class="tap-44 rounded-md border border-surface-200 bg-white px-2"
-                    :value="answerInputLanguage || t('id','en')"
+                    :value="answerInputLanguage"
                     @change="setAnswerInputLanguage($event.target.value)">
+                <option value="" x-text="t('Keyboard biasa','Standard keyboard')">Standard keyboard</option>
                 {# Autonyms always declare their own script, independent of the UI toggle. #}
                 {% for code, label in [('id', 'Bahasa Indonesia'), ('en', 'English'), ('ar', 'العربية'), ('zh-Hans', '简体中文 · Pinyin')] %}
                 <option value="{{ code }}" lang="{{ code }}"{% if code == 'ar' %} dir="rtl"{% endif %}>{{ label }}</option>
