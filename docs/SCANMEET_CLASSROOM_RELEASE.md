@@ -11,7 +11,7 @@ First release: classroom scheduling, private join link, waiting room, camera and
 
 ## Release checks
 
-Scheduling and the waiting room now have a draft preview. Video start, closure and reconnection are not integrated; do not enable the production pilot flag from this commit. The school entitlement row serializes ordinary and exam capacity for capped plans. Expired and failed-deletion classroom rooms stay chargeable to the concurrency cap until SFU cleanup completes. Production requires an additive migration rehearsal and rollback, independently signed staging evidence, and explicit school selection for pilot enrollment.
+Scheduling, the waiting room and the real-media flow are draft candidates. Do not enable the production pilot flag until integrated staging and rollout acceptance pass. The school entitlement row serializes ordinary and exam capacity for capped plans. Expired and failed-deletion classroom rooms stay chargeable to the concurrency cap until SFU cleanup completes. Production requires an additive migration rehearsal and rollback, independently signed staging evidence, and explicit school selection for pilot enrollment.
 
 The classroom SFU must not automatically create rooms from old join tokens. Require a dedicated project/server that supports explicit room creation and prove that a previously issued unexpired ticket cannot recreate an ended room. A private in-network SFU/browser smoke proves WebRTC delivery, not public TLS/TURN, phone interoperability or production capacity. Re-run exact candidate tests including cross-school denial, waiting room, screen-share grant, disconnect and failed-deletion recovery.
 
@@ -35,12 +35,37 @@ On an isolated host, apply migration 082 to the synthetic database, set
 `SCANGRADE_LIVE_CLASS_ENABLED=true`, and explicitly enable
 `class_mode_enabled` on the synthetic school's current license. Both flags
 must stay off for ordinary production users until release. Visit the ScanMeet page
-to see scheduling, cancellation, and waiting-room controls. Joining the
+to see scheduling, cancellation, and waiting-room controls. Without separate SFU confirmation, the
 preview does not start a call. Camera/mic checks run on request and stop on
 timeout, tab hide, or navigation without publishing any media.
 
-Next media candidate: wire room start and durable closure to the separate SFU;
-prove that a still-valid old ticket cannot recreate a closed room. Add audio-only
-mode that stops unnecessary video subscriptions, connection status and reconnect
-without resetting a valid admission decision. Do not store any live token in
-persistent browser storage.
+Verify room start, durable closure and audio-only/reconnect across multiple
+browsers against the separate SFU. Do not persist any live token in browser storage.
+
+## Ordinary-room media worker (candidate only)
+
+Migrations 082 and 083 add room/lobby tables and durable reconciliation state.
+Stage both with synthetic users; do not apply them on the basis of CI alone.
+Web routes reserve and authorize a room; only the designated worker host
+runs the provider create/delete operations. The worker needs a writable
+private lock directory; run one `python -m deploy.scanmeet_class_worker`
+pass at short intervals under one service identity, on one host. It must
+remain running during wind-down, including after disabling new room starts.
+Do not scale workers to multiple host filesystems with this local lock.
+
+Use a dedicated self-hosted or independently isolated LiveKit endpoint with
+automatic room creation disabled, valid HTTPS/WSS, and tested TURN. Keep its
+URL, key and secret under the `SCANMEET_CLASS_LIVEKIT_*` variables and separate
+from the exam project. `SCANMEET_CLASS_SFU_CONFIRMED` remains off until actual
+room create/delete and previously authorized rejoin after closure are tested.
+The two scheduler access flags remain off by default; none of these values
+may be hard-coded. Video waits for provider creation to be confirmed. If the
+provider loses an already-ready room, fail closed and end it instead of
+recreating it under the same provider name.
+
+The candidate meeting panel offers muted entry, local camera/mic controls,
+host/co-host screen sharing where the browser supports it, forced audio-only
+subscriptions and LiveKit reconnection. After a terminal disconnect, the
+same admission can be reused only after the protected ticket endpoint checks
+current school/class and lobby state. Ticket responses are not cached. The
+user can manually enable audio if autoplay is blocked.

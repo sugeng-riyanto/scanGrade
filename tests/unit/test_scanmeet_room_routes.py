@@ -37,7 +37,8 @@ class RoomQuery(Query):
 
     def execute(self):
         if self.operation == "insert" and self.name == "scanmeet_class_rooms":
-            self.payload = {"status": "scheduled", "approved_by": None, "id": str(uuid4()), **self.payload}
+            self.payload = {"status": "scheduled", "approved_by": None, "expires_at": None,
+                            "media_ready_at": None, "id": str(uuid4()), **self.payload}
         if self.operation == "upsert":
             table = self.db.rows.setdefault(self.name, [])
             data = self.payload
@@ -65,7 +66,7 @@ def browser(monkeypatch):
     now = datetime.now(timezone.utc)
     candidate = dict(id=ROOM, school_id=SCHOOL, class_id=CLASS, host_id=HOST,
                      room_kind="class", title="Private synthetic class", status="scheduled",
-                     scheduled_at=(now + timedelta(minutes=1)).isoformat(), approved_by=None)
+                     scheduled_at=(now + timedelta(minutes=1)).isoformat(), approved_by=None, expires_at=None, media_ready_at=None)
     db = RoomDB(
         profiles=[profile(HOST, "guru", SCHOOL), profile(PUPIL, "murid", SCHOOL, CLASS),
                   profile(VISITOR, "murid", FOREIGN, OTHER_CLASS), profile(ADMIN, "admin_sekolah", SCHOOL)],
@@ -152,3 +153,48 @@ def test_class_schedule_cannot_forge_school_or_host(browser):
     stored = db.rows["scanmeet_class_rooms"][-1]
     assert stored["school_id"] == SCHOOL and stored["host_id"] == HOST
     assert client.get(response.location).status_code == 200
+
+
+def test_media_ticket_requires_approved_role_and_provider_readiness(browser, monkeypatch):
+    app, client, db, sign_in = browser
+    app.config.update(SCANMEET_CLASS_SFU_CONFIRMED=True, SCANMEET_CLASS_LIVEKIT_URL="wss://class.example.invalid",
+                      SCANMEET_CLASS_LIVEKIT_API_KEY="test-class-only", SCANMEET_CLASS_LIVEKIT_API_SECRET="test-secret-only")
+    sign_in(PUPIL)
+    route = f"/scanmeet/rooms/{ROOM}/ticket"
+    data = {"_csrf_token": "valid-test-csrf"}
+    assert client.post(route, data=data).status_code == 403
+    sign_in(HOST)
+    assert client.post(route, data=data).status_code == 409
+    live = db.rows["scanmeet_class_rooms"][0]
+    now = datetime.now(timezone.utc)
+    live.update(status="active", expires_at=(now+timedelta(minutes=3)).isoformat())
+    assert client.post(route, data=data).status_code == 409
+    live["media_ready_at"] = now.isoformat()
+    monkeypatch.setattr(scanmeet_rooms, "issue_class_ticket",
+                        lambda settings, wanted, actor, admission, expires: dict(
+                            url=settings["LIVEKIT_URL"], token="synthetic-test-ticket", role=admission))
+    result = client.post(route, data=data)
+    assert result.status_code == 200 and result.get_json()["role"] == "host"
+    assert "no-store" in result.headers["Cache-Control"]
+    assert client.post(f"/scanmeet/rooms/{ROOM}/end", data=data).status_code == 303
+    assert live["status"] == "ending"
+    assert client.post(route, data=data).status_code == 404
+
+
+def test_only_host_can_request_lifecycle_start(browser, monkeypatch):
+    app, client, db, sign_in = browser
+    app.config.update(SCANMEET_CLASS_SFU_CONFIRMED=True, SCANMEET_CLASS_LIVEKIT_URL="wss://class.example.invalid",
+                      SCANMEET_CLASS_LIVEKIT_API_KEY="test-class-only", SCANMEET_CLASS_LIVEKIT_API_SECRET="test-secret-only")
+    calls = []
+    def rpc(method, args):
+        calls.append((method,args))
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data=[{"id": ROOM}]))
+    monkeypatch.setattr(db, "rpc", rpc, raising=False)
+    path = f"/scanmeet/rooms/{ROOM}/start"
+    data = {"_csrf_token": "valid-test-csrf", "p_host_id": ADMIN, "p_school_id": FOREIGN}
+    sign_in(ADMIN)
+    assert client.post(path, data=data).status_code == 403
+    sign_in(HOST)
+    assert client.post(path, data=data).status_code == 303
+    assert calls == [("scanmeet_start_class_room",
+                      {"p_room_id": ROOM, "p_host_id": HOST, "p_school_id": SCHOOL})]

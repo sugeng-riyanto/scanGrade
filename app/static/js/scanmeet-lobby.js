@@ -60,6 +60,7 @@
     deviceStatus.textContent = localized('Tes dihentikan.', 'Check stopped.');
   });
   window.addEventListener('pagehide', stop);
+  window.addEventListener('scanmeet:release-preview', stop);
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
   root.querySelector('[data-sm-copy]')?.addEventListener('click', async () => {
     try {

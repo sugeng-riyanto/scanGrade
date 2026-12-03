@@ -7,10 +7,48 @@
     <a class="text-primary-700 underline" href="{{ url_for('scanmeet.offers') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')"></a>
     <h1 class="mt-3 break-words text-2xl font-bold text-surface-900">{{ room.title }}</h1>
     <p class="mt-2 text-surface-600">{{ time_label }}</p>
-    <p class="mt-3 text-surface-600" x-text="t('Ruang video belum tersambung. Halaman ini menyiapkan jadwal dan ruang tunggu.','Video is not connected. This page is for scheduling and waiting-room access.')"></p>
+
     <button type="button" class="mt-4 min-h-[44px] min-w-[44px] rounded-lg border border-surface-200 px-4" data-sm-copy x-text="t('Salin tautan privat','Copy private link')"></button>
     <p class="mt-2 text-sm text-surface-600" role="status" data-sm-copy-status></p>
   </header>
+  {% if can_connect %}
+  <section class="card p-5 md:p-8" data-sm-call data-ticket="{{ url_for('scanmeet.rooms.ticket', room_id=room.id) }}">
+    <input type="hidden" value="{{ csrf_token() }}" data-sm-call-csrf>
+    <h2 class="text-xl font-bold text-surface-900" x-text="t('Video rapat','Meeting video')"></h2>
+    <p class="mt-2 text-surface-600" role="status" data-sm-call-status></p>
+    <p class="mt-2 text-surface-600" x-text="t('Kamera dan mikrofon mati saat masuk.','Your camera and microphone are off on entry.')"></p>
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      <button type="button" data-sm-join class="min-h-[44px] rounded-lg bg-primary-600 px-4 text-white" x-text="t('Masuk video','Join video')"></button>
+      <label class="inline-flex min-h-[44px] items-center gap-2">
+        <input type="checkbox" data-sm-audio-only><span x-text="t('Hemat data: audio saja','Save data: audio only')"></span>
+      </label>
+      <button hidden type="button" data-sm-call-camera aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Kamera','Camera')"></button>
+      <button hidden type="button" data-sm-call-mic aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Mikrofon','Microphone')"></button>
+      {% if role in ['host','cohost'] %}
+      <button hidden type="button" data-sm-share aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Bagikan layar','Share screen')"></button>
+      {% endif %}
+      <button hidden type="button" data-sm-sound class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Putar audio','Enable audio')"></button>
+      <button hidden type="button" data-sm-leave class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Keluar dari video','Leave video')"></button>
+    </div>
+    <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2" data-sm-tracks></div>
+  </section>
+  {% elif role == 'host' and media_available and room.status == 'scheduled' %}
+  <form method="post" class="card p-5" action="{{ url_for('scanmeet.rooms.start', room_id=room.id) }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="min-h-[44px] rounded-lg bg-primary-600 px-5 font-bold text-white" x-text="t('Mulai rapat','Start meeting')"></button>
+  </form>
+  {% elif room.status == 'active' and role in ['host','cohost','participant'] %}
+  <section class="card p-5">
+    <p role="status" x-text="t('Video belum siap. Perbarui halaman untuk mencoba lagi.','Video is not ready. Refresh this page to try again.')"></p>
+    <a href="{{ url_for('scanmeet.rooms.detail', room_id=room.id) }}" class="mt-3 inline-flex min-h-[44px] items-center text-primary-700 underline" x-text="t('Perbarui halaman','Refresh page')"></a>
+  </section>
+  {% endif %}
+  {% if role == 'host' and room.status == 'active' %}
+  <form method="post" class="card p-5" action="{{ url_for('scanmeet.rooms.end', room_id=room.id) }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="min-h-[44px] rounded-lg border border-surface-200 px-4 text-surface-800" x-text="t('Akhiri rapat untuk semua','End meeting for everyone')"></button>
+  </form>
+  {% endif %}
   {% if role %}
   <section class="card p-5 md:p-8">
     <h2 class="text-xl font-bold text-surface-900" x-text="t('Cek perangkat','Device check')"></h2>
@@ -64,4 +102,10 @@
   {% endif %}
 </div>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static', filename='js/scanmeet-lobby.js') }}?v={{ asset_v('js/scanmeet-lobby.js') }}"></script>{% endblock %}
+{% block scripts %}
+<script src="{{ asset_v('js/scanmeet-lobby.js') }}"></script>
+{% if can_connect %}
+<script src="{{ asset_v('vendor/livekit/2.23.0/livekit-client.umd.min.js') }}"></script>
+<script src="{{ asset_v('js/scanmeet-call.js') }}"></script>
+{% endif %}
+{% endblock %}

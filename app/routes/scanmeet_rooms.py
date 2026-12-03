@@ -4,16 +4,20 @@ from functools import wraps
 import os
 from uuid import UUID
 
-from flask import Blueprint, abort, current_app, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template, request, url_for
+from postgrest.exceptions import APIError
 
 from app.services import scanmeet_class_policy as policy
+from app.services.scanmeet_class_media import issue_class_ticket
+from app.services.scanmeet_class_sfu import confirmed, dedicated_config
 from app.services import scanmeet_packages as packages
 from app.utils.auth import get_supabase, login_required
+from app.utils.csrf import csrf_required
 
 
 rooms_bp = Blueprint("rooms", __name__, url_prefix="/rooms")
 ROOM_TYPES = ("staff", "class", "school")
-ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by"
+ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by,expires_at,media_ready_at"
 LOBBY_FIELDS = "user_id,status,requested_at,invited_at,cohost_granted_at"
 WIB = timezone(timedelta(hours=7), "WIB")
 
@@ -96,7 +100,7 @@ def _entry(detail=False):
                 if not _enabled_school(db, actor.school_id):
                     abort(404)
                 return view(db, actor, *args, **kwargs)
-            room_id = str(kwargs.pop("room_id"))
+            room_id = str(kwargs["room_id"])
             room = _one(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("id", room_id))
             if not room or room["room_kind"] not in ROOM_TYPES or room["status"] not in {"scheduled", "active"}:
                 abort(404)
@@ -192,7 +196,7 @@ def create(db, actor):
 
 @rooms_bp.get("/<uuid:room_id>")
 @_entry(detail=True)
-def detail(db, actor, room, admission, lobby, manage):
+def detail(db, actor, room, admission, lobby, manage, room_id):
     waiters = []
     if admission in {"host", "cohost"}:
         waiters = _rows(db.table("scanmeet_class_lobby").select("user_id,requested_at")
@@ -202,13 +206,17 @@ def detail(db, actor, room, admission, lobby, manage):
             people = _rows(db.table("profiles").select("id,full_name").in_("id", [x["user_id"] for x in waiters]))
             by_id = {p["id"]: p["full_name"] for p in people}
             waiters = [dict(row, name=by_id.get(row["user_id"]) or "Peserta") for row in waiters]
+    available = bool(_media_configuration())
+    can_connect = (available and admission in {"host", "cohost", "participant"} and
+                   bool(room["expires_at"] and room["media_ready_at"] and packages.session_open(room)))
     return render_template("scanmeet/room.html", room=room, role=admission, lobby=lobby,
-                           manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]))
+                           manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]),
+                           media_available=available, can_connect=can_connect)
 
 
 @rooms_bp.post("/<uuid:room_id>/lobby")
 @_entry(detail=True)
-def ask(db, actor, room, admission, lobby, manage):
+def ask(db, actor, room, admission, lobby, manage, room_id):
     if admission != "lobby" or (lobby and lobby["status"] != "waiting"):
         abort(403)
     at = datetime.now(timezone.utc).isoformat()
@@ -218,12 +226,12 @@ def ask(db, actor, room, admission, lobby, manage):
     else:
         _rows(db.table("scanmeet_class_lobby").upsert({"room_id": room["id"], "user_id": actor.id, "requested_at": at},
               on_conflict="room_id,user_id", ignore_duplicates=True))
-    return redirect(url_for("scanmeet.rooms.detail", room_id=room["id"]), code=303)
+    return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
 
 
 @rooms_bp.post("/<uuid:room_id>/lobby/<uuid:user_id>")
 @_entry(detail=True)
-def decide(db, actor, room, admission, lobby, manage, user_id):
+def decide(db, actor, room, admission, lobby, manage, room_id, user_id):
     if admission not in {"host", "cohost"}:
         abort(403)
     decision = request.form.get("decision")
@@ -240,16 +248,88 @@ def decide(db, actor, room, admission, lobby, manage, user_id):
                     .eq("user_id", str(user_id)).eq("status", "waiting").not_.is_("requested_at", "null"))
     if not updated:
         abort(409)
-    return redirect(url_for("scanmeet.rooms.detail", room_id=room["id"]), code=303)
+    return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
 
 
 @rooms_bp.post("/<uuid:room_id>/cancel")
 @_entry(detail=True)
-def cancel(db, actor, room, admission, lobby, manage):
+def cancel(db, actor, room, admission, lobby, manage, room_id):
     if not manage:
         abort(403)
     updated = _rows(db.table("scanmeet_class_rooms").update({"status": "cancelled"}).eq("id", room["id"])
                     .eq("school_id", room["school_id"]).eq("status", "scheduled"))
+    if not updated:
+        abort(409)
+    return redirect(url_for("scanmeet.rooms.index"), code=303)
+
+
+def _media_configuration():
+    if confirmed(current_app.config):
+        try:
+            return dedicated_config(current_app.config)
+        except ValueError:
+            pass
+    return None
+
+
+def _ticket_settings():
+    result = _media_configuration()
+    if result is None:
+        abort(503)
+    return result
+
+
+@rooms_bp.post("/<uuid:room_id>/start")
+@_entry(detail=True)
+@csrf_required
+def start(db, actor, room, admission, lobby, manage, room_id):
+    if admission != "host":
+        abort(403)
+    _ticket_settings()
+    try:
+        rows = _rows(db.rpc("scanmeet_start_class_room", {
+            "p_school_id": room["school_id"], "p_room_id": str(room_id), "p_host_id": actor.id,
+        }))
+    except APIError as exc:
+        conflicts = {"scanmeet_license_inactive", "scanmeet_room_unavailable",
+                     "scanmeet_session_allowance_exhausted", "scanmeet_school_room_busy"}
+        if exc.message in conflicts:
+            abort(409)
+        abort(503)
+    if not rows:
+        abort(503)
+    return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
+
+
+@rooms_bp.post("/<uuid:room_id>/ticket")
+@_entry(detail=True)
+@csrf_required
+def ticket(db, actor, room, admission, lobby, manage, room_id):
+    if admission not in {"host", "cohost", "participant"}:
+        abort(403)
+    if not room["expires_at"] or not packages.session_open(room) or not room["media_ready_at"]:
+        abort(409)
+    settings = _ticket_settings()
+    try:
+        info = issue_class_ticket(settings, str(room_id), actor.id, admission, room["expires_at"])
+    except ValueError:
+        abort(409)
+    except (RuntimeError, ImportError):
+        abort(503)
+    response = jsonify(info)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@rooms_bp.post("/<uuid:room_id>/end")
+@_entry(detail=True)
+@csrf_required
+def end(db, actor, room, admission, lobby, manage, room_id):
+    if admission != "host":
+        abort(403)
+    updated = _rows(db.table("scanmeet_class_rooms").update({
+        "status": "ending", "media_check_after": datetime.now(timezone.utc).isoformat(),
+    }).eq("id", str(room_id)).eq("school_id", actor.school_id).eq("status", "active").eq("host_id", actor.id))
     if not updated:
         abort(409)
     return redirect(url_for("scanmeet.rooms.index"), code=303)
