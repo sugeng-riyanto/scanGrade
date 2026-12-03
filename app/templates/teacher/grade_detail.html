@@ -504,7 +504,7 @@
                             <span class="w-px h-5 bg-stone-300 mx-1.5"></span>
                             <span class="text-[10px] font-extrabold text-emerald-600 mr-1"><i class="fas fa-pen mr-0.5"></i>Koreksi:</span>
                             <button type="button" class="tap-44" @click="setMode('pan')" :aria-pressed="mode === 'pan'" :class="mode === 'pan' ? 'active' : ''">
-                                <i class="fas fa-hand mr-1" aria-hidden="true"></i><span x-text="t('Geser','Scroll')">Geser</span>
+                                <i class="fas fa-hand mr-1" aria-hidden="true"></i><span>Geser</span>
                             </button>
                             <button type="button" @click="setMode('pen')" :aria-pressed="mode === 'pen'" :class="mode === 'pen' ? 'active' : ''"><i class="fas fa-pencil-alt mr-1"></i>Pena</button>
                             <button type="button" @click="setMode('eraser')" :aria-pressed="mode === 'eraser'" :class="mode === 'eraser' ? 'active' : ''"><i class="fas fa-eraser mr-1"></i>Hapus</button>
@@ -721,7 +721,7 @@
                             {% endif %}
                         </div>
 
-                        {% set photos_by_question = fb.get('paper_images', {}) or {} %}
+                        {% set photos_by_question = feedback.get('paper_images', {}) or {} %}
                         {% if submission.answers.get('_paper_submission') or photos_by_question.get('-1') or photos_by_question.get(i|string) %}
                         <a class="inline-flex min-h-[44px] items-center px-4 font-bold text-primary-700"
                            href="{{ url_for('teacher.essay_review', exam_id=exam_id, class_id=request.args.get('class_id') or 'all', question=i if photos_by_question.get(i|string) and not photos_by_question.get('-1') else '', _anchor='paper-' ~ submission.id) }}">Lihat / kelola foto jawaban</a>

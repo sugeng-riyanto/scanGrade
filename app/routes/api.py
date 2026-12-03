@@ -1432,7 +1432,9 @@ def grade_auto_save(submission_id):
     role = g.get("user_role")
     if role not in ("guru", "admin_sekolah", "super_admin"):
         return jsonify({"error": "Forbidden"}), 403
-    sub_data = supabase.table("submissions").select("id, exam_id, answers, teacher_feedback, status, is_published, penalty, student_id").eq("id", submission_id).maybe_single().execute().data
+    sub_data = row_or_none(supabase.table("submissions")
+                           .select("id, exam_id, answers, teacher_feedback, status, is_published, penalty, student_id")
+                           .eq("id", submission_id).maybe_single().execute())
     if not sub_data:
         return jsonify({"error": "Submission tidak ditemukan"}), 404
     exam = supabase.table("exams").select("teacher_id, school_id").eq("id", sub_data["exam_id"]).single().execute().data
