@@ -339,7 +339,24 @@ def _violation_outcome(supabase, exam, row, charged, penalty_info) -> dict:
 
     if not row:
         return {"locked": False}
-    if rc.decide(exam, row, charged) != rc.LOCK:
+    decision = rc.decide(exam, row, charged)
+    reason = None
+    if penalty_info.get("auto_submit"):
+        reason = "max_violations"
+    elif decision == rc.LOCK and rc.allowance_spent(exam, row):
+        reason = "resume_limit"
+    if reason and row.get("status") in ("draft", "locked_pending_resume"):
+        from app.services import deadline_service
+
+        exam_id = row["exam_id"]
+        scoring = row_or_none(
+            supabase.table("exams").select(deadline_service.EXAM_COLUMNS)
+            .eq("id", exam_id).maybe_single().execute()
+        )
+        if scoring and deadline_service.finalize_for_retraction(supabase, row, {**scoring, **exam}, reason):
+            return {"locked": False, "auto_submit": False, "redirect": "/student/results?retraction=required"}
+        return {"locked": False, "auto_submit": False}
+    if decision != rc.LOCK:
         return {"locked": False}
     if not rc.lock(supabase, row, exam, violations=charged).get("ok"):
         return {"locked": False}
@@ -435,7 +452,7 @@ def log_violation():
             # is the ladder's total, not another increment.
             try:
                 sub = supabase.table("submissions").select(
-                    "id,status,started_at,resume_limit,resume_count_used,answers"
+                    "id,exam_id,student_id,status,started_at,resume_limit,resume_count_used,answers"
                 ).eq("exam_id", exam_id).eq("student_id", g.user_id).order(
                     "created_at", desc=True).limit(1).execute()
                 if sub.data:
@@ -2846,6 +2863,12 @@ def api_list_pengumuman():
     offset = max(0, request.args.get("offset", 0, type=int))
     unread_only = request.args.get("unread_only", "false") == "true"
 
+    if request.args.get("archived") == "true":
+        query = (supabase.table("pengumuman").select("*").eq("sender_id", g.user_id)
+                 .eq("is_archived", True).order("created_at", desc=True).order("id"))
+        rows = query.offset(offset).limit(limit).execute().data or []
+        return jsonify([{**row, "is_read": True} for row in rows])
+
     try:
         read_ids = _announcement_read_ids(supabase)
         query = _announcement_inbox(supabase, "*", include_managed=not unread_only)
@@ -2990,12 +3013,11 @@ def api_update_pengumuman(pengumuman_id):
     """Edit pengumuman (title, content, expires_at)."""
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
-    role = g.get("user_role")
     try:
         p = supabase.table("pengumuman").select("id, sender_id").eq("id", pengumuman_id).single().execute().data
         if not p:
             return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
-        if p["sender_id"] != g.user_id and role != "super_admin":
+        if p["sender_id"] != g.user_id:
             return jsonify({"error": "Tidak berhak mengedit"}), 403
         data = {k: request.json[k] for k in ("title", "content", "expires_at") if k in request.json}
         if not data:
@@ -3012,18 +3034,29 @@ def api_delete_pengumuman(pengumuman_id):
     """Soft-delete pengumuman."""
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
-    role = g.get("user_role")
     try:
         p = supabase.table("pengumuman").select("id, sender_id").eq("id", pengumuman_id).single().execute().data
         if not p:
             return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
-        if p["sender_id"] != g.user_id and role != "super_admin":
+        if p["sender_id"] != g.user_id:
             return jsonify({"error": "Tidak berhak menghapus"}), 403
         supabase.table("pengumuman").update({"is_archived": True}).eq("id", pengumuman_id).execute()
-        supabase.table("pengumuman_read").delete().eq("pengumuman_id", pengumuman_id).execute()
         return jsonify({"success": True}), 200
     except Exception as e:
         return jsonify({"error": str(e)[:100]}), 500
+
+
+@api_bp.route("/pengumuman/<uuid:pengumuman_id>/restore", methods=["POST"])
+@login_required
+def api_restore_pengumuman(pengumuman_id):
+    restored = (
+        get_supabase().table("pengumuman").update({"is_archived": False})
+        .eq("id", str(pengumuman_id)).eq("sender_id", g.user_id).eq("is_archived", True)
+        .execute().data
+    )
+    if not restored:
+        return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
+    return jsonify({"success": True})
 
 
 @api_bp.route("/pengumuman/<uuid:pengumuman_id>/mark-read", methods=["POST"])
@@ -3311,6 +3344,9 @@ def api_list_pesan(percakapan_id):
             pd = supabase.table("profiles").select("id, full_name").in_("id", list(sender_ids)).execute().data or []
             profs = {p["id"]: p["full_name"] for p in pd}
         for m in msgs:
+            if m.get("is_deleted"):
+                m["content"] = ""
+                m["media_urls"] = []
             m["sender_name"] = profs.get(m["sender_id"], m["sender_id"][:8])
         return jsonify({"pesan": msgs})
     except Exception as e:
@@ -3366,18 +3402,30 @@ def api_delete_pesan(pesan_id):
     supabase = get_supabase()
     pesan_id = str(pesan_id)
     uid = g.user_id
-    role = g.get("user_role")
     try:
         m = supabase.table("pesan").select("id, sender_id").eq("id", pesan_id).single().execute().data
         if not m:
             return jsonify({"error": "Pesan tidak ditemukan"}), 404
-        if m["sender_id"] != uid and role != "super_admin":
+        if m["sender_id"] != uid:
             return jsonify({"error": "Tidak berhak menghapus"}), 403
         now = datetime.now(timezone.utc).isoformat()
         supabase.table("pesan").update({"is_deleted": True, "deleted_at": now}).eq("id", pesan_id).execute()
         return jsonify({"success": True}), 200
     except Exception as e:
         return jsonify({"error": str(e)[:100]}), 500
+
+
+@api_bp.route("/pesan/<uuid:pesan_id>/restore", methods=["POST"])
+@login_required
+def api_restore_pesan(pesan_id):
+    restored = (
+        get_supabase().table("pesan").update({"is_deleted": False, "deleted_at": None})
+        .eq("id", str(pesan_id)).eq("sender_id", g.user_id).eq("is_deleted", True)
+        .execute().data
+    )
+    if not restored:
+        return jsonify({"error": "Pesan tidak ditemukan"}), 404
+    return jsonify({"success": True})
 
 
 # ═══════════════════════════════════════════════════════════

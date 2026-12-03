@@ -12,6 +12,7 @@
     pengumumanList: [],
     unreadPengumuman: 0,
     announcementError: false,
+    archivedAnnouncements: false,
     receiptError: false,
     readStatusError: false,
     hasMoreAnnouncements: false,
@@ -112,7 +113,7 @@
         this.announcementError = false;
         const offset = append ? this.pengumumanList.length : 0;
         try {
-            const response = await fetch('/api/pengumuman?limit=50&offset=' + offset);
+            const response = await fetch('/api/pengumuman?limit=50&offset=' + offset + '&archived=' + this.archivedAnnouncements);
             if (!response.ok) throw new Error();
             const items = await response.json();
             this.pengumumanList = append ? this.pengumumanList.concat(items) : items;
@@ -189,7 +190,7 @@
         this.readStatus = null;
         this.receiptError = false;
         this.$refs.pengumumanDetailModal.classList.remove('hidden');
-        if (item.sender_id === this.userId || this.userRole === 'super_admin') {
+        if (!item.is_archived && (item.sender_id === this.userId || this.userRole === 'super_admin')) {
             this.fetchReadStatus(item.id);
         }
         if (!item.is_read) this.markAnnouncementRead(item);
@@ -248,6 +249,17 @@
                 }
             })
             .catch(() => {});
+    },
+
+    async restoreAnnouncement(item) {
+        try {
+            const result = await fetch('/api/pengumuman/' + item.id + '/restore', {method: 'POST'});
+            if (!result.ok) throw new Error();
+            this.$refs.pengumumanDetailModal.classList.add('hidden');
+            this.fetchPengumuman();
+        } catch {
+            alert(this.t('Pengumuman gagal dipulihkan.','Could not restore the announcement.'));
+        }
     },
 
     fetchReadStatus(id) {
@@ -437,6 +449,25 @@
         return this.contacts.find(c => c.conversation_id === id);
     },
 
+    async updateMessage(msg, restoring = false) {
+        const content = restoring ? null : prompt(this.t('Edit pesan','Edit message'), msg.content)?.trim();
+        if (!restoring && (!content || content === msg.content)) return;
+        const url = '/api/pesan/' + msg.id + (restoring ? '/restore' : '');
+        const options = restoring ? {method: 'POST'} : {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({content}),
+        };
+        try {
+            const result = await fetch(url, options);
+            if (!result.ok) throw new Error();
+            this.fetchPesan(this.selectedPercakapan, true);
+            this.fetchContacts();
+        } catch {
+            alert(this.t('Pesan gagal diperbarui.','Could not update the message.'));
+        }
+    },
+
     deletePesan(id) {
         if (!confirm(this.t('Hapus pesan ini?','Delete this message?'))) return;
         fetch('/api/pesan/' + id, {method:'DELETE'})
@@ -501,6 +532,9 @@
             </button>
         </template>
 
+        <button x-show="userRole !== 'murid'" type="button" class="mb-3 text-sm font-bold text-primary-700"
+                @click="archivedAnnouncements = !archivedAnnouncements; fetchPengumuman()"
+                x-text="archivedAnnouncements ? t('Lihat pengumuman aktif','View active announcements') : t('Lihat arsip saya','View my archive')"></button>
         <div class="space-y-3">
             <p x-show="announcementError" role="alert" class="text-sm text-red-600">
                 <span x-text="t('Pengumuman gagal dimuat.','Could not load announcements.')"></span>
@@ -605,6 +639,8 @@
                                     <template x-if="msg.sender_id === userId">
                                         <i class="text-[11px] fa-regular fa-circle-check" :class="msg.is_read ? 'text-[#53bdeb]' : 'text-[#8696a0]'"></i>
                                     </template>
+                                    <button x-show="msg.sender_id === userId && !msg.is_deleted" type="button" @click="updateMessage(msg)" class="text-xs text-primary-700" x-text="t('Edit','Edit')"></button>
+                                    <button x-show="msg.sender_id === userId && msg.is_deleted" type="button" @click="updateMessage(msg, true)" class="text-xs text-primary-700" x-text="t('Pulihkan','Restore')"></button>
                                     <button x-show="msg.sender_id === userId && !msg.is_deleted" @click="deletePesan(msg.id)" class="text-[11px] text-surface-300 hover:text-red-400 ml-1">&times;</button>
                                 </div>
                             </div>
@@ -740,7 +776,7 @@
             <p x-show="readStatusError" role="alert" class="mt-2 text-sm text-red-600" x-text="t('Statistik pembaca gagal dimuat.','Could not load reader statistics.')"></p>
 
             <!-- Read Status Button (sender or super_admin) -->
-            <div x-show="selectedPengumuman?.sender_id === userId || userRole === 'super_admin'" class="mt-3">
+            <div x-show="!selectedPengumuman?.is_archived && (selectedPengumuman?.sender_id === userId || userRole === 'super_admin')" class="mt-3">
                 <button @click="fetchReadStatus(selectedPengumuman.id)" class="w-full px-3 py-2 bg-primary-50 text-primary-700 hover:bg-primary-100 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5">
                     <i class="fas fa-chart-pie"></i> <span x-text="t('Lihat Status Bacaan','See who has read it')"></span>
                 </button>
@@ -797,7 +833,11 @@
             </div>
             </template>
 
-            <div x-show="selectedPengumuman?.sender_id === userId || userRole === 'super_admin'" class="mt-4 pt-3 border-t border-surface-100 flex gap-2">
+            <button x-show="selectedPengumuman?.sender_id === userId && selectedPengumuman?.is_archived"
+                    type="button" @click="restoreAnnouncement(selectedPengumuman)" class="mt-4 text-sm font-bold text-primary-700"
+                    x-text="t('Pulihkan pengumuman','Restore announcement')"></button>
+
+            <div x-show="selectedPengumuman?.sender_id === userId && !selectedPengumuman?.is_archived" class="mt-4 pt-3 border-t border-surface-100 flex gap-2">
                 <button @click="openEditPengumuman(selectedPengumuman)" class="flex-1 px-3 py-2 bg-primary-50 text-primary-700 hover:bg-primary-100 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1">
                     <i class="fas fa-pen"></i><span x-text="t('Edit','Edit')"></span>
                 </button>

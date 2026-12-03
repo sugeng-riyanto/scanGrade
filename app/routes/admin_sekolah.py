@@ -4109,6 +4109,14 @@ Dicetak: {paid_at} &mdash; Terima kasih telah menggunakan ScanGrade.
     return resp
 
 
+@admin_sekolah_bp.route("/retractions")
+@admin_sekolah_required
+def retraction_requests():
+    from app.routes.teacher import retraction_requests as render_queue
+
+    return render_queue()
+
+
 @admin_sekolah_bp.route("/comms")
 @admin_sekolah_required
 def admin_comms():

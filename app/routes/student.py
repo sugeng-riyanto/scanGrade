@@ -625,6 +625,18 @@ def take_exam(exam_id):
         flash(reason, "error")
         return redirect("/student/exams")
 
+    # Check if student already reached max attempts (exclude draft + retracted)
+    max_attempts = exam.get("max_attempts", 1)
+    try:
+        existing = supabase.table("submissions").select("id,automatic_reason:answers->>_auto_submit_reason", count="exact").eq("exam_id", exam_id).eq("student_id", g.user_id).in_("status", ["submitted", "graded", "published"]).execute()
+        if any(row.get("automatic_reason") in ("max_violations", "resume_limit") for row in existing.data or []):
+            return redirect("/student/results?retraction=required")
+        attempt_count = existing.count or 0
+        if attempt_count >= max_attempts:
+            flash(f"Anda sudah mencapai batas maksimal {max_attempts}x mengerjakan ujian ini", "error")
+            return redirect("/student/exams")
+    except Exception:
+        pass
     # ── Safe Exam Browser ────────────────────────────────────────────────────
     # A gated paper opens only in a client running *this* exam's config. SEB sends
     # `X-SafeExamBrowser-ConfigKeyHash` = SHA256(absolute URL + Config Key), and the
@@ -661,16 +673,6 @@ def take_exam(exam_id):
                 "SEB refused: exam %s without a matching Config Key or claim", exam_id)
             return redirect(url_for("seb.js_claim", exam_id=exam_id))
 
-    # Check if student already reached max attempts (exclude draft + retracted)
-    max_attempts = exam.get("max_attempts", 1)
-    try:
-        existing = supabase.table("submissions").select("id", count="exact").eq("exam_id", exam_id).eq("student_id", g.user_id).in_("status", ["submitted", "graded", "published"]).execute()
-        attempt_count = existing.count or 0
-        if attempt_count >= max_attempts:
-            flash(f"Anda sudah mencapai batas maksimal {max_attempts}x mengerjakan ujian ini", "error")
-            return redirect("/student/exams")
-    except Exception:
-        pass
     # Ensure anti-cheat defaults (handle missing columns or NULL values)
     ac_defaults = {
         "anti_cheat_enabled": True,
@@ -986,6 +988,16 @@ def resume_locked_exam(exam_id):
                         "message_key": rc.reason_key(rc.NOT_LOCKED)})
 
     out = rc.unlock(supabase, row, exam, student_id=g.user_id, code=code)
+    if out.get("reason") == rc.LIMIT_REACHED:
+        from app.services import deadline_service
+
+        scoring = row_or_none(
+            supabase.table("exams").select(deadline_service.EXAM_COLUMNS)
+            .eq("id", exam_id).maybe_single().execute()
+        )
+        if scoring and deadline_service.finalize_for_retraction(supabase, row, {**scoring, **exam}, "resume_limit"):
+            return jsonify({"ok": False, "redirect": "/student/results?retraction=required"})
+
     if out.get("action") == rc.FINALIZE:
         try:
             from app.services import deadline_service

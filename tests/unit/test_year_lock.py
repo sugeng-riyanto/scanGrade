@@ -177,6 +177,8 @@ EXEMPT = {
     "api_bp /students/import": "creates roster accounts from a spreadsheet",
     "api_bp /pengumuman": "an announcement, not a year's marks",
     "api_bp /pengumuman/<uuid:pengumuman_id>": "an announcement",
+    "api_bp /pengumuman/<uuid:pengumuman_id>/restore": "an announcement archive",
+    "api_bp /pesan/<uuid:pesan_id>/restore": "a conversation message",
     "api_bp /pengumuman/<uuid:pengumuman_id>/mark-read": "an announcement's read receipt",
     "api_bp /percakapan": "a conversation",
     "api_bp /percakapan/<uuid:percakapan_id>": "a conversation",

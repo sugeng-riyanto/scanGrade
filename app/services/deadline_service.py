@@ -253,6 +253,32 @@ def finalize_expired(supabase, row, exam, now=None):
     return payload
 
 
+def finalize_for_retraction(supabase, row, exam, reason):
+    """Submit the saved answers when the school's anti-cheat allowance is spent."""
+    if not row or row.get("status") not in OPEN_STATUSES:
+        return False
+    for _ in range(3):
+        ended_at = _now()
+        payload = _closed_payload(supabase, row, exam, ended_at)
+        answers = payload["answers"] if isinstance(payload["answers"], dict) else {}
+        revision = answers.get("_rev")
+        payload["answers"] = {**answers, "_auto_submit_reason": reason}
+        update = supabase.table("submissions").update(payload).eq("id", row["id"]).eq("status", row["status"])
+        if revision is None:
+            update = update.is_("answers->>_rev", "null")
+        else:
+            update = update.eq("answers->>_rev", str(revision))
+        if update.execute().data:
+            _record_finalized(supabase, row, ended_at)
+            row.update(payload)
+            return True
+        latest = attempt_status.sitting_row(supabase, row["exam_id"], row["student_id"])
+        if not latest or latest.get("id") != row["id"] or latest.get("status") not in OPEN_STATUSES:
+            return False
+        row.update(latest)
+    return False
+
+
 def _record_finalized(supabase, row, ended_at, *, by_clock=False):
     """One `attempt_finalized` event. Lazy import, best-effort.
 
