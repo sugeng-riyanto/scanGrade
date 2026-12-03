@@ -38,3 +38,34 @@ school devices. Exercise multilingual printed OCR and mixed handwriting, then
 check that the grading ZIP contains the unchanged originals and reviewed
 Markdown with correct scope. The normal signed isolated performance gate
 still governs promotion to production.
+
+### Read-only operator preflight
+
+Run this with the same executable path and Tesseract language-data configuration
+as the ScanGrade service. On an isolated host while setting up OCR:
+
+```sh
+python deploy/check_essay_release.py --ocr-only
+```
+
+On the release host, once the authorized isolated runner has produced and the
+operator has imported signed evidence for the exact candidate:
+
+```sh
+python deploy/check_essay_release.py --candidate <full-40-character-candidate-sha>
+```
+
+A language must report `loads`, not merely appear in a list. The full check
+must also report `isolated_evidence: verified`. The checker uses the installed
+verifier and exits nonzero when any selected check fails. It cannot create
+evidence, start a deployment, or make public requests. `--ocr-only` verifies
+only that models load. It does not establish recognition accuracy or production
+readiness. Use the SHA the release runner is actually verifying, not an earlier
+PR-head SHA whose code was later merged differently.
+
+If evidence is missing or rejected, keep production on the last healthy
+release. Follow the [isolated performance runbook](ISOLATED_PERFORMANCE_GATE_PROPOSAL.md)
+rather than relaxing the gate or running a capacity probe against production.
+After normal deployment, check that `/health` reports the expected full
+commit and a uniform worker set. If planned exams or the quiet window block
+changes, leave the normal freeze in place.
