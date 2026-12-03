@@ -8,12 +8,17 @@
     activeTab: 'chat',
     userId: '{{ g.user_id }}',
     userRole: '{{ g.user_role }}',
-    userName: '{{ g.user_name or g.user_email }}',
+    userName: {{ (g.user_name or g.user_email)|default('', true)|tojson|forceescape }},
     pengumumanList: [],
     unreadPengumuman: 0,
+    announcementError: false,
+    receiptError: false,
+    readStatusError: false,
+    hasMoreAnnouncements: false,
     chatUnreadCount: 0,
     tzOffset: {{ tz_offset }},
     pollTimer: null,
+    announcementTimer: null,
     muted: localStorage.getItem('sg_chat_muted') === 'true',
     showCreatePengumuman: false,
     formTitle: '',
@@ -42,11 +47,26 @@
 
     init() {
         this.fetchPengumuman();
-        this.fetchUnreadCount();
+        this.fetchUnreadCount().then(count => {
+            if (count > 0 && !this.selectedPercakapan && !this.searchChat) {
+                this.activeTab = 'announcements';
+                this.stopPolling();
+            }
+        });
+        this.announcementTimer = setInterval(() => {
+            if (!document.hidden) this.fetchUnreadCount();
+        }, 30000);
         if (this.activeTab === 'chat') this.startPolling();
         if ('Notification' in window && Notification.permission === 'default') {
             Notification.requestPermission();
         }
+    },
+
+    destroy() {
+        clearInterval(this.announcementTimer);
+        this.stopPolling();
+        this._readPieChart?.destroy();
+        this._readBarChart?.destroy();
     },
 
     startPolling() {
@@ -58,7 +78,6 @@
         if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; }
     },
     pollNow() {
-        this.fetchUnreadCount();
         this.fetchPercakapanSilent();
         if (this.selectedPercakapan) {
             this.fetchPesan(this.selectedPercakapan, true);
@@ -87,21 +106,32 @@
         return local.toISOString().substring(0, 16).replace('T', ' ');
     },
 
-    fetchPengumuman() {
+    async fetchPengumuman(append = false) {
+        if (this.loading) return;
         this.loading = true;
-        fetch('/api/pengumuman?limit=50')
-            .then(r => r.json())
-            .then(d => {
-                this.pengumumanList = d || [];
-                this.loading = false;
-            })
-            .catch(() => { this.loading = false; });
+        this.announcementError = false;
+        const offset = append ? this.pengumumanList.length : 0;
+        try {
+            const response = await fetch('/api/pengumuman?limit=50&offset=' + offset);
+            if (!response.ok) throw new Error();
+            const items = await response.json();
+            this.pengumumanList = append ? this.pengumumanList.concat(items) : items;
+            this.hasMoreAnnouncements = items.length === 50;
+        } catch {
+            this.announcementError = true;
+        } finally {
+            this.loading = false;
+        }
     },
-    fetchUnreadCount() {
-        fetch('/api/pengumuman/unread-count')
-            .then(r => r.json())
-            .then(d => { this.unreadPengumuman = d.unread_count || 0; })
-            .catch(() => {});
+    async fetchUnreadCount() {
+        try {
+            const response = await fetch('/api/pengumuman/unread-count');
+            if (!response.ok) return;
+            const data = await response.json();
+            this.unreadPengumuman = data.unread_count;
+            this.$dispatch('sg-announcement-count', data.unread_count);
+            return data.unread_count;
+        } catch {}
     },
 
     fetchClasses() {
@@ -157,12 +187,26 @@
         this.selectedPengumuman = item;
         this.showReadStatus = false;
         this.readStatus = null;
-        fetch('/api/pengumuman/' + item.id + '/mark-read', {method:'POST'}).catch(() => {});
-        if (!item.is_read) {
-            item.is_read = true;
-            this.unreadPengumuman = Math.max(0, this.unreadPengumuman - 1);
-        }
+        this.receiptError = false;
         this.$refs.pengumumanDetailModal.classList.remove('hidden');
+        if (item.sender_id === this.userId || this.userRole === 'super_admin') {
+            this.fetchReadStatus(item.id);
+        }
+        if (!item.is_read) this.markAnnouncementRead(item);
+    },
+
+    async markAnnouncementRead(item) {
+        this.receiptError = false;
+        try {
+            const response = await fetch('/api/pengumuman/' + item.id + '/mark-read', {method:'POST'});
+            if (!response.ok) throw new Error();
+            item.is_read = true;
+            const listed = this.pengumumanList.find(row => row.id === item.id);
+            if (listed) listed.is_read = true;
+            this.fetchUnreadCount();
+        } catch {
+            if (this.selectedPengumuman?.id === item.id) this.receiptError = true;
+        }
     },
 
     editPengumuman() {
@@ -196,6 +240,7 @@
             .then(d => {
                 if (d.success) {
                     this.pengumumanList = this.pengumumanList.filter(p => p.id !== id);
+                    this.fetchUnreadCount();
                     if (this.selectedPengumuman && this.selectedPengumuman.id === id) {
                         this.selectedPengumuman = null;
                         this.$refs.pengumumanDetailModal.classList.add('hidden');
@@ -206,16 +251,18 @@
     },
 
     fetchReadStatus(id) {
+        this.readStatusError = false;
         this.readStatus = null;
         this.showReadStatus = true;
         fetch('/api/pengumuman/' + id + '/read-status')
             .then(r => r.json())
             .then(d => {
-                if (d.error) return;
+                if (d.error) throw new Error();
+                if (this.selectedPengumuman?.id !== id) return;
                 this.readStatus = d;
                 this.$nextTick(() => {
                     setTimeout(() => {
-                        if (d.total_target === 0) return;
+                        if (this.selectedPengumuman?.id !== id || d.total_target === 0) return;
                         const C = window.Chart;
                         if (!C) return;
                         if (this._readPieChart) { this._readPieChart.destroy(); }
@@ -271,7 +318,7 @@
                     }, 300);
                 });
             })
-            .catch(() => {});
+            .catch(() => { if (this.selectedPengumuman?.id === id) this.readStatusError = true; });
     },
 
     fetchContacts() {
@@ -440,14 +487,14 @@
             <i class="fas fa-comments mr-1.5"></i>Chat
             <template x-if="chatUnreadCount > 0"><span class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full" x-text="chatUnreadCount"></span></template>
         </button>
-        <button @click="activeTab='pengumuman'; stopPolling()" :class="activeTab==='pengumuman' ? 'bg-white shadow-sm text-primary-600' : 'text-surface-500'" class="flex-1 py-2.5 text-sm font-bold rounded-lg text-center transition relative">
-            <i class="fas fa-bullhorn mr-1.5"></i><span x-text="t('Pengumuman','Announcements')"></span>
-            <template x-if="unreadPengumuman > 0"><span class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full" x-text="unreadPengumuman"></span></template>
+        <button @click="activeTab='announcements'; stopPolling(); fetchPengumuman(); fetchUnreadCount()" :class="activeTab==='announcements' ? 'bg-white shadow-sm text-primary-600' : 'text-surface-500'" class="flex-1 py-2.5 text-sm font-bold rounded-lg text-center transition relative">
+            <i class="fas fa-bullhorn mr-1.5" aria-hidden="true"></i><span x-text="t('Pengumuman','Announcements')"></span>
+            <template x-if="unreadPengumuman > 0"><span class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full" :aria-label="unreadPengumuman + ' ' + t('pengumuman belum dibaca','unread announcements')" x-text="unreadPengumuman"></span></template>
         </button>
     </div>
 
     <!-- PENGUMUMAN TAB -->
-    <div x-show="activeTab==='pengumuman'">
+    <div x-show="activeTab==='announcements'">
         <template x-if="userRole !== 'murid'">
             <button @click="showCreatePengumuman=true" class="w-full mb-4 px-4 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-bold text-sm shadow-lg transition flex items-center justify-center gap-2">
                 <i class="fas fa-plus-circle"></i><span x-text="t('Buat Pengumuman','New Announcement')"></span>
@@ -455,12 +502,16 @@
         </template>
 
         <div class="space-y-3">
-            <div x-show="pengumumanList.length===0 && !loading" class="text-center py-12 text-surface-400">
+            <p x-show="announcementError" role="alert" class="text-sm text-red-600">
+                <span x-text="t('Pengumuman gagal dimuat.','Could not load announcements.')"></span>
+                <button type="button" class="underline" @click="fetchPengumuman()" x-text="t('Coba lagi','Try again')"></button>
+            </p>
+            <div x-show="pengumumanList.length===0 && !loading && !announcementError" class="text-center py-12 text-surface-400">
                 <i class="fas fa-bullhorn text-4xl mb-3"></i>
                 <p class="text-sm font-bold" x-text="t('Belum ada pengumuman','No announcements yet')"></p>
             </div>
             <template x-for="item in pengumumanList" :key="item.id">
-                <div @click="openPengumuman(item)" class="bg-white rounded-2xl p-4 shadow-sm border border-surface-100 cursor-pointer hover:shadow-md transition relative">
+                <div role="button" tabindex="0" @keydown.enter.prevent="openPengumuman(item)" @keydown.space.prevent="openPengumuman(item)" @click="openPengumuman(item)" class="bg-white rounded-2xl p-4 shadow-sm border border-surface-100 cursor-pointer hover:shadow-md transition relative">
                     <div class="flex justify-between items-start">
                         <h3 class="font-bold text-surface-800 text-sm" x-text="item.title"></h3>
                         <span x-show="!item.is_read" class="w-2.5 h-2.5 bg-red-500 rounded-full mt-1 shrink-0"></span>
@@ -472,6 +523,7 @@
                     </div>
                 </div>
             </template>
+            <button x-show="hasMoreAnnouncements" type="button" :disabled="loading" @click="fetchPengumuman(true)" class="w-full py-2 text-sm font-bold text-primary-700" x-text="t('Muat lagi','Load more')"></button>
         </div>
     </div>
 
@@ -679,9 +731,11 @@
                 <span x-text="selectedPengumuman?.sender_name || ''"></span>
                 <span x-text="formatDateTime(selectedPengumuman?.created_at)"></span>
             </div>
-            <div x-show="selectedPengumuman?.read_by_count > 0" class="mt-2 text-xs text-surface-400">
-                <i class="fas fa-eye mr-1"></i><span x-text="t('Dibaca','Read by')"></span> <span x-text="selectedPengumuman?.read_by_count || 0"></span> <span x-text="t('orang','people')"></span>
-            </div>
+            <p x-show="receiptError" role="alert" class="mt-2 text-sm text-red-600">
+                <span x-text="t('Status dibaca gagal disimpan.','Could not save read status.')"></span>
+                <button type="button" class="underline" @click="markAnnouncementRead(selectedPengumuman)" x-text="t('Coba lagi','Try again')"></button>
+            </p>
+            <p x-show="readStatusError" role="alert" class="mt-2 text-sm text-red-600" x-text="t('Statistik pembaca gagal dimuat.','Could not load reader statistics.')"></p>
 
             <!-- Read Status Button (sender or super_admin) -->
             <div x-show="selectedPengumuman?.sender_id === userId || userRole === 'super_admin'" class="mt-3">
@@ -691,7 +745,8 @@
             </div>
 
             <!-- Read Status Panel -->
-            <div x-show="showReadStatus && readStatus" class="mt-4 p-4 bg-surface-50 rounded-xl border border-surface-100">
+            <template x-if="showReadStatus && readStatus">
+            <div class="mt-4 p-4 bg-surface-50 rounded-xl border border-surface-100">
                 <div x-show="readStatus && readStatus.total_target > 0">
                     <div>
                         <div class="flex items-center justify-between mb-3 text-xs font-bold text-surface-600">
@@ -738,6 +793,7 @@
                     <p class="text-xs text-surface-400 text-center py-4" x-text="t('Tidak ada data penerima.','No recipient data.')"></p>
                 </div>
             </div>
+            </template>
 
             <div x-show="selectedPengumuman?.sender_id === userId || userRole === 'super_admin'" class="mt-4 pt-3 border-t border-surface-100 flex gap-2">
                 <button @click="openEditPengumuman(selectedPengumuman)" class="flex-1 px-3 py-2 bg-primary-50 text-primary-700 hover:bg-primary-100 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1">

@@ -2684,24 +2684,89 @@ def ai_suggestion_batch(batch_id):
 # PENGUMUMAN (Broadcast Notifications)
 # ═══════════════════════════════════════════════════════════
 
+def _announcement_recipient(announcement):
+    """Match the current user's role and audience scope."""
+    if announcement["target_role"] != g.get("user_role"):
+        return False
+    school_id = announcement.get("school_id")
+    if school_id is None:
+        if announcement.get("sender_role") != "super_admin":
+            return False
+    elif school_id != g.get("user_school_id"):
+        return False
+    class_id = announcement.get("class_id")
+    if class_id and class_id != g.get("user_class_id"):
+        return False
+    specific = announcement.get("specific_recipients")
+    return specific is None or g.user_id in specific
+
+
+def _announcement_manager(announcement):
+    return announcement["sender_id"] == g.user_id or g.get("user_role") == "super_admin"
+
+
+def _announcement_active(announcement):
+    expires = announcement.get("expires_at")
+    if announcement.get("is_archived"):
+        return False
+    if not expires:
+        return True
+    deadline = datetime.fromisoformat(expires)
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    return deadline > datetime.now(timezone.utc)
+
+
+def _announcement_pages(query):
+    page_size = 200
+    offset = 0
+    while True:
+        rows = query.limit(page_size).offset(offset).execute().data or []
+        yield from rows
+        if len(rows) < page_size:
+            return
+        offset += page_size
+
+
+def _announcement_inbox(supabase, columns, *, include_managed=False):
+    query = supabase.table("pengumuman").select(columns).is_("is_archived", "false")
+    role = g.get("user_role")
+    if include_managed and role == "super_admin":
+        return query
+    school_id = g.get("user_school_id")
+    global_scope = "and(school_id.is.null,sender_role.eq.super_admin)"
+    scope = f"or(school_id.eq.{school_id},{global_scope})" if school_id else global_scope
+    if include_managed:
+        return query.or_(f"and(target_role.eq.{role},{scope}),sender_id.eq.{g.user_id}")
+    return query.eq("target_role", role).or_(scope)
+
+
+def _announcement_read_ids(supabase):
+    query = supabase.table("pengumuman_read").select("pengumuman_id").eq("reader_id", g.user_id)
+    return {row["pengumuman_id"] for row in _announcement_pages(query.order("pengumuman_id"))}
+
+
+_ANNOUNCEMENT_SCOPE = "id,sender_id,sender_role,target_role,school_id,class_id,specific_recipients,is_archived,expires_at"
+
+
 @api_bp.route("/pengumuman/unread-count", methods=["GET"])
 @login_required
 def api_pengumuman_unread_count():
-    """Get unread pengumuman count for current user."""
+    """Count unread announcements addressed to this user."""
     supabase = get_supabase()
     try:
-        result = supabase.rpc("get_unread_pengumuman_count", {"user_id": g.user_id}).execute()
-        return jsonify({"unread_count": result.data or 0})
+        read_ids = _announcement_read_ids(supabase)
+        query = _announcement_inbox(supabase, _ANNOUNCEMENT_SCOPE).order("id")
+        unread = sum(
+            announcement["id"] not in read_ids
+            and _announcement_active(announcement)
+            and _announcement_recipient(announcement)
+            for announcement in _announcement_pages(query)
+        )
+        return jsonify({"unread_count": unread})
     except Exception:
-        try:
-            res = supabase.table("pengumuman_read").select("pengumuman_id", count="exact").eq("reader_id", g.user_id).execute()
-            read_ids = set(r["pengumuman_id"] for r in (res.data or []))
-            role = g.get("user_role")
-            all_p = supabase.table("pengumuman").select("id").eq("target_role", role).is_("is_archived", "false").execute().data or []
-            unread = sum(1 for p in all_p if p["id"] not in read_ids)
-            return jsonify({"unread_count": unread})
-        except Exception:
-            return jsonify({"unread_count": 0})
+        current_app.logger.exception("Could not count unread announcements")
+        return jsonify({"error": "Could not load announcements"}), 503
 
 
 @api_bp.route("/pengumuman", methods=["POST"])
@@ -2735,9 +2800,7 @@ def api_create_pengumuman():
         return jsonify({"error": f"Anda tidak bisa mengirim pengumuman ke {target_role}"}), 403
     if role in ("admin_sekolah", "guru"):
         school_id = g.get("user_school_id")
-        # Without a school this row would be written with school_id NULL, which no
-        # reader's school filter matches -- silently invisible rather than a leak.
-        # Say so instead of pretending it was sent.
+        # Global delivery is reserved for Super Admin.
         if not school_id:
             return jsonify({"error": "Akun Anda belum terhubung ke sekolah, pengumuman tidak bisa dikirim"}), 400
 
@@ -2779,74 +2842,32 @@ def api_create_pengumuman():
 def api_list_pengumuman():
     """List pengumuman for current user."""
     supabase = get_supabase()
-    role = g.get("user_role")
-    uid = g.user_id
-    limit = min(int(request.args.get("limit", 20)), 100)
-    offset = int(request.args.get("offset", 0))
+    limit = max(1, min(request.args.get("limit", 20, type=int), 100))
+    offset = max(0, request.args.get("offset", 0, type=int))
     unread_only = request.args.get("unread_only", "false") == "true"
 
     try:
-        school_id = g.get("user_school_id")
-
-        # Super admin sees ALL pengumuman; others see targeted at their role OR sent by them
-        if role == "super_admin":
-            query = supabase.table("pengumuman").select("*").is_("is_archived", "false")
-        else:
-            query = supabase.table("pengumuman").select("*").is_("is_archived", "false").or_("target_role.eq." + role + ",sender_id.eq." + uid)
-
-        # School scope filter (skip for super_admin).
-        #
-        # This used to probe the column and fall back to `.eq("school_id", 1)`,
-        # the single value a legacy INT column accepted. Two ways that leaked
-        # across tenants: the fallback matched *every* school's announcement, and
-        # it also misfired on a correct empty result (`if not probe` is True when
-        # a school simply has no announcements yet). Migration 024 retyped the
-        # column to uuid, so the scope is applied directly and unconditionally.
-        if school_id and role != "super_admin":
-            query = query.eq("school_id", school_id)
-
-        data = query.order("created_at", desc=True).limit(limit).offset(offset).execute().data or []
-    except Exception as e:
-        # Swallowing this silently made a transient database error look exactly
-        # like "this school has no announcements" -- and it hid a real one while
-        # this very fix was being verified. Still fails soft (announcements are
-        # not worth a 500), but no longer invisibly.
-        # Read the school from `g`, not the local: the exception may have been
-        # raised before `school_id` was assigned, and this handler must not be
-        # the thing that turns a soft failure into a 500.
-        current_app.logger.warning("pengumuman list failed for school=%s: %s",
-                                   g.get("user_school_id"), e)
-        data = []
-
-    read_ids = set()
-    try:
-        pr = supabase.table("pengumuman_read").select("pengumuman_id").eq("reader_id", uid).execute().data or []
-        read_ids = set(r["pengumuman_id"] for r in pr)
+        read_ids = _announcement_read_ids(supabase)
+        query = _announcement_inbox(supabase, "*", include_managed=not unread_only)
+        result = []
+        for announcement in _announcement_pages(query.order("created_at", desc=True).order("id")):
+            addressed = _announcement_active(announcement) and _announcement_recipient(announcement)
+            unread = addressed and announcement["id"] not in read_ids
+            if unread_only:
+                if not unread:
+                    continue
+            elif not addressed and not _announcement_manager(announcement):
+                continue
+            if offset:
+                offset -= 1
+                continue
+            result.append({**announcement, "is_read": not unread})
+            if len(result) == limit:
+                break
+        return jsonify(result)
     except Exception:
-        pass
-
-    # Filter by specific_recipients if column exists & populated
-    try:
-        data = [p for p in data if p.get("specific_recipients") is None or uid in p["specific_recipients"]]
-    except Exception:
-        pass
-
-    result = []
-    for p in data:
-        if unread_only and p["id"] in read_ids:
-            continue
-        try:
-            rc = supabase.table("pengumuman_read").select("id", count="exact").eq("pengumuman_id", p["id"]).execute()
-            read_by_count = rc.count or 0
-        except Exception:
-            read_by_count = 0
-        result.append({
-            **p,
-            "is_read": p["id"] in read_ids,
-            "read_by_count": read_by_count,
-        })
-
-    return jsonify(result)
+        current_app.logger.exception("Could not load announcements")
+        return jsonify({"error": "Could not load announcements"}), 503
 
 
 @api_bp.route("/pengumuman/classes", methods=["GET"])
@@ -2896,25 +2917,16 @@ def api_get_pengumuman(pengumuman_id):
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
     try:
-        p = supabase.table("pengumuman").select("*").eq("id", pengumuman_id).single().execute().data
-        if not p:
+        p = row_or_none(supabase.table("pengumuman").select("*").eq("id", pengumuman_id).maybe_single().execute())
+        if not p or p.get("is_archived"):
             return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
-        # Check access
-        role = g.get("user_role")
-        if p["target_role"] != role and p["sender_id"] != g.user_id and role != "super_admin":
+        addressed = _announcement_active(p) and _announcement_recipient(p)
+        if not addressed and not _announcement_manager(p):
             return jsonify({"error": "Tidak berhak mengakses"}), 403
-        readers = supabase.table("pengumuman_read").select("reader_id, read_at").eq("pengumuman_id", pengumuman_id).execute().data or []
-        reader_ids = [r["reader_id"] for r in readers]
-        enriched = []
-        if reader_ids:
-            profs = supabase.table("profiles").select("id, full_name").in_("id", reader_ids).execute().data or []
-            prof_map = {pr["id"]: pr["full_name"] for pr in profs}
-            for r in readers:
-                enriched.append({"id": r["reader_id"], "full_name": prof_map.get(r["reader_id"], r["reader_id"][:8]), "read_at": r["read_at"]})
-        is_read = any(r["reader_id"] == g.user_id for r in readers)
-        return jsonify({**p, "is_read": is_read, "read_by_count": len(enriched), "readers": enriched})
-    except Exception as e:
-        return jsonify({"error": str(e)[:100]}), 500
+        return jsonify({**p, "is_read": not addressed or pengumuman_id in _announcement_read_ids(supabase)})
+    except Exception:
+        current_app.logger.exception("Could not load announcement")
+        return jsonify({"error": "Could not load announcement"}), 503
 
 
 @api_bp.route("/pengumuman/<uuid:pengumuman_id>/read-status", methods=["GET"])
@@ -2924,39 +2936,26 @@ def api_pengumuman_read_status(pengumuman_id):
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
     try:
-        p = supabase.table("pengumuman").select("*").eq("id", pengumuman_id).single().execute().data
-        if not p:
+        p = row_or_none(supabase.table("pengumuman").select(_ANNOUNCEMENT_SCOPE)
+                        .eq("id", pengumuman_id).maybe_single().execute())
+        if not p or p.get("is_archived"):
             return jsonify({"error": "Not found"}), 404
-        if p["sender_id"] != g.user_id and g.get("user_role") != "super_admin":
+        if not _announcement_manager(p):
             return jsonify({"error": "Forbidden"}), 403
 
-        # Get all readers
-        reads = supabase.table("pengumuman_read").select("reader_id, read_at").eq("pengumuman_id", pengumuman_id).execute().data or []
-        read_ids = set(r["reader_id"] for r in reads)
+        read_query = supabase.table("pengumuman_read").select("reader_id, read_at").eq("pengumuman_id", pengumuman_id)
+        reads = _announcement_pages(read_query.order("reader_id"))
 
-        # Get target recipients: either all profiles matching target_role (within school)
-        # or specific_recipients if set
-        target_role = p.get("target_role")
-        school_id = p.get("school_id")
+        target_query = supabase.table("profiles").select("id, full_name").eq("role", p["target_role"])
+        if p.get("school_id"):
+            target_query = target_query.eq("school_id", p["school_id"])
+        elif p.get("sender_role") != "super_admin":
+            return jsonify({"error": "Announcement has no valid school scope"}), 422
+        if p.get("class_id"):
+            target_query = target_query.eq("class_id", p["class_id"])
         specific = p.get("specific_recipients")
-        if specific and isinstance(specific, list) and len(specific) > 0:
-            target_query = supabase.table("profiles").select("id, full_name").in_("id", specific)
-        else:
-            target_query = supabase.table("profiles").select("id, full_name").eq("role", target_role)
-            if school_id:
-                # Was a try/except falling back to the legacy `school_id = 1`, which
-                # would list every school's users as this announcement's audience.
-                # The column is uuid since migration 024, so scope it directly.
-                target_query = target_query.eq("school_id", school_id)
-        all_targets = target_query.execute().data or []
-
-        seen = set()
-        enriched_targets = []
-        for t in all_targets:
-            if t["id"] in seen:
-                continue
-            seen.add(t["id"])
-            enriched_targets.append(t)
+        targets = _announcement_pages(target_query.order("full_name").order("id"))
+        enriched_targets = [target for target in targets if specific is None or target["id"] in specific]
 
         read_users = []
         unread_users = []
@@ -3034,21 +3033,20 @@ def api_mark_read_pengumuman(pengumuman_id):
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
     try:
-        supabase.table("pengumuman_read").insert({
+        p = row_or_none(supabase.table("pengumuman").select(_ANNOUNCEMENT_SCOPE)
+                        .eq("id", pengumuman_id).maybe_single().execute())
+        if not p or not _announcement_active(p):
+            return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
+        if not _announcement_recipient(p):
+            return jsonify({"error": "Tidak berhak mengakses"}), 403
+        supabase.table("pengumuman_read").upsert({
             "pengumuman_id": pengumuman_id,
             "reader_id": g.user_id,
-        }, on_conflict=["pengumuman_id", "reader_id"], ignore_duplicates=True).execute()
+        }, on_conflict="pengumuman_id,reader_id", ignore_duplicates=True).execute()
         return jsonify({"success": True})
     except Exception:
-        try:
-            existing = supabase.table("pengumuman_read").select("id").eq("pengumuman_id", pengumuman_id).eq("reader_id", g.user_id).execute().data
-            if not existing:
-                supabase.table("pengumuman_read").insert({
-                    "pengumuman_id": pengumuman_id, "reader_id": g.user_id
-                }).execute()
-            return jsonify({"success": True})
-        except Exception as e:
-            return jsonify({"error": str(e)[:100]}), 500
+        current_app.logger.exception("Could not record announcement read")
+        return jsonify({"error": "Could not record announcement read"}), 503
 
 
 # ═══════════════════════════════════════════════════════════
