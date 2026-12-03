@@ -151,19 +151,21 @@ def store(supabase, exam, submission_id, index, files, choice="subject"):
     for file in files:
         raw, extension, content_type, image = _read(file)
         prepared.append((raw, extension, content_type, _ocr(image, languages, language)))
-    exam_media.ensure_bucket(supabase)
-    bucket = supabase.storage.from_(exam_media.MEDIA_BUCKET)
     prefix = _prefix(exam["id"], submission_id, index)
     saved = []
     try:
+        exam_media.ensure_bucket(supabase)
+        bucket = supabase.storage.from_(exam_media.MEDIA_BUCKET)
         for raw, extension, content_type, (transcript, status) in prepared:
             path = prefix + uuid4().hex + "." + extension
             bucket.upload(path, raw, {"content-type": content_type})
             saved.append({"path": path, "transcript": transcript, "ocr_language": language,
                           "ocr_status": status})
-    except Exception:
+    except Exception as exc:
+        import logging
         discard(supabase, saved)
-        raise
+        logging.getLogger(__name__).warning("Could not save photo to private paper storage", exc_info=True)
+        raise ValueError("Penyimpanan foto sedang tidak tersedia. Foto belum tersimpan; coba lagi.") from exc
     return saved
 
 

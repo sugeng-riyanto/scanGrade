@@ -690,3 +690,23 @@ def test_adding_paper_keeps_whole_pupil_view(app, monkeypatch):
         reply = endpoint(EXAM["id"])
     assert reply.status_code == 302
     assert reply.location.endswith("#paper-new-paper") and "question=0" not in reply.location
+
+
+def test_photo_storage_failure_gives_safe_actionable_error(monkeypatch):
+    from types import SimpleNamespace
+    from PIL import Image
+    from werkzeug.datastructures import FileStorage
+    import pytest
+    from app.services import paper_answer_images as photos
+
+    def offline(_):
+        raise OSError("internal storage address")
+
+    monkeypatch.setattr(photos.exam_media, "ensure_bucket", offline)
+    monkeypatch.setattr(photos, "_available_languages", lambda: set())
+    raw = BytesIO()
+    Image.new("RGB", (20, 20)).save(raw, "PNG")
+    with pytest.raises(ValueError, match="Foto belum tersimpan") as exc:
+        photos.store(SimpleNamespace(), EXAM, PAPER["id"], -1,
+                     [FileStorage(BytesIO(raw.getvalue()), filename="photo.png")])
+    assert "internal storage address" not in str(exc.value)

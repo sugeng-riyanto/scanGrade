@@ -20,6 +20,9 @@
     </label>
 {% endmacro %}
 <div class="space-y-4">
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="card px-4 py-3 text-sm" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</div>
+    {% endfor %}
     <section class="card p-4">
         <a class="text-sm font-bold text-primary-700" href="{{ url_for('teacher.results', exam_id=exam.id) }}"
            x-text="t('Kembali ke hasil ujian','Back to exam results')"></a>
