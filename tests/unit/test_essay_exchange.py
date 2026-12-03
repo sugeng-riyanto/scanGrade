@@ -208,3 +208,154 @@ def test_canvas_only_answer_is_linked_to_an_anonymous_image_in_the_zip(tmp_path)
         book = load_workbook(BytesIO(package.read("Template_Koreksi.xlsx")))
         assert book["Konteks"].max_row == 2
         assert book["Jawaban"].max_row == 1
+
+
+def test_full_package_uses_teacher_weights_and_preserves_objective_scores():
+    import json
+
+    exam = dict(EXAM, answer_key={"1": "A"}, subject="Bahasa Arab", passing_score=75)
+    paper = dict(PAPER, answers={"0": {"text": "العَرَبِيَّة"}, "1": "A"})
+    rows = exchange.answer_rows(exam, [paper], "all", b"secret", [0, 1], full=True)
+    with ZipFile(exchange.export_package(exam, [0, 1], rows, "# Soal", full=True)) as zipped:
+        settings = json.loads(zipped.read("Pengaturan.json"))
+        assert settings["total_points"] == 20
+        assert settings["question_weights"]["1"] == 5
+        assert "Kunci_Jawaban.md" in zipped.namelist()
+        book = load_workbook(BytesIO(zipped.read("Template_Koreksi.xlsx")))
+    answers = {row[1]: row for row in book["Jawaban"].iter_rows(min_row=2, values_only=True)}
+    assert answers[1][2] == "العَرَبِيَّة"
+    assert answers[1][5] == answers[2][5]
+    assert answers[2][6] == 5
+    for row in book["Saran_AI"].iter_rows(min_row=2):
+        row[2].value = 12 if row[1].value == 1 else 0
+        row[4].value = "Sertakan bukti dari bacaan."
+        row[5].value = "TIDAK"
+        row[6].value = "Progress"
+        row[8].value = "PERTIMBANGKAN"
+    stream = BytesIO()
+    book.save(stream)
+    accepted, rejected = exchange.read_import(stream.getvalue(), rows, "teacher", exam=exam)
+    assert len(rejected) == 1
+    assert accepted[0]["skor_saran"] == 12
+    assert accepted[0]["alasan"].startswith("Progress")
+    assert "PERTIMBANGKAN" in accepted[0]["anomaly"]
+    changed = dict(exam, answer_key={"1": "B"})
+    fresh = exchange.answer_rows(changed, [paper], "all", b"secret", [0, 1], full=True)
+    assert not set(fresh).intersection(rows)
+
+
+def test_teacher_can_edit_and_clear_published_decisions(app, monkeypatch):
+    import inspect
+    from types import SimpleNamespace
+
+    from flask import g
+    from app.routes import teacher
+
+    paper = dict(PAPER, status="published", is_published=True)
+    exam = dict(EXAM, answer_key={"1": "A"})
+
+    class Database:
+        def table(self, table):
+            assert table == "submissions"
+            return self
+
+        def update(self, changes):
+            self.changes = changes
+            return self
+
+        def eq(self, *_):
+            return self
+
+        def is_(self, *_):
+            return self
+
+        def execute(self):
+            paper.update(self.changes)
+            return SimpleNamespace(data=[paper])
+
+    monkeypatch.setattr(teacher, "get_supabase", Database)
+    monkeypatch.setattr(teacher, "_essay_exchange_scope", lambda *_: (
+        exam, [], {"id": "class-a"}, [paper], None))
+    monkeypatch.setattr(teacher.grading_assist, "record_score_change", lambda *_: None)
+    route = inspect.unwrap(teacher.essay_review_mark)
+
+    def save(question, **fields):
+        with app.test_request_context(method="POST", data={
+            "class_id": "class-a", "question": question, "submission_id": paper["id"], **fields,
+        }):
+            g.user_id = "teacher-a"
+            assert route(EXAM["id"]).status_code == 302
+
+    save("0", score="80", comment="Tambahkan kutipan.", category="Progress", remedial="YA")
+    assert paper["final_score"] == 17
+    assert paper["is_published"]
+    assert paper["teacher_feedback"]["grading_decisions"]["0"]["remedial"] == "YA"
+    save("1", score="100", comment="Pilihan tepat.", category="Perfect", remedial="TIDAK")
+    assert paper["final_score"] == 17
+    assert "1" not in paper["teacher_feedback"]["scores"]
+    save("0", decision_action="clear")
+    assert not paper["is_published"] and paper["final_score"] == 5
+    assert "0" not in paper["teacher_feedback"]["grading_decisions"]
+    assert paper["teacher_feedback"]["comments"]["1"] == "Pilihan tepat."
+
+
+def test_paper_package_keeps_multiple_original_photos_and_ocr(monkeypatch):
+    from types import SimpleNamespace
+
+    from PIL import Image
+    from werkzeug.datastructures import FileStorage
+
+    from app.services import paper_answer_images as photos
+
+    class Bucket:
+        files = {}
+
+        def upload(self, path, raw, _):
+            self.files[path] = raw
+
+        def download(self, path):
+            return self.files[path]
+
+    bucket = Bucket()
+    storage = SimpleNamespace(storage=SimpleNamespace(from_=lambda _: bucket))
+    monkeypatch.setattr(photos.exam_media, "ensure_bucket", lambda _: None)
+    monkeypatch.setattr("pytesseract.get_languages", lambda: ["eng", "ara"])
+    seen = []
+
+    def ocr(image, *, lang, timeout):
+        seen.append((image.mode, lang, timeout))
+        return "العربية"
+
+    monkeypatch.setattr("pytesseract.image_to_string", ocr)
+    raw = BytesIO()
+    Image.new("RGB", (100, 100), "white").save(raw, format="PNG")
+    files = [
+        FileStorage(BytesIO(raw.getvalue()), filename="pupil-name-page-1.png"),
+        FileStorage(BytesIO(raw.getvalue()), filename="pupil-name-page-2.png"),
+    ]
+    exam = dict(EXAM, subject="Bahasa Arab", answer_key={"1": "A"})
+    images = photos.store(storage, exam, PAPER["id"], 1, files)
+    assert seen == [("L", "ara", 3), ("L", "ara", 3)]
+    paper = dict(PAPER, answers={"_paper_submission": True},
+                 teacher_feedback={"paper_images": {"1": images}})
+    assert not exchange.ready_to_publish(exam, paper)
+    rows = exchange.answer_rows(exam, [paper], "all", b"secret", [1], full=True)
+    key = next(iter(rows))
+    with ZipFile(exchange.export_package(
+        exam, [1], rows, "# Soal", full=True, storage=storage,
+    )) as zipped:
+        assert zipped.read(f"Jawaban/{key}/paper-1.png") == raw.getvalue()
+        assert zipped.read(f"Jawaban/{key}/paper-2.png") == raw.getvalue()
+        assert zipped.read(f"Jawaban/{key}/paper-ocr.md").decode().count("العربية") == 2
+        assert all("pupil-name" not in name and PAPER["id"] not in name for name in zipped.namelist())
+        workbook = load_workbook(BytesIO(zipped.read("Template_Koreksi.xlsx")))
+        assert workbook["Jawaban"]["G2"].value is None
+    for address, value in {"C2": 4, "F2": "TIDAK", "G2": "Progress"}.items():
+        workbook["Saran_AI"][address] = value
+    blob = BytesIO()
+    workbook.save(blob)
+    accepted, issues = exchange.read_import(blob.getvalue(), rows, "teacher", exam=exam)
+    assert not issues and accepted[0]["skor_saran"] == 4
+    assert accepted[0]["model"] is None
+    latest = dict(paper, teacher_feedback={"paper_images": {"1": images[1:]}})
+    assert key not in exchange.answer_rows(exam, [latest], "all", b"secret", [1], full=True)

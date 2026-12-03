@@ -1415,7 +1415,7 @@ def grade_auto_save(submission_id):
     role = g.get("user_role")
     if role not in ("guru", "admin_sekolah", "super_admin"):
         return jsonify({"error": "Forbidden"}), 403
-    sub_data = supabase.table("submissions").select("id, exam_id").eq("id", submission_id).single().execute().data
+    sub_data = supabase.table("submissions").select("id, exam_id, answers, teacher_feedback").eq("id", submission_id).single().execute().data
     if not sub_data:
         return jsonify({"error": "Submission tidak ditemukan"}), 404
     exam = supabase.table("exams").select("teacher_id, school_id").eq("id", sub_data["exam_id"]).single().execute().data
@@ -1426,7 +1426,9 @@ def grade_auto_save(submission_id):
     if role == "admin_sekolah" and str(exam.get("school_id")) != str(g.get("user_school_id")):
         return jsonify({"error": "Forbidden"}), 403
     # Save teacher_feedback draft into submission
-    feedback = data.get("teacher_feedback", {})
+    from app.services.essay_exchange import preserve_teacher_metadata
+
+    feedback = preserve_teacher_metadata(sub_data, data.get("teacher_feedback"))
     supabase.table("submissions") \
         .update({"teacher_feedback": feedback}) \
         .eq("id", submission_id) \
