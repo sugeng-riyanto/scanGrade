@@ -23,6 +23,10 @@
         </button>
     </div>
 
+    <div class="mb-4">
+        <a class="btn btn-secondary" href="{{ url_for('teacher.essay_review', exam_id=exam.id, class_id='all', _anchor='grading-package') }}"
+           x-text="t('Paket koreksi AI · Kunci dan respons murid','AI grading package · Keys and student responses')"></a>
+    </div>
     <details class="card p-4 mb-4">
         <summary class="font-bold cursor-pointer"><span x-text="t('Template dan impor kunci jawaban','Answer key template and import')">Answer key template and import</span></summary>
         <div class="space-y-3 mt-3">
