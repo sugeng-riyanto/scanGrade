@@ -65,7 +65,11 @@ def test_review_page_renders_import_and_publication_controls(app):
             imported={paper["id"]: {0: {"skor_saran": 5, "poin_maks": 10,
                                          "alasan": "Perjelas bukti", "anomaly": ""}}},
             prompt=exchange.PROMPT, work={paper["id"]: {"answer": "Teks jawaban",
-                                                        "score": 0, "comment": ""}},
+                                                        "score": 0, "comment": "",
+                                                        "photos": [{"path": "private-photo.png",
+                                                                    "revision": "rev",
+                                                                    "transcript": "Raw OCR",
+                                                                    "reviewed_transcript": "<script>安全</script>"}]}},
             ready_ids={paper["id"]},
         )
     assert 'id="essay-import"' in html
@@ -73,6 +77,10 @@ def test_review_page_renders_import_and_publication_controls(app):
     assert 'value="0" class="tap-44' in html
     assert "Teks jawaban" in html and "Sekolah" in html
     assert 'name="submission_id" value="all"' in html
+    assert 'value="chi_sim"' in html and 'value="ara"' in html
+    assert 'value="save_transcript"' in html and 'value="retry_ocr"' in html
+    assert "&lt;script&gt;安全&lt;/script&gt;" in html
+    assert "<script>安全</script>" not in html
 
 
 def test_import_preview_does_not_write_and_confirmation_cannot_be_reused_for_another_file(app, monkeypatch):
@@ -322,7 +330,8 @@ def test_paper_package_keeps_multiple_original_photos_and_ocr(monkeypatch):
     monkeypatch.setattr("pytesseract.get_languages", lambda: ["eng", "ara"])
     seen = []
 
-    def ocr(image, *, lang, timeout):
+    def ocr(image, *, lang, timeout, config):
+        assert config == "--psm 6"
         seen.append((image.mode, lang, timeout))
         return "العربية"
 
@@ -336,6 +345,8 @@ def test_paper_package_keeps_multiple_original_photos_and_ocr(monkeypatch):
     exam = dict(EXAM, subject="Bahasa Arab", answer_key={"1": "A"})
     images = photos.store(storage, exam, PAPER["id"], 1, files)
     assert seen == [("L", "ara", 3), ("L", "ara", 3)]
+    assert [image["ocr_language"] for image in images] == ["ara", "ara"]
+    assert all(image["ocr_status"] == "draft" for image in images)
     paper = dict(PAPER, answers={"_paper_submission": True},
                  teacher_feedback={"paper_images": {"1": images}})
     assert not exchange.ready_to_publish(exam, paper)
@@ -359,3 +370,124 @@ def test_paper_package_keeps_multiple_original_photos_and_ocr(monkeypatch):
     assert accepted[0]["model"] is None
     latest = dict(paper, teacher_feedback={"paper_images": {"1": images[1:]}})
     assert key not in exchange.answer_rows(exam, [latest], "all", b"secret", [1], full=True)
+
+
+def test_paper_ocr_language_retry_and_review_preserve_originals(app, monkeypatch):
+    from PIL import Image
+    from types import SimpleNamespace
+    from werkzeug.datastructures import FileStorage
+    from app.services import paper_answer_images as photos
+
+    source = BytesIO()
+    Image.new("RGB", (100, 100), "white").save(source, format="PNG")
+    raw = source.getvalue()
+
+    class Bucket:
+        files = {}
+
+        def upload(self, path, data, _):
+            self.files[path] = data
+
+        def download(self, path):
+            return self.files[path]
+
+    bucket = Bucket()
+    storage = SimpleNamespace(storage=SimpleNamespace(from_=lambda _: bucket))
+    monkeypatch.setattr(photos.exam_media, "ensure_bucket", lambda _: None)
+    monkeypatch.setattr("pytesseract.get_languages", lambda: ["eng", "chi_sim", "ind"])
+    calls = []
+
+    def read_text(_image, *, lang, timeout, config=None):
+        assert config == ("--psm 6" if lang == "chi_sim" else None)
+        calls.append((lang, timeout))
+        return "中文" if lang == "chi_sim" else "Bahasa"
+
+    monkeypatch.setattr("pytesseract.image_to_string", read_text)
+    exam = dict(EXAM, subject="Bahasa Arab")
+    single, = photos.store(storage, exam, PAPER["id"], 1, [
+        FileStorage(BytesIO(raw), filename="page.png")
+    ], choice="chi_sim")
+    assert calls == [("chi_sim", 3)]
+    assert photos.effective_transcript(single) == "中文"
+    reviewed = dict(single, reviewed_transcript="修訂文字 F = ma")
+    retried = photos.retry(storage, exam, PAPER["id"], 1, reviewed, "ind")
+    assert retried["transcript"] == "Bahasa"
+    assert photos.effective_transcript(retried) == "修訂文字 F = ma"
+    missing = photos.retry(storage, exam, PAPER["id"], 1, retried, "ara")
+    assert missing["ocr_status"] == "language_unavailable"
+    assert calls == [("chi_sim", 3), ("ind", 3)]
+    assert photos.effective_transcript(missing) == "修訂文字 F = ma"
+    assert photos.original(storage, exam["id"], PAPER["id"], 1, missing) == (raw, "image/png")
+
+    paper = dict(PAPER, answers={"_paper_submission": True},
+                 teacher_feedback={"paper_images": {"1": [missing]}})
+    rows = exchange.answer_rows(exam, [paper], "all", b"secret", [1], full=True)
+    key = next(iter(rows))
+    with ZipFile(exchange.export_package(exam, [1], rows, "# Soal", full=True, storage=storage)) as zip_:
+        assert zip_.read(f"Jawaban/{key}/paper-1.png") == raw
+        transcript = zip_.read(f"Jawaban/{key}/paper-ocr.md").decode()
+        assert "Teacher-reviewed transcript" in transcript and "修訂文字 F = ma" in transcript
+        assert "Bahasa" not in transcript
+
+
+def test_transcript_edit_requires_exact_scoped_photo_and_revision(app, monkeypatch):
+    import inspect
+    from types import SimpleNamespace
+    from app.routes import teacher
+    from app.services import paper_answer_images as photos
+
+    photo = {"path": "paper-answers/exam-a/attempt-a/0/" + "f" * 32 + ".png",
+             "transcript": "OCR draft", "ocr_language": "eng"}
+    paper = dict(PAPER, status="submitted", teacher_feedback={"paper_images": {"0": [photo]},
+                                                          "comments": {"0": "existing"}})
+
+    class Query:
+        def __init__(self):
+            self.payloads = []
+            self.filters = []
+            self.applied = True
+
+        def table(self, name):
+            assert name == "submissions"
+            return self
+
+        def update(self, update):
+            self.payloads.append(update)
+            return self
+
+        def eq(self, *args):
+            self.filters.append(args)
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[paper] if self.applied else [])
+
+    db = Query()
+    monkeypatch.setattr(teacher, "get_supabase", lambda: db)
+    monkeypatch.setattr(teacher, "_essay_exchange_scope", lambda _, exam, class_id: (
+        EXAM, [], {"id": "class-a"} if class_id == "class-a" else None,
+        [paper] if class_id == "class-a" else [], None))
+    monkeypatch.setattr(photos, "discard", lambda _, items: not items or __import__("pytest").fail(
+        "An edit must never delete an original photo"))
+    route = inspect.unwrap(teacher.essay_review_photos)
+    original = {"class_id": "class-a", "question": "0", "submission_id": PAPER["id"],
+                "photo_ref": photo["path"], "photo_revision": photos.revision(photo),
+                "photo_action": "save_transcript", "transcript": "مراجعة"}
+
+    def edit(**override):
+        with app.test_request_context(method="POST", data={**original, **override}):
+            return route(EXAM["id"])
+
+    assert edit(class_id="class-b")[1] == 404
+    assert edit(photo_ref="wrong-photo")[1] == 404
+    assert edit(photo_revision="stale")[1] == 409
+    assert not db.payloads
+    assert edit(transcript="x" * 12001)[1] == 422
+    response = edit()
+    assert response.status_code == 302
+    assert db.payloads[-1]["teacher_feedback"]["paper_images"]["0"] == [
+        dict(photo, reviewed_transcript="مراجعة")]
+    assert db.payloads[-1]["teacher_feedback"]["comments"] == {"0": "existing"}
+    assert any(name == "teacher_feedback" for name, _ in db.filters)
+    db.applied = False
+    assert edit()[1] == 409

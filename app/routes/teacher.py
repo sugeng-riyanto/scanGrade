@@ -4527,7 +4527,8 @@ def essay_review(exam_id):
                            else describe_attempt(kind, entry, parts.answer_key.get(key))),
                 "score": essay_exchange.mapping(feedback.get("scores")).get(key),
                 "comment": essay_exchange.mapping(feedback.get("comments")).get(key, ""),
-                "photos": paper_answer_images.records(feedback, indexes[0]),
+                "photos": [dict(photo, revision=paper_answer_images.revision(photo))
+                           for photo in paper_answer_images.records(feedback, indexes[0])],
                 "manual_mark": is_essay(kind) or essay_exchange.is_paper_submission(paper),
                 "decision": essay_exchange.mapping(
                     essay_exchange.mapping(feedback.get("grading_decisions")).get(key)),
@@ -4673,6 +4674,36 @@ def essay_review_add_paper(exam_id):
                             question=0, _anchor=("paper-" + rows[0]["id"]) if rows else None))
 
 
+@teacher_bp.route("/exams/<exam_id>/essay-review/photos/<submission_id>/<int:page>")
+@teacher_or_admin_required
+def essay_review_photo_original(exam_id, submission_id, page):
+    from app.services import essay_exchange, paper_answer_images
+
+    supabase = get_supabase()
+    exam, _, selected, papers, error = _essay_exchange_scope(
+        supabase, exam_id, request.args.get("class_id"))
+    if error is not None:
+        return error
+    question = request.args.get("question")
+    indexes = _essay_exchange_indexes(exam, question)
+    sub = next((row for row in papers if row["id"] == submission_id), None)
+    if not selected or not question or len(indexes) != 1 or sub is None:
+        return jsonify(error="Foto tidak ditemukan / Photo not found."), 404
+    index = indexes[0]
+    photos = paper_answer_images.records(essay_exchange.mapping(sub.get("teacher_feedback")), index)
+    # A stale link must not open a different photo after a concurrent edit.
+    if page >= len(photos) or photos[page].get("path") != request.args.get("photo_ref"):
+        return jsonify(error="Foto tidak ditemukan / Photo not found."), 404
+    try:
+        raw, mime = paper_answer_images.original(supabase, exam_id, submission_id, index, photos[page])
+    except Exception:
+        current_app.logger.warning("Could not open a scoped paper answer photo")
+        return jsonify(error="Foto tidak dapat dibuka / Photo could not be opened."), 404
+    response = send_file(io.BytesIO(raw), mimetype=mime, conditional=False)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @teacher_bp.route("/exams/<exam_id>/essay-review/photos", methods=["POST"])
 @subscription_write_required
 @teacher_or_admin_required
@@ -4697,16 +4728,43 @@ def essay_review_photos(exam_id):
     previous = paper_answer_images.records(feedback, index)
     files = [file for file in request.files.getlist("photos") if file.filename]
     new = []
-    if request.form.get("photo_action") == "clear":
+    action = request.form.get("photo_action", "upload")
+    if action == "clear":
         images.pop(str(index), None)
-    else:
+    elif action in ("save_transcript", "retry_ocr"):
+        ref = request.form.get("photo_ref")
+        position = next((i for i, photo in enumerate(previous) if photo.get("path") == ref and ref), None)
+        if position is None:
+            return jsonify(error="Foto tidak ditemukan / Photo not found."), 404
+        photo = previous[position]
+        if request.form.get("photo_revision") != paper_answer_images.revision(photo):
+            return jsonify(error="Transkripsi telah berubah. Muat ulang / Transcript changed. Reload and try again."), 409
+        if action == "save_transcript":
+            transcript = request.form.get("transcript", "").strip()
+            if len(transcript) > paper_answer_images.MAX_TRANSCRIPT:
+                return jsonify(error="Transkripsi maksimal 12.000 karakter / Transcript exceeds 12,000 characters."), 422
+            updated = dict(photo, reviewed_transcript=transcript)
+        else:
+            try:
+                updated = paper_answer_images.retry(
+                    supabase, exam, sub["id"], index, photo, request.form.get("ocr_language", "subject"))
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 422
+            except Exception:
+                current_app.logger.warning("Could not retry OCR for a scoped paper answer photo")
+                return jsonify(error="OCR gagal / OCR could not be completed."), 422
+        images[str(index)] = [*previous[:position], updated, *previous[position + 1:]]
+    elif action == "upload":
         if len(previous) + len(files) > paper_answer_images.MAX_IMAGES:
             return jsonify(error="Maksimal 6 foto per jawaban."), 422
         try:
-            new = paper_answer_images.store(supabase, exam, sub["id"], index, files)
+            new = paper_answer_images.store(
+                supabase, exam, sub["id"], index, files, request.form.get("ocr_language", "subject"))
         except ValueError as exc:
             return jsonify(error=str(exc)), 422
         images[str(index)] = previous + new
+    else:
+        return jsonify(error="Aksi tidak didukung / Unsupported action."), 422
     feedback["paper_images"] = images
     update = (supabase.table("submissions").update({"teacher_feedback": feedback})
               .eq("id", sub["id"]).eq("exam_id", exam_id).eq("status", sub["status"]))
@@ -4715,7 +4773,7 @@ def essay_review_photos(exam_id):
     if not update.execute().data:
         paper_answer_images.discard(supabase, new)
         return jsonify(error="Jawaban berubah di tab lain. Muat ulang sebelum mencoba lagi."), 409
-    if not new:
+    if action == "clear":
         paper_answer_images.discard(supabase, previous)
     flash("Lampiran jawaban diperbarui.", "success")
     return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,

@@ -1,6 +1,8 @@
 """Private answer-photo storage and best-effort OCR for teacher grading."""
 
+from hashlib import sha256
 from io import BytesIO
+import json
 import re
 from uuid import uuid4
 
@@ -15,27 +17,75 @@ FORMATS = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"),
            "WEBP": ("webp", "image/webp")}
 
 
-def _ocr(image, available, subject):
-    import pytesseract
+OCR_LANGUAGES = frozenset(("subject", "eng", "ind", "ara", "chi_sim"))
+MAX_TRANSCRIPT = 12000
 
-    preferred = "eng"
+
+def _language(choice, subject):
+    if choice not in OCR_LANGUAGES:
+        raise ValueError("Bahasa OCR tidak didukung / Unsupported OCR language.")
+    if choice != "subject":
+        return choice
     name = (subject or "").casefold()
     for labels, language in (
         (("mandarin", "chinese", "中文"), "chi_sim"),
         (("arab", "عربي"), "ara"),
         (("indonesia",), "ind"),
     ):
-        if language in available and any(label in name for label in labels):
-            preferred = language
-            break
-    if preferred not in available:
-        return ""
+        if any(label in name for label in labels):
+            return language
+    return "eng"
+
+
+def _available_languages():
+    import pytesseract
+
+    try:
+        return set(pytesseract.get_languages())
+    except (RuntimeError, OSError):
+        return set()
+
+
+def _ocr(image, available, language):
+    import pytesseract
+
+    if language not in available:
+        return "", "language_unavailable"
     image = ImageOps.exif_transpose(image).convert("L")
     image.thumbnail((1700, 1700))
     try:
-        return pytesseract.image_to_string(image, lang=preferred, timeout=3).strip()[:12000]
+        # Sparse baseline lines in short right-to-left or CJK answers often
+        # look like separate blocks to the default page segmentation.
+        options = {"config": "--psm 6"} if language in ("ara", "chi_sim") else {}
+        text = pytesseract.image_to_string(image, lang=language, timeout=3, **options).strip()[:MAX_TRANSCRIPT]
+        return text, "draft" if text else "no_text"
     except (RuntimeError, OSError):
-        return ""
+        return "", "failed"
+
+
+def effective_transcript(image):
+    return image.get("reviewed_transcript", image.get("transcript")) or ""
+
+
+def revision(image):
+    # A stale browser form may not replace another teacher's correction.
+    serialized = json.dumps(image, ensure_ascii=False, sort_keys=True)
+    return sha256(serialized.encode("utf-8")).hexdigest()
+
+
+def transcript_markdown(photos):
+    pages = []
+    for position, photo in enumerate(photos, start=1):
+        heading = f"## Page {position}"
+        reviewed = "reviewed_transcript" in photo
+        text = effective_transcript(photo)
+        if not text:
+            pages.append(f"{heading}\n\n" + ("[Reviewed: intentionally blank]" if reviewed else "[Needs review]"))
+            continue
+        status = "Teacher-reviewed transcript" if reviewed else "Unverified OCR draft"
+        fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", text)), default=0))
+        pages.append(f"{heading}\n\n{status}\n\n{fence}\n{text}\n{fence}")
+    return "\n\n".join(pages)
 
 
 def _read(file):
@@ -64,32 +114,58 @@ def records(feedback, index):
     return [item for item in images if isinstance(item, dict)] if isinstance(images, list) else []
 
 
-def store(supabase, exam, submission_id, index, files):
-    import pytesseract
-
+def store(supabase, exam, submission_id, index, files, choice="subject"):
     if not 1 <= len(files) <= MAX_IMAGES:
         raise ValueError("Pilih 1–6 foto.")
-    try:
-        languages = set(pytesseract.get_languages())
-    except (RuntimeError, OSError):
-        languages = set()
+    language = _language(choice, exam.get("subject"))
+    languages = _available_languages()
     prepared = []
     for file in files:
         raw, extension, content_type, image = _read(file)
-        prepared.append((raw, extension, content_type, _ocr(image, languages, exam.get("subject"))))
+        prepared.append((raw, extension, content_type, _ocr(image, languages, language)))
     exam_media.ensure_bucket(supabase)
     bucket = supabase.storage.from_(exam_media.MEDIA_BUCKET)
     prefix = _prefix(exam["id"], submission_id, index)
     saved = []
     try:
-        for raw, extension, content_type, transcript in prepared:
+        for raw, extension, content_type, (transcript, status) in prepared:
             path = prefix + uuid4().hex + "." + extension
             bucket.upload(path, raw, {"content-type": content_type})
-            saved.append({"path": path, "transcript": transcript})
+            saved.append({"path": path, "transcript": transcript, "ocr_language": language,
+                          "ocr_status": status})
     except Exception:
         discard(supabase, saved)
         raise
     return saved
+
+
+def _download(supabase, exam_id, submission_id, index, path):
+    prefix = _prefix(exam_id, submission_id, index)
+    if not re.fullmatch(re.escape(prefix) + r"[a-f0-9]{32}\.(jpg|png|webp)", path):
+        raise ValueError("Referensi foto jawaban tidak valid.")
+    raw = supabase.storage.from_(exam_media.MEDIA_BUCKET).download(path)
+    if not raw or len(raw) > MAX_BYTES:
+        raise ValueError("Foto jawaban tidak dapat dibaca dari penyimpanan.")
+    return raw
+
+
+def original(supabase, exam_id, submission_id, index, image):
+    path = str(image.get("path") or "")
+    raw = _download(supabase, exam_id, submission_id, index, path)
+    extension = path.rsplit(".", 1)[-1]
+    return raw, next(mime for ext, mime in FORMATS.values() if ext == extension)
+
+
+def retry(supabase, exam, submission_id, index, image, choice):
+    language = _language(choice, exam.get("subject"))
+    languages = _available_languages()
+    # The teacher's reviewed transcription remains authoritative even after a retry.
+    if language not in languages:
+        return dict(image, ocr_language=language, ocr_status="language_unavailable", transcript="")
+    raw = _download(supabase, exam["id"], submission_id, index, image["path"])
+    _, _, _, decoded = _read(BytesIO(raw))
+    transcript, status = _ocr(decoded, languages, language)
+    return dict(image, transcript=transcript, ocr_language=language, ocr_status=status)
 
 
 def discard(supabase, images):
@@ -103,13 +179,7 @@ def discard(supabase, images):
 
 
 def attachments(supabase, exam_id, submission_id, index, images):
-    prefix = _prefix(exam_id, submission_id, index)
-    bucket = supabase.storage.from_(exam_media.MEDIA_BUCKET)
     for position, item in enumerate(images, start=1):
         path = str(item.get("path") or "")
-        if not re.fullmatch(re.escape(prefix) + r"[a-f0-9]{32}\.(jpg|png|webp)", path):
-            raise ValueError("Referensi foto jawaban tidak valid.")
-        raw = bucket.download(path)
-        if not raw or len(raw) > MAX_BYTES:
-            raise ValueError("Foto jawaban tidak dapat dibaca dari penyimpanan.")
+        raw = _download(supabase, exam_id, submission_id, index, path)
         yield f"paper-{position}.{path.rsplit('.', 1)[-1]}", raw
