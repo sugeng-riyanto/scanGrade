@@ -324,26 +324,7 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
     .opt-btn { min-width: 44px; min-height: 44px; }
 }
 
-/* The drafting tools fold behind one button on a phone. `display: contents` so
-   the wrapper is invisible to the layout on a wide screen — the four buttons sit
-   in the toolbar row exactly as they did — and becomes a group that can be put
-   away below 640px. */
-.math-tools { display: none; }
-.math-tools.sg-open { display: contents; }
-.math-tools-toggle { display: inline-flex; align-items: center; }
 @media (max-width: 640px) {
-    .math-tools { display: none; }
-    .math-tools.sg-open { display: contents; }
-    .math-tools-toggle {
-        display: inline-flex; align-items: center;
-        min-height: 44px; padding: 8px 12px; font-size: 13px;
-        background: var(--bg-card); border: 1.5px solid var(--border-strong);
-        border-radius: 10px; cursor: pointer; color: var(--text);
-    }
-    .math-tools-toggle:not(.active):hover { background: var(--bg-hover); }
-    /* The fill is the app's saturated accent and stays the same in both themes,
-       so the label on it is the accent label rather than the theme's `--text`. */
-    .math-tools-toggle.active { background: #f97316; color: var(--on-accent); border-color: #f97316; }
     /* Two sticky bars sit above the paper — the app header, and this one — and
        this one measured 154px on a phone: 19% of the screen, held by four short
        rows. Title and subject share a line and the padding and Submit come down
@@ -397,6 +378,10 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
    the next time one of them moves. */
 .sg-sit-strip.sg-sit-strip-foremost { z-index: var(--sg-layer-strip-over); }
 .draw-toolbar { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.draw-toolbar.paper-primary-tools, .draw-toolbar.paper-tool-shelf { flex-wrap: wrap !important; overflow: visible !important; }
+.draw-toolbar.paper-tool-shelf { background: var(--bg-subtle); }
+.draw-toolbar.paper-tool-shelf select { width: auto !important; }
+.draw-toolbar.paper-primary-tools button { min-height: 44px; min-width: 44px; }
 /* One declaration per control, for both themes: the toolbar is the row of tools
    a pupil reaches for mid-paper, and a white button under the dark theme's own
    light `--text` was light-on-light. The border is a token too, because the
@@ -518,7 +503,6 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
    the phone's tighter spacing. Both orientations are covered by one range
    because the width is what the rules key on, not the orientation. */
 @media (min-width: 769px) and (max-width: 1023px) {
-    .math-tools-toggle,
     .draw-toolbar button,
     .tool-ctrl-btn,
     .opt-btn,
@@ -1356,7 +1340,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
             <span class="exam-column-label" x-text="chromeHidden ? t('Tampilkan kolom','Show column') : t('Sembunyikan kolom','Hide column')"></span>
         </button>
         <span class="ml-auto text-[10px] font-bold text-surface-400 tabular-nums"
-              x-text="t('Soal ','Question ') + (currentQ + 1) + '/' + totalQ + ' · ' + t('Hal ','Page ') + page + '/' + (totalPages || 1)"></span>
+              x-text="t('Soal ','Question ') + (currentQ + 1) + '/' + totalQ"></span>
     </div>
 
     <div class="flex gap-3 items-start">
@@ -1490,11 +1474,24 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                         <div class="flex items-center gap-2 px-4 py-2.5 border-b text-xs font-bold bg-gradient-to-r from-stone-50 to-orange-50/30 text-stone-700">
                             <i class="fas fa-pencil-alt"></i>
                             <span><span x-text="t('Soal #','Question #')"></span><span x-text="i+1"></span> <span x-text="qKind(i) === 'choice' ? t('— Corat-coret pada halaman PDF','— Scribble over the PDF page') : (qKind(i) === 'essay' ? t('— Canvas + PDF','— Canvas + PDF') : t('— Dijawab di bawah','— Answered below'))"></span></span>
-                            <span class="ml-auto" x-text="totalPages>0 ? (pageLabel ? pageLabel + ' — ' : '') + t('Hal ','Page ') + page + '/' + totalPages : ''"></span>
                         </div>
-                        <div class="draw-toolbar px-3 py-2 bg-gradient-to-r from-stone-50 to-orange-50/30 border-b border-stone-100">
-                            <span class="text-[9px] font-extrabold text-stone-400 uppercase tracking-wider mr-1" x-text="t('Gambar:','Draw:')"></span>
+                        <div class="draw-toolbar paper-primary-tools px-3 py-2 border-b border-stone-100"
+                             role="group" :aria-label="t('Alat utama lembar soal','Primary paper tools')">
                             <button type="button" @click="setEssayCanvasMode(i, 'pen')" :class="!annotationPanning && essayCanvasMode[i] === 'pen' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Pena bebas','Freehand pen')"><i class="fas fa-pencil-alt mr-1"></i><span x-text="t('Pena','Pen')"></span></button>
+                            <button type="button" @click="setEssayCanvasMode(i, 'eraser')" :class="!annotationPanning && essayCanvasMode[i] === 'eraser' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Hapus','Erase')"><i class="fas fa-eraser mr-1"></i><span x-text="t('Hapus','Eraser')"></span></button>
+                            <button type="button" @click="undoCanvas(i)" :aria-label="t('Urungkan','Undo')" :title="t('Urungkan','Undo')" :disabled="!(canvasHistory[i]?.length > 1)" class="px-2.5 py-1.5 text-[11px] font-bold text-stone-500 hover:bg-stone-100 disabled:opacity-25"><i class="fas fa-undo mr-1"></i></button>
+                            <button type="button" class="px-2.5 py-1.5 text-[11px] font-bold"
+                                    x-show="qKind(i) === 'essay'" @click="$nextTick(() => document.getElementById('essay-response-' + i)?.scrollIntoView({block: 'start'}))">
+                                <i class="fas fa-pen mr-1"></i><span x-text="t('Jawaban','Answer')"></span>
+                            </button>
+                            <button type="button" class="tap-44 px-2.5 text-[11px] font-bold" @click="showMathTools = !showMathTools"
+                                    :aria-expanded="showMathTools" :aria-controls="'paper-tools-' + i">
+                                <i class="fas fa-sliders mr-1" aria-hidden="true"></i><span x-text="showMathTools ? t('Tutup alat','Hide tools') : t('Alat lainnya','More tools')"></span>
+                            </button>
+                        </div>
+                        <div :id="'paper-tools-' + i" x-show="showMathTools" x-cloak role="group"
+                             :aria-label="t('Alat gambar dan matematika lainnya','More drawing and math tools')"
+                             class="draw-toolbar paper-tool-shelf px-3 py-2 border-b border-stone-100">
                             <button type="button" @click="setEssayCanvasMode(i, 'line')" :class="!annotationPanning && essayCanvasMode[i] === 'line' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Garis lurus','Straight line')"><i class="fas fa-slash mr-1"></i><span x-text="t('Garis','Line')"></span></button>
                             <select class="tap-44" :aria-label="t('Bentuk diagram','Diagram shape')" :value="['rectangle','ellipse','arrow','cuboid'].includes(essayCanvasMode[i]) ? essayCanvasMode[i] : ''" @change="setEssayCanvasMode(i, $el.value || 'pen')">
                                 <option value="" x-text="t('Bentuk','Shapes')"></option>
@@ -1503,7 +1500,6 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 <option value="arrow" x-text="t('Panah','Arrow')"></option>
                                 <option value="cuboid" x-text="t('Balok','Cuboid')"></option>
                             </select>
-                            <button type="button" @click="setEssayCanvasMode(i, 'eraser')" :class="!annotationPanning && essayCanvasMode[i] === 'eraser' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Hapus','Erase')"><i class="fas fa-eraser mr-1"></i><span x-text="t('Hapus','Eraser')"></span></button>
                             <!-- `@mousedown.prevent`, like every control in the box row
                                  below: a button takes focus on mousedown, which lands
                                  *after* the tick that places the box and focuses it — so
@@ -1514,44 +1510,24 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                             <select x-model="essayLineWidth[i]" class="text-[9px] font-bold border rounded px-1 py-0.5 bg-white w-14 ml-1" :title="t('Ketebalan','Thickness')">
                                 <template x-for="sz in [1,1.5,2,2.5,3,4,5]"><option :value="sz" x-text="sz"></option></template>
                             </select>
-                            <span class="w-px h-4 bg-stone-300 mx-1"></span>
-                            <!-- Four drafting instruments plus a colour well and an undo
-                                 row is 301px of an 800px phone screen — 38% of the
-                                 screen spent on chrome before a single question is
-                                 read. On a phone they fold behind one button; the pen,
-                                 the eraser, undo and clear stay one tap away. -->
-                            <button type="button" class="px-2.5 py-1.5 text-[11px] font-bold"
-                                    x-show="qKind(i) === 'essay'" @click="$nextTick(() => document.getElementById('essay-response-' + i)?.scrollIntoView({block: 'start'}))">
-                                <i class="fas fa-pen mr-1"></i><span x-text="t('Ke jawaban','Go to answer')"></span>
-                            </button>
+                            <button type="button" @click="toggleRuler(i)" :class="showRuler[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Penggaris — gambar garis lurus','Ruler — draw a straight line')"><i class="fas fa-ruler mr-1"></i><span x-text="t('Ruler','Ruler')"></span></button>
+                            <button type="button" @click="toggleProtractor(i)" :class="showProtractor[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Busur — ukur sudut','Protractor — measure an angle')"><i class="fas fa-drafting-compass mr-1"></i><span x-text="t('Busur','Protractor')"></span></button>
+                            <button type="button" @click="toggleTriangle(i)" :class="showTriangle[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Segitiga — siku 45°','Set square — 45° right angle')"><i class="fas fa-draw-polygon mr-1"></i><span x-text="t('Siku','Set square')"></span></button>
+                            <button type="button" @click="toggleCompass(i)" :class="!annotationPanning && essayCanvasMode[i] === 'compass' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Jangka — gambar lingkaran','Compass — draw a circle')"><i class="fas fa-circle mr-1"></i><span x-text="t('Jangka','Compass')"></span></button>
                             <button type="button" class="tap-44 px-2.5 text-[11px] font-bold"
                                     x-show="qKind(i) === 'essay'" :aria-controls="'paper-equation-' + i"
                                     @click="const panel = document.getElementById('paper-equation-' + i); const pad = panel?.querySelector('details'); if (pad) { pad.open = true; pad.scrollIntoView({block: 'nearest'}); pad.querySelector('summary')?.focus({preventScroll: true}) }">
                                 <i class="fas fa-square-root-variable mr-1" aria-hidden="true"></i><span x-text="t('Tulis rumus','Write equation')"></span>
                             </button>
-                            <button type="button" @click="showMathTools = !showMathTools"
-                                    class="math-tools-toggle px-2.5 py-1.5 text-[11px] font-bold"
-                                    :class="showMathTools ? 'active' : ''" :aria-expanded="showMathTools"
-                                    :title="t('Alat gambar (penggaris, busur, siku, jangka)','Drafting tools (ruler, protractor, set square, compass)')">
-                                <i class="fas fa-drafting-compass mr-1"></i><span x-text="t('Alat ukur','Measuring tools')"></span>
-                            </button>
-                            <span class="math-tools" :class="showMathTools ? 'sg-open' : ''">
-                            <span class="text-[9px] font-extrabold text-stone-400 uppercase tracking-wider mr-1" x-text="t('Alat:','Tools:')"></span>
-                            <button type="button" @click="toggleRuler(i)" :class="showRuler[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Penggaris — gambar garis lurus','Ruler — draw a straight line')"><i class="fas fa-ruler mr-1"></i><span x-text="t('Ruler','Ruler')"></span></button>
-                            <button type="button" @click="toggleProtractor(i)" :class="showProtractor[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Busur — ukur sudut','Protractor — measure an angle')"><i class="fas fa-drafting-compass mr-1"></i><span x-text="t('Busur','Protractor')"></span></button>
-                            <button type="button" @click="toggleTriangle(i)" :class="showTriangle[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Segitiga — siku 45°','Set square — 45° right angle')"><i class="fas fa-draw-polygon mr-1"></i><span x-text="t('Siku','Set square')"></span></button>
-                            <button type="button" @click="toggleCompass(i)" :class="!annotationPanning && essayCanvasMode[i] === 'compass' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Jangka — gambar lingkaran','Compass — draw a circle')"><i class="fas fa-circle mr-1"></i><span x-text="t('Jangka','Compass')"></span></button>
-                            </span>
-                            <span class="w-px h-4 bg-stone-300 mx-1"></span>
-                            <button type="button" @click="undoCanvas(i)" :disabled="!(canvasHistory[i]?.length > 1)" class="px-2.5 py-1.5 text-[11px] font-bold text-stone-500 hover:bg-stone-100 disabled:opacity-25"><i class="fas fa-undo mr-1"></i></button>
-                            <button type="button" @click="clearCanvas(i)" class="px-2.5 py-1.5 text-[11px] font-bold text-red-500 hover:bg-red-50"><i class="fas fa-trash-alt mr-1"></i></button>
                             <template x-if="antiCheat.allow_calculator">
                                 <button type="button" @click="toggleGraph()" :class="showGraph ? 'bg-emerald-100 ring-2 ring-emerald-400' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Buka grafik','Open the graph')"><i class="fas fa-chart-line mr-1"></i><span x-text="t('Grafik','Graph')"></span></button>
                             </template>
                             <template x-if="antiCheat.allow_calculator">
                                 <button type="button" @click="toggleCalculator" :class="showCalculator ? 'bg-orange-100 ring-2 ring-orange-400' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Kalkulator Ilmiah','Scientific calculator')"><i class="fas fa-calculator mr-1"></i><span x-text="t('Kalk','Calc')"></span></button>
                             </template>
-<div class="sg-box-toolbar" x-show="!annotationPanning && essayCanvasMode[i] === 'text'" x-cloak>
+                            <button type="button" @click="clearCanvas(i)" :aria-label="t('Bersihkan anotasi','Clear annotations')" :title="t('Bersihkan anotasi','Clear annotations')" class="px-2.5 py-1.5 text-[11px] font-bold text-red-500 hover:bg-red-50"><i class="fas fa-trash-alt mr-1"></i></button>
+                        </div>
+                        <div class="sg-box-toolbar" x-show="!annotationPanning && essayCanvasMode[i] === 'text'" x-cloak>
                                 <span class="text-[9px] font-extrabold text-stone-400 uppercase tracking-wider mr-1" x-text="t('Teks:','Text:')"></span>
                                 {# The row is disabled until a box exists (`activeBox[i] ==
                                    null`), and a toolbar that is entirely grey with no sentence
@@ -1635,13 +1611,14 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 <button type="button" :disabled="activeBox[i] == null" @click="deleteActiveBox(i)" class="w-8 h-8 text-red-500" :title="t('Hapus kotak teks','Delete text box')"><i class="fas fa-trash-alt"></i></button>
                                 <span class="text-[10px] font-bold text-stone-400 ml-auto" x-text="activeBox[i] == null ? t('Klik halaman untuk menambah teks','Click the page to add text') : t('Kotak teks aktif','Text box active')"></span>
                             </div>
+                        <div class="draw-toolbar px-3 py-2 border-b border-stone-100"
+                             x-show="graphAnswerStatus(i)" x-cloak>
                                                         <span x-show="graphAnswerStatus(i)" role="status" class="text-sm font-semibold">
                                                             <i class="fas" aria-hidden="true" :class="graphAnswerStatus(i) === 'saved' ? 'fa-circle-check text-emerald-600' : 'fa-cloud-arrow-up text-surface-500'"></i>
                                                             <span x-text="graphAnswerLabel(i)"></span>
                                                         </span>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="placeGraphAtDefault(i)" x-text="t('Letakkan grafik di tengah','Place graph in the center')"></button>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="pendingGraph = null" x-text="t('Batal sisipkan grafik','Cancel graph placement')"></button>
-                                                        <span class="text-[10px] font-bold text-stone-400 ml-auto" x-text="((hasDrawn[i]||{})[page-1] ? '✏️ ' : '') + ((textBoxes[i]||{})[page-1]?.length || 0) + ' ' + t('teks','text')"></span>
                         </div>
                         <div class="flex flex-wrap items-center justify-end gap-2 px-4 py-2 bg-gradient-to-r from-stone-50 to-orange-50/30 border-b border-stone-100" x-show="pages.length > 0">
                             {{ page_reader("pages", "page", "turnPaperPage") }}
@@ -3512,8 +3489,7 @@ function examApp(duration, totalQ) {
         answerKeyboardPreset: '',
         agreed: false,
         examRules: {{ (exam.get('exam_rules') or '') | tojson | safe }},
-        // Drafting instruments folded behind one button on a phone (see the
-        // .math-tools rule in the head block).
+        // Secondary paper tools are closed by default on every device.
         showMathTools: false,
         // Calculator — Scientific (standar matematika/fisika)
         showCalculator: false,
