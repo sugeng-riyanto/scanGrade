@@ -153,3 +153,29 @@ def test_scanned_pdf_reports_ocr_origin(monkeypatch):
     assert report.answers == {"0": "C"}
     assert report.evidence[1] == ("Halaman 1 (OCR)", "C")
     assert any("OCR" in warning for warning in report.warnings)
+
+
+def test_answer_key_editor_token_lookup_uses_empty_list_for_unshared_exam():
+    from app.services import answer_key_sharing
+
+    class Database:
+        def table(self, name):
+            assert name == "answer_key_shares"
+            return self
+
+        def select(self, columns):
+            assert columns == "token"
+            return self
+
+        def eq(self, key, value):
+            assert (key, value) == ("exam_id", "private-exam")
+            return self
+
+        def limit(self, amount):
+            assert amount == 1
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[])
+
+    assert answer_key_sharing.token_for_exam(Database(), "private-exam") is None
