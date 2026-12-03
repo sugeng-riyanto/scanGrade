@@ -5,9 +5,32 @@
     <a href="{{ url_for('teacher.answer_keys', exam_id=exam.id) }}" class="text-sm text-primary-600 hover:underline">&larr; <span x-text="t('Kembali ke Kunci Jawaban','Back to Answer Keys')">Back to Answer Keys</span></a>
     <h1 class="text-2xl font-bold"><span x-text="t('Pratinjau Kunci Jawaban','Answer Key Preview')">Answer Key Preview</span></h1>
     <p class="text-sm text-gray-500">{{ exam.title }}</p>
+    {% if filename %}<p class="text-sm break-words" dir="auto">{{ filename }}</p>{% endif %}
+    {% if total is defined %}
+    <div class="card p-4 space-y-2">
+        <p class="font-bold">{{ matched }} / {{ total }}
+            <span x-text="t('soal terbaca dan lolos format','questions read and format-validated')"></span>
+        </p>
+        {% if absent %}
+        <p class="text-sm break-words">
+            <strong x-text="t('Tidak diimpor; kunci lama tidak diubah:','Not imported; existing keys stay unchanged:')"></strong>
+            {{ absent|join(', ') }}
+        </p>
+        {% endif %}
+        {% if unresolved %}
+        <p class="text-sm break-words">
+            <strong x-text="t('Masih tanpa kunci valid:','Still missing a valid key:')"></strong>
+            {{ unresolved|join(', ') }}
+        </p>
+        {% endif %}
+        {% if warnings %}
+        <ul class="list-disc pl-5 text-sm">{% for warning in warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+        {% endif %}
+    </div>
+    {% endif %}
     {% if issues %}
     <div class="card p-4" role="alert">
-        <p class="font-bold"><span x-text="t('Perbaiki file XLSX lalu unggah ulang.','Fix the XLSX file and upload it again.')">Fix the XLSX file and upload it again.</span></p>
+        <p class="font-bold"><span x-text="t('Periksa sumber dan unggah ulang sebelum menyimpan.','Review the source and upload again before saving.')">Review the source and upload again before saving.</span></p>
         <ul class="list-disc pl-5 mt-2 text-sm">
             {% for issue in issues %}
             <li>{{ issue }}</li>
@@ -15,13 +38,37 @@
         </ul>
     </div>
     {% endif %}
+    {% if ticket %}
+    <form method="POST" class="space-y-4">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="xlsx_action" value="{{ 'source_apply' if source else 'apply' }}">
+        <input type="hidden" name="ticket" value="{{ ticket }}">
+    {% endif %}
     {% if proposed %}
     <div class="card p-4">
         <h2 class="font-bold">{{ proposed|length }} <span x-text="t('perubahan kunci','key changes')">key changes</span></h2>
         <dl class="divide-y divide-gray-200">
             {% for number, answer in proposed %}
             <div class="py-3">
-                <dt class="font-semibold"><span x-text="t('Soal','Question')">Question</span> {{ number }}</dt>
+                <dt class="font-semibold">
+                    {% if source and ticket %}
+                    <label class="inline-flex items-center gap-2 py-2">
+                        <input type="checkbox" name="include" value="{{ number - 1 }}">
+                        <span x-text="t('Sertakan soal','Include question')">Include question</span> {{ number }}
+                    </label>
+                    {% else %}<span x-text="t('Soal','Question')">Question</span> {{ number }}{% endif %}
+                </dt>
+                {% if evidence and evidence.get(number) %}
+                <dd class="mt-1 text-xs text-gray-500">
+                    <span x-text="t('Lokasi sumber:','Source location:')">Source location:</span> {{ evidence[number][0] }}
+                </dd>
+                <dd class="mt-1">
+                    <details>
+                        <summary class="cursor-pointer text-sm" x-text="t('Teks yang terbaca dari file','Text read from the file')">Text read from the file</summary>
+                        <p class="whitespace-pre-wrap break-words text-sm" dir="auto">{{ evidence[number][1] }}</p>
+                    </details>
+                </dd>
+                {% endif %}
                 {% if visuals and visuals.get(number) %}
                 <dd class="mt-2 space-y-1 text-sm break-words" dir="auto">
                     {% for text, src in visuals[number] %}
@@ -41,13 +88,15 @@
         </dl>
     </div>
     {% elif not issues %}
-    <p class="card p-4"><span x-text="t('Tidak ada perubahan kunci pada XLSX ini.','This XLSX contains no key changes.')">This XLSX contains no key changes.</span></p>
+    <p class="card p-4"><span x-text="t('Tidak ada perubahan kunci dari file ini.','This source contains no key changes.')">This source contains no key changes.</span></p>
     {% endif %}
     {% if ticket %}
-    <form method="POST" class="space-y-2">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="xlsx_action" value="apply">
-        <input type="hidden" name="ticket" value="{{ ticket }}">
+        {% if source %}
+        <label class="flex items-center gap-2 py-2 text-sm font-bold">
+            <input type="checkbox" name="source_reviewed" value="yes" required>
+            <span x-text="t('Saya sudah mencocokkan kunci yang dicentang dengan sumber asli.','I checked the selected keys against the original source.')">I checked the selected keys against the original source.</span>
+        </label>
+        {% endif %}
         <p class="text-sm text-gray-500"><span x-text="t('Menyimpan kunci akan menghitung ulang nilai berdasarkan jawaban murid yang sudah tersimpan.','Saving the keys recalculates scores from the saved student answers.')">Saving the keys recalculates scores from the saved student answers.</span></p>
         <button type="submit" class="btn btn-primary"><span x-text="t('Simpan &amp; Hitung Ulang','Save &amp; Recalculate')">Save &amp; Recalculate</span></button>
     </form>

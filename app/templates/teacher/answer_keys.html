@@ -64,13 +64,25 @@
             </div>
             <form method="POST" enctype="multipart/form-data" class="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="xlsx_action" value="preview">
+                <input type="hidden" name="xlsx_action" value="source_preview">
                 <label class="block text-sm font-bold">
-                    <span x-text="t('File kunci jawaban (.xlsx)','Answer key file (.xlsx)')">Answer key file (.xlsx)</span>
+                    <span x-text="t('File resmi kunci jawaban','Official answer key file')">Official answer key file</span>
                     <input class="block w-full font-normal" type="file" name="workbook" required
-                           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+                           accept=".docx,.xlsx,.pdf,.png,.jpg,.jpeg,.webp,.md,.qmd">
                 </label>
-                <button type="submit" class="btn btn-primary"><span x-text="t('Periksa XLSX','Review XLSX')">Review XLSX</span></button>
+                <label class="block text-sm font-bold">
+                    <span x-text="t('Bahasa OCR (foto atau PDF scan)','OCR language (image or scanned PDF)')">OCR language (image or scanned PDF)</span>
+                    <select name="ocr_language" class="block w-full rounded-xl border border-gray-200 px-3 py-2">
+                        <option value="ind">Bahasa Indonesia</option>
+                        <option value="eng">English</option>
+                        <option value="ara" lang="ar">العربية</option>
+                        <option value="chi_sim" lang="zh-Hans">简体中文</option>
+                    </select>
+                </label>
+                <button type="submit" class="btn btn-primary"><span x-text="t('Periksa kunci','Review source')">Review source</span></button>
+                <p class="w-full text-sm text-gray-500">
+                    <span x-text="t('DOCX, XLSX, PDF, JPG/PNG/WebP, MD atau QMD, maks. 5 MB. Gunakan label seperti Jawaban 1: B. Nomor yang kosong tidak diisi otomatis.','DOCX, XLSX, PDF, JPG/PNG/WebP, MD or QMD, max 5 MB. Label answers explicitly, e.g., Answer 1: B. Missing answers are never filled automatically.')"></span>
+                </p>
             </form>
         </div>
     </details>

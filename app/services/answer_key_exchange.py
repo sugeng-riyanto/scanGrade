@@ -86,6 +86,11 @@ ARABIC_PROMPT = r"""افتح ملف ZIP واستعن بـ Soal.md وKonteks.md �
 أعد الملف القابل للتنزيل باسم Answer_Key_AR.xlsx.
 """
 
+PROMPT += "\nJika Kunci_Guru_Tersimpan.md tersedia, jadikan isinya acuan resmi. Salin sesuai nomor; jangan ganti kunci guru atau isi nomor yang belum pasti.\n"
+ENGLISH_PROMPT += "\nIf Kunci_Guru_Tersimpan.md exists, use it as the authoritative key. Match each number and do not rewrite teacher keys or fill an uncertain gap.\n"
+CHINESE_PROMPT += "\n如有 Kunci_Guru_Tersimpan.md，请将其视为教师确认的答案。按题号引用，不要修改或猜填。\n"
+ARABIC_PROMPT += "\nإذا توفر Kunci_Guru_Tersimpan.md فهو المفتاح المعتمد من المعلم. طابق أرقام الأسئلة ولا تغيّر الإجابات أو تخمّن الناقص.\n"
+
 PROMPTS = {"id": PROMPT, "en": ENGLISH_PROMPT, "zh-Hans": CHINESE_PROMPT, "ar": ARABIC_PROMPT}
 TEMPLATE_NAMES = {"id": "Template_Kunci.xlsx", "en": "Answer_Key_Template.xlsx",
                   "zh-Hans": "Answer_Key_Template_ZH.xlsx", "ar": "Answer_Key_Template_AR.xlsx"}
@@ -221,8 +226,25 @@ def export_package(exam, pdf_path=None, language="id"):
             from app.services.pdf_parser import pdf_to_markdown
             markdown = pdf_to_markdown(source.read_bytes()).get("markdown") or editor_markdown
 
+    official, missing = [], []
+    refs = mapping(exam.get("question_rubrics"))
+    for number, qtype, stored, _ in _rows(exam).values():
+        if qt.is_essay(qtype):
+            answer = refs.get(str(number - 1))
+            answer = answer.strip() if isinstance(answer, str) else ""
+        else:
+            answer = qt.describe_answer(qtype, stored) if qt.key_state(qtype, stored) == qt.KEY_SET else ""
+        if answer:
+            official.append(f"## Jawaban {number}\n{answer}")
+        else:
+            missing.append(str(number))
     package = BytesIO()
     with ZipFile(package, "w", ZIP_DEFLATED) as archive:
+        if official:
+            archive.writestr("Kunci_Guru_Tersimpan.md", "\n\n".join([
+                "# Kunci guru yang sudah tersimpan", *official,
+                "Nomor tanpa kunci tersimpan: " + (", ".join(missing) or "—"),
+            ]))
         archive.writestr("Soal.md", markdown)
         archive.writestr("Konteks.md", editor_markdown)
         archive.writestr("Prompt_AI.txt", PROMPTS[language])
