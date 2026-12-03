@@ -11,7 +11,7 @@ First release: classroom scheduling, private join link, waiting room, camera and
 
 ## Release checks
 
-New browser controls and API handlers are not present in this foundation change. Do not enable the pilot flag from this commit. The school entitlement row serializes ordinary and exam capacity for capped plans. Expired and failed-deletion classroom rooms stay chargeable to the concurrency cap until SFU cleanup completes. Production requires an additive migration rehearsal and rollback, independently signed staging evidence, and explicit school selection for pilot enrollment.
+Scheduling and the waiting room now have a draft preview. Video start, closure and reconnection are not integrated; do not enable the production pilot flag from this commit. The school entitlement row serializes ordinary and exam capacity for capped plans. Expired and failed-deletion classroom rooms stay chargeable to the concurrency cap until SFU cleanup completes. Production requires an additive migration rehearsal and rollback, independently signed staging evidence, and explicit school selection for pilot enrollment.
 
 The classroom SFU must not automatically create rooms from old join tokens. Require a dedicated project/server that supports explicit room creation and prove that a previously issued unexpired ticket cannot recreate an ended room. A private in-network SFU/browser smoke proves WebRTC delivery, not public TLS/TURN, phone interoperability or production capacity. Re-run exact candidate tests including cross-school denial, waiting room, screen-share grant, disconnect and failed-deletion recovery.
 
@@ -28,3 +28,19 @@ For Exam Live, keep the existing independent feature flags and exam policy. Do n
 One accountable host plus explicitly appointed, same-school staff co-hosts. A co-host may admit/remove or mute members and present a screen; the primary host still owns room visibility, co-host assignment/removal and room end. None receive provider-admin privileges from a browser token. Use authenticated moderation endpoints with audit metadata, not invisible provider-side overrides.
 
 Share links with one copy action; private URLs are identifiers, not bearer credentials. Buildings with mixed connectivity should be able to turn off video and screen share independently. Private room chat and shared annotation come after admission and moderation; bound payloads and retention, do not store message bodies in operational logs, and remove chat/annotation access when membership is revoked. Public events get moderated Q&A instead of unrestricted guest chat. Virtual blur and approved backgrounds run on device, with a clear off switch and graceful fallback on slower hardware. Do not upload camera video for this effect.
+
+## Draft application preview
+
+On an isolated host, apply migration 082 to the synthetic database, set
+`SCANGRADE_LIVE_CLASS_ENABLED=true`, and explicitly enable
+`class_mode_enabled` on the synthetic school's current license. Both flags
+must stay off for ordinary production users until release. Visit the ScanMeet page
+to see scheduling, cancellation, and waiting-room controls. Joining the
+preview does not start a call. Camera/mic checks run on request and stop on
+timeout, tab hide, or navigation without publishing any media.
+
+Next media candidate: wire room start and durable closure to the separate SFU;
+prove that a still-valid old ticket cannot recreate a closed room. Add audio-only
+mode that stops unnecessary video subscriptions, connection status and reconnect
+without resetting a valid admission decision. Do not store any live token in
+persistent browser storage.

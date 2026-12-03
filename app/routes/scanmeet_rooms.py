@@ -1,0 +1,255 @@
+"""Private ScanMeet scheduling and lobby, isolated from Live Exam."""
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+import os
+from uuid import UUID
+
+from flask import Blueprint, abort, current_app, g, redirect, render_template, request, url_for
+
+from app.services import scanmeet_class_policy as policy
+from app.services import scanmeet_packages as packages
+from app.utils.auth import get_supabase, login_required
+
+
+rooms_bp = Blueprint("rooms", __name__, url_prefix="/rooms")
+ROOM_TYPES = ("staff", "class", "school")
+ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by"
+LOBBY_FIELDS = "user_id,status,requested_at,invited_at,cohost_granted_at"
+WIB = timezone(timedelta(hours=7), "WIB")
+
+
+def class_rooms_enabled():
+    value = current_app.config.get("SCANGRADE_LIVE_CLASS_ENABLED", os.environ.get("SCANGRADE_LIVE_CLASS_ENABLED"))
+    return str(value).lower() in {"true", "yes", "on", "1"}
+
+
+def _rows(query):
+    return query.execute().data or []
+
+
+def _one(query):
+    rows = _rows(query.limit(1))
+    return rows[0] if rows else None
+
+
+def _actor(db, user_id):
+    row = _one(db.table("profiles").select("id,role,school_id,class_id,status").eq("id", user_id))
+    if not row or row["status"] != "active":
+        abort(403)
+    return policy.Member(row["id"], row["role"], row["school_id"], row["class_id"])
+
+
+def _enabled_school(db, school_id):
+    if not school_id:
+        return False
+    row = _one(db.table("scanmeet_school_entitlements").select(
+        "class_mode_enabled,enabled,status,valid_until,archived_at"
+    ).eq("school_id", school_id))
+    return bool(row and row["class_mode_enabled"] and
+                packages.describe(row)["effective_status"] in {"trial", "active"})
+
+
+def _assignments(db, actor):
+    if actor.role != policy.TEACHER or not actor.school_id:
+        return set()
+    return {r["class_id"] for r in _rows(db.table("teacher_assignments").select("class_id")
+                                       .eq("teacher_id", actor.id).eq("school_id", actor.school_id))}
+
+
+def _approved(db, room, actor):
+    if room["room_kind"] != "school" or not room["approved_by"] or room["host_id"] != actor.id:
+        return False
+    return bool(_one(db.table("profiles").select("id").eq("id", room["approved_by"])
+                     .eq("school_id", room["school_id"]).eq("role", policy.SCHOOL_ADMIN)
+                     .eq("status", "active")))
+
+
+def _room_policy(db, room, actor):
+    return policy.Classroom(room["school_id"], room["class_id"], room["host_id"],
+                            room["room_kind"], _approved(db, room, actor))
+
+
+def _own_lobby(db, room_id, actor_id):
+    return _one(db.table("scanmeet_class_lobby").select(LOBBY_FIELDS).eq("room_id", room_id).eq("user_id", actor_id))
+
+
+def _role(db, room, actor, assignments, lobby):
+    access = _room_policy(db, room, actor)
+    return policy.admission_role(
+        actor, access, assigned_to_class=room["class_id"] in assignments,
+        invited=bool(lobby and lobby["invited_at"]),
+        approved_in_lobby=bool(lobby and lobby["status"] == "admitted"),
+        cohost_granted=bool(lobby and lobby["cohost_granted_at"]),
+    )
+
+
+def _entry(detail=False):
+    def outer(view):
+        @wraps(view)
+        @login_required
+        def inner(*args, **kwargs):
+            if not class_rooms_enabled():
+                abort(404)
+            db = get_supabase()
+            actor = _actor(db, g.user_id)
+            if not detail:
+                if not _enabled_school(db, actor.school_id):
+                    abort(404)
+                return view(db, actor, *args, **kwargs)
+            room_id = str(kwargs.pop("room_id"))
+            room = _one(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("id", room_id))
+            if not room or room["room_kind"] not in ROOM_TYPES or room["status"] not in {"scheduled", "active"}:
+                abort(404)
+            if actor.school_id != room["school_id"] and actor.role != policy.PLATFORM_ADMIN:
+                abort(404)
+            lobby = _own_lobby(db, room_id, actor.id)
+            if actor.role == policy.PLATFORM_ADMIN and not (lobby and lobby["invited_at"]):
+                abort(404)
+            if not _enabled_school(db, room["school_id"]):
+                abort(404)
+            assignments = _assignments(db, actor)
+            admission = _role(db, room, actor, assignments, lobby)
+            manage = policy.can_manage_schedule(actor, _room_policy(db, room, actor),
+                                                assigned_to_class=room["class_id"] in assignments)
+            if admission is None and not manage:
+                abort(404)
+            return view(db, actor, room, admission, lobby, manage, *args, **kwargs)
+        return inner
+    return outer
+
+
+@rooms_bp.get("")
+@_entry()
+def index(db, actor):
+    assignments = _assignments(db, actor)
+    candidates = _rows(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("school_id", actor.school_id)
+                       .in_("room_kind", list(ROOM_TYPES)).in_("status", ["scheduled", "active"])
+                       .order("scheduled_at").limit(100))
+    own_lobby = {}
+    if candidates:
+        own_lobby = {r["room_id"]: r for r in _rows(db.table("scanmeet_class_lobby")
+                     .select("room_id," + LOBBY_FIELDS).eq("user_id", actor.id)
+                     .in_("room_id", [r["id"] for r in candidates]))}
+    visible = []
+    for room in candidates:
+        if actor.role == policy.SCHOOL_ADMIN or _role(db, room, actor, assignments, own_lobby.get(room["id"])):
+            visible.append({**room, "time_label": _time_label(room["scheduled_at"])})
+    can_staff = actor.role in policy.STAFF
+    can_school = actor.role == policy.SCHOOL_ADMIN
+    classes = []
+    if can_school or assignments:
+        query = db.table("classes").select("id,name").eq("school_id", actor.school_id)
+        if not can_school:
+            query = query.in_("id", sorted(assignments))
+        classes = _rows(query.order("name").limit(100))
+    return render_template("scanmeet/rooms.html", rooms=visible, classes=classes,
+                           can_staff=can_staff, can_school=can_school)
+
+
+def _time_label(value):
+    time = packages.parse_time(value)
+    return time.astimezone(WIB).strftime("%d/%m/%Y %H:%M WIB") if time else ""
+
+
+def _new_room(db, actor, form, *, now):
+    kind = form.get("kind")
+    title = str(form.get("title") or "").strip()
+    raw_time = str(form.get("scheduled_at") or "")
+    if kind not in ROOM_TYPES or not 1 <= len(title) <= 120 or len(raw_time) != 16:
+        abort(400)
+    try:
+        start = datetime.strptime(raw_time, "%Y-%m-%dT%H:%M").replace(tzinfo=WIB)
+    except ValueError:
+        abort(400)
+    if not now - timedelta(minutes=1) <= start <= now + timedelta(days=180):
+        abort(400)
+    class_id = None
+    assigned = False
+    if kind == "class":
+        try:
+            class_id = str(UUID(str(form.get("class_id"))))
+        except ValueError:
+            abort(400)
+        if not _one(db.table("classes").select("id").eq("id", class_id).eq("school_id", actor.school_id)):
+            abort(404)
+        assigned = class_id in _assignments(db, actor)
+    if not policy.can_host(actor, policy.Classroom(actor.school_id, class_id, actor.id, kind),
+                           assigned_to_class=assigned):
+        abort(403)
+    return {"school_id": actor.school_id, "class_id": class_id, "host_id": actor.id, "created_by": actor.id,
+            "room_kind": kind, "title": title, "scheduled_at": start.isoformat()}
+
+
+@rooms_bp.post("")
+@_entry()
+def create(db, actor):
+    payload = _new_room(db, actor, request.form, now=datetime.now(timezone.utc))
+    created = _rows(db.table("scanmeet_class_rooms").insert(payload))
+    if not created:
+        abort(503)
+    return redirect(url_for("scanmeet.rooms.detail", room_id=created[0]["id"]), code=303)
+
+
+@rooms_bp.get("/<uuid:room_id>")
+@_entry(detail=True)
+def detail(db, actor, room, admission, lobby, manage):
+    waiters = []
+    if admission in {"host", "cohost"}:
+        waiters = _rows(db.table("scanmeet_class_lobby").select("user_id,requested_at")
+                        .eq("room_id", room["id"]).eq("status", "waiting")
+                        .not_.is_("requested_at", "null").order("requested_at").limit(40))
+        if waiters:
+            people = _rows(db.table("profiles").select("id,full_name").in_("id", [x["user_id"] for x in waiters]))
+            by_id = {p["id"]: p["full_name"] for p in people}
+            waiters = [dict(row, name=by_id.get(row["user_id"]) or "Peserta") for row in waiters]
+    return render_template("scanmeet/room.html", room=room, role=admission, lobby=lobby,
+                           manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]))
+
+
+@rooms_bp.post("/<uuid:room_id>/lobby")
+@_entry(detail=True)
+def ask(db, actor, room, admission, lobby, manage):
+    if admission != "lobby" or (lobby and lobby["status"] != "waiting"):
+        abort(403)
+    at = datetime.now(timezone.utc).isoformat()
+    if lobby:
+        _rows(db.table("scanmeet_class_lobby").update({"requested_at": at}).eq("room_id", room["id"])
+              .eq("user_id", actor.id).eq("status", "waiting").is_("requested_at", "null"))
+    else:
+        _rows(db.table("scanmeet_class_lobby").upsert({"room_id": room["id"], "user_id": actor.id, "requested_at": at},
+              on_conflict="room_id,user_id", ignore_duplicates=True))
+    return redirect(url_for("scanmeet.rooms.detail", room_id=room["id"]), code=303)
+
+
+@rooms_bp.post("/<uuid:room_id>/lobby/<uuid:user_id>")
+@_entry(detail=True)
+def decide(db, actor, room, admission, lobby, manage, user_id):
+    if admission not in {"host", "cohost"}:
+        abort(403)
+    decision = request.form.get("decision")
+    if decision not in {"admitted", "denied"}:
+        abort(400)
+    if decision == "admitted":
+        candidate = _actor(db, str(user_id))
+        candidate_lobby = _own_lobby(db, room["id"], candidate.id)
+        if _role(db, room, candidate, _assignments(db, candidate), candidate_lobby) != "lobby":
+            abort(409)
+    # This compare-and-set can never reverse someone else's earlier decision.
+    updated = _rows(db.table("scanmeet_class_lobby").update({"status": decision, "decided_by": actor.id,
+                    "decided_at": datetime.now(timezone.utc).isoformat()}).eq("room_id", room["id"])
+                    .eq("user_id", str(user_id)).eq("status", "waiting").not_.is_("requested_at", "null"))
+    if not updated:
+        abort(409)
+    return redirect(url_for("scanmeet.rooms.detail", room_id=room["id"]), code=303)
+
+
+@rooms_bp.post("/<uuid:room_id>/cancel")
+@_entry(detail=True)
+def cancel(db, actor, room, admission, lobby, manage):
+    if not manage:
+        abort(403)
+    updated = _rows(db.table("scanmeet_class_rooms").update({"status": "cancelled"}).eq("id", room["id"])
+                    .eq("school_id", room["school_id"]).eq("status", "scheduled"))
+    if not updated:
+        abort(409)
+    return redirect(url_for("scanmeet.rooms.index"), code=303)
