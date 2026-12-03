@@ -1176,8 +1176,10 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                 <select id="exam-answer-keyboard" x-model="answerKeyboardPreset" aria-describedby="exam-answer-keyboard-note"
                         class="tap-44 mt-1 w-full rounded-md border border-surface-200 bg-white px-2">
                     <option value="" x-text="t('Keyboard biasa','Standard keyboard')">Standard keyboard</option>
-                    <option value="zh-Hans" lang="zh-Hans">简体中文 · Pinyin</option>
+                    <option value="zh-Hans" lang="zh-Hans">简体中文</option>
                     <option value="ar" lang="ar" dir="rtl">العربية</option>
+                    <option value="ja" lang="ja">日本語</option>
+                    <option value="ko" lang="ko">한국어</option>
                 </select>
                 <p id="exam-answer-keyboard-note" class="mt-1 text-sm text-surface-600"
                    x-text="t('Pilihan ini membuka keyboard di dalam ScanGrade. Anda bisa kembali ke keyboard biasa dari editor jawaban tanpa meninggalkan halaman ujian.','This opens a keyboard inside ScanGrade. Switch back to your standard keyboard from the answer editor without leaving the exam page.')"></p>
@@ -1522,6 +1524,11 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     x-show="qKind(i) === 'essay'" @click="$nextTick(() => document.getElementById('essay-response-' + i)?.scrollIntoView({block: 'start'}))">
                                 <i class="fas fa-pen mr-1"></i><span x-text="t('Ke jawaban','Go to answer')"></span>
                             </button>
+                            <button type="button" class="tap-44 px-2.5 text-[11px] font-bold"
+                                    x-show="qKind(i) === 'essay'" :aria-controls="'paper-equation-' + i"
+                                    @click="const panel = document.getElementById('paper-equation-' + i); const pad = panel?.querySelector('details'); if (pad) { pad.open = true; pad.scrollIntoView({block: 'nearest'}); pad.querySelector('summary')?.focus({preventScroll: true}) }">
+                                <i class="fas fa-square-root-variable mr-1" aria-hidden="true"></i><span x-text="t('Tulis rumus','Write equation')"></span>
+                            </button>
                             <button type="button" @click="showMathTools = !showMathTools"
                                     class="math-tools-toggle px-2.5 py-1.5 text-[11px] font-bold"
                                     :class="showMathTools ? 'active' : ''" :aria-expanded="showMathTools"
@@ -1827,7 +1834,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     x-text="t('Coba lagi','Retry')"></button>
                         </div>
                         <template x-if="qKind(i) === 'essay'">
-                            <div>{% include "student/_stem_ink.html" %}</div>
+                            <div :id="'paper-equation-' + i">{% include "student/_stem_ink.html" %}</div>
                         </template>
                         <!-- Bottom page nav for Essay -->
                         <div class="flex items-center justify-end gap-2 px-4 py-3 bg-gradient-to-r from-orange-50/30 to-stone-50 border-t border-stone-100" x-show="pages.length > 0">

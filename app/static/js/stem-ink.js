@@ -1,5 +1,5 @@
-/* Small offline recognizer for separate handwritten glyphs, not a solver or
- * two-dimensional formula OCR. Input never leaves this sitting's browser. */
+/* Small offline handwriting transcriber, not a solver or general formula OCR.
+ * Input never leaves this sitting's browser. */
 (function (root) {
     'use strict';
     const glyphs = {
@@ -87,19 +87,62 @@
         const ranked = [...scores].sort((a, b) => a[1] - b[1]);
         return ranked[0][1] <= 0.014 && ranked[1][1] - ranked[0][1] >= 0.0011 ? ranked[0][0] : '□';
     }
+    function bounds(stroke) {
+        return stroke.reduce((b, [x, y]) => ({
+            left: Math.min(b.left, x), right: Math.max(b.right, x),
+            top: Math.min(b.top, y), bottom: Math.max(b.bottom, y),
+        }), {left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity});
+    }
+    function lineDraft(strokes) {
+        const groups = [];
+        for (const item of strokes.filter(s => s.length).map(stroke => ({stroke, ...bounds(stroke)}))
+            .sort((a, b) => a.left - b.left)) {
+            const last = groups[groups.length - 1];
+            // Crossbars, stacked lines and dots occupy overlapping x ranges.
+            // Keep even narrowly separated neighboring characters independent.
+            if (last && item.left <= last.right + .007) {
+                last.right = Math.max(last.right, item.right);
+                last.strokes.push(item.stroke);
+            } else groups.push({right: item.right, strokes: [item.stroke]});
+        }
+        return groups.slice(0, 24).map(group => group.strokes.length > 8 ? '□' : recognize(group.strokes)).join('') + (groups.length > 24 ? '□' : '');
+    }
+    function transcribe(strokes, structure) {
+        if (!strokes.length) return {first: '', second: ''};
+        if (structure !== 'fraction') return {first: lineDraft(strokes), second: ''};
+        const rows = strokes.filter(s => s.length).map(stroke => ({stroke, ...bounds(stroke)}));
+        const bars = rows.filter(row => row.right - row.left >= .16 &&
+            row.right - row.left > (row.bottom - row.top) * 7)
+            .sort((a, b) => (b.right - b.left) - (a.right - a.left));
+        for (const bar of bars) {
+            const above = [], below = [];
+            let unclear = false;
+            for (const row of rows) {
+                if (row === bar) continue;
+                if (row.right < bar.left - .05 || row.left > bar.right + .05) { unclear = true; break; }
+                if (row.bottom < bar.top - .014) above.push(row.stroke);
+                else if (row.top > bar.bottom + .014) below.push(row.stroke);
+                else { unclear = true; break; }
+            }
+            if (!unclear && above.length && below.length) {
+                return {first: lineDraft(above), second: lineDraft(below)};
+            }
+        }
+        return {first: '□', second: '□'};
+    }
     function component() {
         return {
             mode: 'math',
             structure: 'line',
             second: '',
             guessSecond: '',
-            cells: Array.from({length: 12}, () => []),
+            strokes: [],
             pointer: null,
-            history: [],
-            symbols: Array(12).fill(''),
+            recognitionTimer: null,
             manual: false,
             draft: '',
             guess: '',
+            inserted: false,
             get splitInk() { return this.structure === 'fraction' || this.structure === 'power' || this.structure === 'subscript'; },
             get unknown() { return this.draft.includes('□') || (this.splitInk && this.second.includes('□')); },
             get notation() {
@@ -111,75 +154,81 @@
                 if (this.structure === 'root') return '√(' + a + ')';
                 return a;
             },
-            guessLine(index) {
-                if (index === undefined) this.symbols = this.cells.map(recognize);
-                else this.symbols[index] = recognize(this.cells[index]);
-                this.guess = (this.splitInk ? this.symbols.slice(0, 6) : this.symbols).join('');
-                this.guessSecond = this.splitInk ? this.symbols.slice(6).join('') : '';
+            guessInk() {
+                clearTimeout(this.recognitionTimer); this.recognitionTimer = null;
+                const result = transcribe(this.strokes, this.structure);
+                this.guess = result.first;
+                this.guessSecond = result.second;
+                this.inserted = false;
                 if (!this.manual) this.useGuess();
             },
             undoInk() {
-                if (this.pointer !== null || !this.history.length) return;
-                const index = this.history.pop();
-                this.cells[index].pop();
-                const canvas = this.$root.querySelectorAll('canvas')[index];
-                const ctx = canvas.getContext('2d');
-                ctx.clearRect(0, 0, canvas.width, canvas.height);
-                this.cells[index].forEach(stroke => this.drawInk(ctx, canvas, stroke));
-                this.guessLine(index);
+                if (this.pointer !== null || !this.strokes.length) return;
+                this.strokes.pop();
+                this.paintInk();
+                this.guessInk();
             },
-            useGuess() { this.manual = false; this.draft = this.guess; this.second = this.guessSecond; },
-            addKey(key) { this.manual = true; this.draft = (this.draft + key).slice(0, 240); },
+            useGuess() { this.manual = false; this.inserted = false; this.draft = this.guess; this.second = this.guessSecond; },
+            editDraft() { this.manual = true; this.inserted = false; },
+            addKey(key) { this.editDraft(); this.draft = (this.draft + key).slice(0, 240); },
             wipe() {
+                clearTimeout(this.recognitionTimer); this.recognitionTimer = null;
                 this.pointer = null;
-                this.cells = Array.from({length: 12}, () => []);
+                this.strokes = [];
                 this.manual = false;
-                this.history = [];
-                this.symbols = Array(12).fill('');
                 this.guess = '';
                 this.guessSecond = '';
                 this.draft = '';
                 this.second = '';
-                this.$root.querySelectorAll('canvas').forEach(canvas => canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height));
+                this.inserted = false;
+                this.paintInk();
             },
             inkPoint(event) {
-                const rect = event.currentTarget.getBoundingClientRect();
+                const canvas = event.currentTarget, rect = canvas.getBoundingClientRect();
                 const cap = n => Math.max(0, Math.min(1, n));
-                return [cap((event.clientX - rect.left) / rect.width), cap((event.clientY - rect.top) / rect.height)];
+                return [cap((event.clientX - rect.left) / (rect.width || 1)) * canvas.width / canvas.height,
+                    cap((event.clientY - rect.top) / (rect.height || 1))];
             },
-            startInk(index, event) {
-                if (this.pointer !== null || event.button !== 0 || this.cells[index].length >= 8) return;
+            startInk(event) {
+                if (this.pointer !== null || event.button !== 0 || this.strokes.length >= 70) return;
+                clearTimeout(this.recognitionTimer); this.recognitionTimer = null;
                 const canvas = event.currentTarget;
                 canvas.setPointerCapture(event.pointerId);
                 this.pointer = event.pointerId;
-                this.cells[index].push([this.inkPoint(event)]);
+                this.strokes.push([this.inkPoint(event)]);
+                this.inserted = false;
             },
-            moveInk(index, event) {
+            moveInk(event) {
                 if (this.pointer !== event.pointerId) return;
-                const strokes = this.cells[index], stroke = strokes[strokes.length - 1];
-                if (!stroke || stroke.length >= 96) return;
-                const canvas = event.currentTarget, ctx = canvas.getContext('2d'), start = stroke[stroke.length - 1];
-                const end = this.inkPoint(event);
-                if (Math.hypot(start[0] - end[0], start[1] - end[1]) < .015) return;
+                const stroke = this.strokes[this.strokes.length - 1];
+                if (!stroke || stroke.length >= 128) return;
+                const canvas = event.currentTarget, start = stroke[stroke.length - 1], end = this.inkPoint(event);
+                if (Math.hypot(start[0] - end[0], start[1] - end[1]) < .004) return;
                 stroke.push(end);
-                this.drawInk(ctx, canvas, [start, end]);
+                this.drawInk(canvas.getContext('2d'), canvas, [start, end]);
             },
             drawInk(ctx, canvas, points) {
                 ctx.beginPath(); ctx.strokeStyle = '#141924'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-                ctx.moveTo(points[0][0] * canvas.width, points[0][1] * canvas.height);
-                points.slice(1).forEach(point => ctx.lineTo(point[0] * canvas.width, point[1] * canvas.height));
+                ctx.moveTo(points[0][0] * canvas.height, points[0][1] * canvas.height);
+                if (points.length === 1) ctx.lineTo(points[0][0] * canvas.height + .1, points[0][1] * canvas.height);
+                else points.slice(1).forEach(point => ctx.lineTo(point[0] * canvas.height, point[1] * canvas.height));
                 ctx.stroke();
             },
-            endInk(index, event) {
+            paintInk() {
+                const canvas = this.$refs.notationPad;
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                this.strokes.forEach(stroke => this.drawInk(ctx, canvas, stroke));
+            },
+            endInk(event) {
                 if (this.pointer !== event.pointerId) return;
                 this.pointer = null;
-                const strokes = this.cells[index];
-                if (strokes[strokes.length - 1]?.length === 1) strokes.pop();
-                else this.history.push(index);
-                this.guessLine(index);
+                const canvas = event.currentTarget, stroke = this.strokes[this.strokes.length - 1];
+                if (stroke?.length === 1) this.drawInk(canvas.getContext('2d'), canvas, stroke);
+                this.recognitionTimer = setTimeout(() => this.guessInk(), 250);
             },
         };
     }
     root.sgStemInk = component;
-    if (typeof module !== 'undefined') module.exports = {recognize, component};
+    if (typeof module !== 'undefined') module.exports = {recognize, transcribe, component};
 })(typeof window === 'undefined' ? globalThis : window);

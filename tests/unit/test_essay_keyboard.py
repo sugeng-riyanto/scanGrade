@@ -20,8 +20,8 @@ def test_rendered_keyboard_exists_in_both_modes(app):
     assert html.count('x-effect="setAnswerInputLanguage(answerKeyboardPreset)"') == 2
     assert 'id="exam-answer-keyboard" x-model="answerKeyboardPreset"' in html
     assert html.count("t('Bahasa jawaban','Answer language')") == 2
-    for code in ("id", "en", "ar", "zh-Hans"):
-        assert html.count(f'<option value="{code}" lang="{code}"') == (3 if code in ("ar", "zh-Hans") else 2)
+    for code in ("id", "en", "ar", "zh-Hans", "ja", "ko"):
+        assert html.count(f'<option value="{code}" lang="{code}"') == (2 if code in ("id", "en") else 3)
     assert html.count("""answerInputLanguage === 'ar' ? 'rtl' : 'auto'""") == 2
     assert html.index("js/essay-pinyin-data.js") < html.index("js/essay-keyboard.js")
 
@@ -217,5 +217,43 @@ const keyboard = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: tru
     assert.equal(a0.textContent, 'Aس\u0651');
     touch(button('Backspace'));
     assert.equal(a0.textContent, 'A');
+
+    // Both additional modes follow the pre-start choice, not an OS switch.
+    await choosePreset('ja');
+    assert.equal(a0.getAttribute('lang'), 'ja');
+    assert.equal(a1.getAttribute('lang'), 'ja');
+    caret(a0, 1);
+    touch(button('か'));
+    assert.equal(a0.textContent, 'Aか');
+    touch(button('カタカナ'));
+    await tick();
+    touch(button('カ'));
+    assert.equal(a0.textContent, 'Aかカ');
+    a0.textContent = 'A';
+    await choosePreset('ko');
+    assert.equal(a0.getAttribute('lang'), 'ko');
+    assert.equal(a1.getAttribute('lang'), 'ko');
+    const savedBeforeDraft = saved.length;
+    caret(a0, 1);
+    for (const key of 'ㅎㅏㄴㄱㅜㄱㅇㅓ') touch(button(key));
+    await tick();
+    assert.equal(q0.querySelector('[data-essay-hangul]').textContent, '한국어');
+    assert.equal(a0.textContent, 'A');
+    assert.equal(saved.length, savedBeforeDraft, 'Hangul scratch composition is not an answer yet');
+    touch(button('Backspace'));
+    touch(button('ㅏ'));
+    await tick();
+    assert.equal(q0.querySelector('[data-essay-hangul]').textContent, '한국아');
+    touch(button('Backspace'));
+    touch(button('ㅓ'));
+    await tick();
+    touch(button('Insert Hangul'));
+    assert.deepEqual(saved.at(-1), [0, 0, 'A한국어']);
+    assert.equal(a1.textContent, 'abc');
+    const state = w.SGEssayKeyboard.state();
+    for (const [keys, word] of [['ㄱㅗㅏ', '과'], ['ㄱㅏㅂㅅ', '값'], ['ㄱㅏㅂㅅㅣ', '갑시']]) {
+        state.answerHangulKeys = keys;
+        assert.equal(state.answerHangulText(), word);
+    }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
