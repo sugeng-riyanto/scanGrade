@@ -128,6 +128,10 @@ record('a broken formula is reported', plot.setExpression('x^').code, 'syntax');
 record('and the last good curve stays',
        plot.chart.data.datasets[0].data.length, data.length);
 record('a good formula clears the way back', plot.setExpression('2x').ok, true);
+record('multiple curves share the same axes', plot.setExpressions(['x^2', '2x']).ok, true);
+record('each curve has a separate dataset', plot.chart.data.datasets.length, 2);
+record('an invalid row identifies the expression', plot.setExpressions(['x', '2^']).index, 1);
+record('invalid rows retain the current graph', plot.chart.data.datasets.length, 2);
 
 plot.destroy();
 record('destroy takes the canvas with it', host.querySelector('canvas'), null);
@@ -290,14 +294,14 @@ class TestThePageWiresItUp:
         # The controls a pupil presses during a paper answer to the same 44px floor
         # as every other control on this page.
         assert 'class="w-11 h-11 rounded-lg border border-surface-300 bg-white text-surface-700"' in text
-        assert 'class="flex-1 min-w-0 h-11 px-3 rounded-lg border text-xs font-mono bg-white text-surface-900"' in text
+        assert 'class="flex-1 min-w-0 h-11 px-3 rounded-lg border border-surface-300 text-sm font-mono bg-white text-surface-900"' in text
 
     def test_every_string_the_new_panel_shows_is_a_pair(self):
         text = TAKE.read_text(encoding="utf-8")
         for pair in (
             "t('Grafik','Graph')",
             "t('Contoh: x^2 - 4','e.g. x^2 - 4')",
-            "t('Rumus untuk digambar','Formula to plot')",
+            "t('Rumus ','Equation ')",
             "t('Gambar','Plot')",
             "t('Perbesar','Zoom in')",
             "t('Perkecil','Zoom out')",

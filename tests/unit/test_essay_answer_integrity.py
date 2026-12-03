@@ -702,7 +702,8 @@ class TestTheEditorIsTheOneTheHandlersGet:
 
     def test_the_paragraph_hands_the_handler_an_element(self, page):
         assert page.count(":data-para=\"i + ':' + para.id\"") == 2
-        assert page.count('@input="onParagraphInput(i, pIdx, $event.target)"') == 2
+        assert page.count('@input="if (!$event.isComposing) onParagraphInput(i, pIdx, $event.target)"') == 2
+        assert page.count('@compositionend="onParagraphInput(i, pIdx, $event.target)"') == 2
         assert page.count('@focus="focusPara(i, pIdx, $event.target)"') == 2
 
     def test_the_box_hands_the_handler_an_element(self, page):
