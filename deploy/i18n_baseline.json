@@ -978,6 +978,12 @@
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
+    },
+    "student/_essay_equation_fields.html": {
+      "pairs": 11,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
     }
   }
 }

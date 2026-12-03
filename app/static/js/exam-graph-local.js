@@ -268,7 +268,8 @@
         host.appendChild(wrap);
 
         var view = { x0: -10, x1: 10, y0: -10, y1: 10 };
-        var expr = null;
+        var expressions = [];
+        var colors = ["#0d9488", "#2563eb", "#b45309", "#9333ea", "#be123c", "#475569"];
 
         var chart = new Chart(canvas.getContext('2d'), {
             type: 'scatter',
@@ -304,7 +305,7 @@
             }
         });
 
-        function points() {
+        function points(expr) {
             if (!expr) return [];
             var width = canvas.clientWidth || 600;
             var count = Math.max(240, Math.min(1400, Math.round(width * 1.6)));
@@ -353,7 +354,14 @@
         }
 
         function redraw() {
-            chart.data.datasets[0].data = points();
+            var template = chart.data.datasets[0];
+            chart.data.datasets = (expressions.length ? expressions : [{fn: null, text: ''}])
+                .map(function (entry, index) {
+                    return Object.assign({}, template, {
+                        label: entry.text, borderColor: colors[index], data: points(entry.fn)
+                    });
+                });
+            chart.options.plugins.legend.display = expressions.length > 1;
             applyView();
             chart.update('none');
         }
@@ -403,7 +411,7 @@
         function setExpression(src) {
             try {
                 var compiled = compile(src);
-                expr = compiled.fn;
+                expressions = [compiled];
                 redraw();
                 return { ok: true, text: compiled.text };
             } catch (err) {
@@ -411,6 +419,21 @@
                  * should not blank the graph the pupil is looking at. */
                 return { ok: false, code: (err && err.code) || 'syntax' };
             }
+        }
+
+        function setExpressions(sources) {
+            var next = [];
+            for (var index = 0; index < sources.length && index < colors.length; index += 1) {
+                try {
+                    next.push(compile(sources[index]));
+                } catch (err) {
+                    return { ok: false, code: (err && err.code) || 'syntax', index: index };
+                }
+            }
+            if (!next.length) return { ok: false, code: 'empty', index: 0 };
+            expressions = next;
+            redraw();
+            return { ok: true };
         }
 
         function zoom(factor) {
@@ -460,6 +483,7 @@
         return {
             chart: chart,
             setExpression: setExpression,
+            setExpressions: setExpressions,
             zoom: zoom,
             reset: reset,
             resize: fit,

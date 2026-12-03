@@ -74,10 +74,11 @@
 .pdf-container.annotation-panning .essay-canvas-area { touch-action: pan-x pan-y; }
 
 .exam-stage { display: block; }
-.exam-side-ctl { display: none; }
+.exam-side-ctl, .essay-width-ctl { display: none; }
+@media (min-width: 1280px) { .essay-width-ctl { display: flex; } }
 @media (min-width: 641px) {
     @media (min-width: 1280px) {
-        .exam-stage[data-essay-side="left"] { display: grid; grid-template-columns: minmax(20rem, 2fr) minmax(0, 3fr); gap: 1rem; align-items: start; }
+        .exam-stage[data-essay-side="left"] { display: grid; grid-template-columns: minmax(0, var(--essay-width, 40%)) minmax(0, 1fr); gap: 1rem; align-items: start; }
         .exam-stage[data-essay-side="left"] .exam-paper { grid-column: 2; grid-row: 1; min-width: 0; }
         .exam-stage[data-essay-side="left"] .exam-answers { grid-column: 1; grid-row: 1; position: sticky; top: 6rem; max-height: calc(100dvh - 7rem); overflow: auto; min-width: 0; }
     }
@@ -463,13 +464,23 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
    draws to whatever box it is handed and does not watch that box, so the
    panel's own width is the responsive rule and `resize()` is the mechanism. */
 .sg-graph { width: min(92vw, 620px); height: min(70vh, 540px); }
+.sg-essay-para { min-height: 9rem; overflow-wrap: anywhere; }
+.sg-essay-para[dir="rtl"] { text-align: start; }
+.sg-tool-drag { cursor: grab; touch-action: none; }
+.sg-tool-drag:active { cursor: grabbing; }
+@media (max-width: 640px) { .sg-tool-drag { display: none; } .sg-graph, .sg-calc { top: auto !important; right: 8px !important; left: 8px !important; bottom: 8px !important; } }
+.sg-graph-expressions { max-height: 28dvh; overflow: auto; }
+.sg-calc { width: min(23rem, calc(100vw - 16px)); max-height: 82dvh; overflow-y: auto; }
+.sg-calc-keys button { min-height: 44px; }
+.sg-equation-pop { width: min(17rem, calc(100vw - 3rem)); max-height: 52dvh; overflow: auto; }
+.sg-equation-fields input { width: 100%; min-height: 36px; padding: .3rem .5rem; border: 1px solid var(--border-strong); border-radius: .4rem; }
 .sg-graph-host { width: 100%; height: 100%; }
 @media (max-width: 640px) { .sg-graph { width: calc(100vw - 16px); height: min(64vh, 420px); } }
 
 .tool-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--sg-layer-canvas-tool); }
 .tool-overlay svg { position: absolute; touch-action: none; }
 .tool-overlay svg * { pointer-events: none; }
-.tool-controlbar { pointer-events: none !important; }
+.tool-controlbar { position: absolute; width: max-content; max-width: calc(100% - 8px); pointer-events: none !important; }
 .tool-ctrl-btn { pointer-events: auto !important; cursor: pointer; position: absolute; z-index: var(--sg-layer-canvas-item); width: 22px; height: 22px; border-radius: 50%; background: rgba(30,41,59,0.9); color: var(--on-chrome); display: flex; align-items: center; justify-content: center; font-size: 10px; border: 1.5px solid rgba(255,255,255,0.15); box-shadow: 0 2px 6px rgba(0,0,0,0.3); transition: transform 0.1s, background 0.1s; }
 .tool-ctrl-btn:hover { transform: scale(1.15); background: rgba(30,41,59,0.95); }
 .tool-ctrl-btn.drag { cursor: grab; }
@@ -914,8 +925,9 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
     <!-- Scientific Calculator (standar matematika/fisika) -->
     <div x-show="showCalculator && !submitted && !showExamAgreement" x-transition x-cloak
          class="sg-calc sg-layer-float fixed bottom-20 right-4 w-72 bg-slate-900 rounded-2xl shadow-2xl border border-slate-700 overflow-hidden select-none"
-         @click.outside="showCalculator = false">
+         :style="floatingStyle('calc', $el)" @keydown.escape.stop="showCalculator = false">
         <div class="flex items-center justify-between px-3 py-1.5 bg-slate-800 border-b border-slate-700">
+            <button type="button" class="sg-tool-drag tap-44 text-white" @pointerdown="startFloatingDrag('calc', $event)" @keydown.arrow-left.prevent="moveFloating('calc', $event, -24, 0)" @keydown.arrow-right.prevent="moveFloating('calc', $event, 24, 0)" @keydown.arrow-up.prevent="moveFloating('calc', $event, 0, -24)" @keydown.arrow-down.prevent="moveFloating('calc', $event, 0, 24)" :aria-label="t('Pindahkan kalkulator dengan tombol panah','Move calculator with arrow keys')"><i class="fas fa-up-down-left-right" aria-hidden="true"></i></button>
             <span class="text-[11px] font-extrabold text-slate-200 flex items-center gap-1.5"><i class="fas fa-calculator text-orange-400"></i> Scientific</span>
             <div class="flex items-center gap-2">
                 <button @click="calcAngleMode = calcAngleMode === 'DEG' ? 'RAD' : 'DEG'"
@@ -925,11 +937,24 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                 <button @click="showCalculator = false" class="text-slate-400 hover:text-white text-xs">&times;</button>
             </div>
         </div>
-        <div class="p-1.5 bg-slate-900">
+        <div class="sg-calc-keys p-1.5 bg-slate-900">
             <!-- 2-line display -->
             <div class="sg-calc-display bg-slate-800 rounded-lg px-2.5 py-1.5 text-right mb-1.5 min-h-[52px]">
                 <div class="text-[9px] text-slate-500 font-mono truncate" x-text="calcExpression || ' '"></div>
-                <div class="text-lg font-bold text-white font-mono tracking-wider truncate" x-text="calcInput"></div>
+                <input type="text" dir="ltr" maxlength="200" inputmode="decimal" autocomplete="off"
+                       class="w-full bg-transparent text-right text-lg font-bold text-white font-mono"
+                       :aria-label="t('Ekspresi kalkulator','Calculator expression')" x-model="calcInput"
+                       @input="calcJustEvaluated = false; calcRefresh()" @keydown.enter.stop.prevent="calcEquals()">
+                <p class="text-sm text-orange-300" x-show="calcError" role="status" x-text="t('Periksa ekspresi atau domain fungsi','Check the expression or function domain')"></p>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-sm text-white">
+                <button type="button" class="tap-44" x-show="isEssayCurrent" :disabled="!calcJustEvaluated" @click="insertSymbol(currentQ, calcInput)" x-text="t('Sisipkan hasil','Insert result')"></button>
+                <label x-show="calcHistory.length"><span x-text="t('Riwayat','History')"></span>
+                    <select class="bg-slate-800" @change="if ($event.target.value !== '') { calcInput = calcHistory[Number($event.target.value)].result; calcRefresh(); $event.target.value = '' }">
+                        <option value="">—</option>
+                        <template x-for="(item, index) in calcHistory" :key="index"><option :value="index" x-text="item.expression + ' = ' + item.result"></option></template>
+                    </select>
+                </label>
             </div>
             <!-- Scientific keys. An external board's papers expect more than the
                  four functions this keypad used to carry: trig with its
@@ -1016,8 +1041,9 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
          pupil should not lose the tool because a subscription is missing. -->
     <div x-show="showGraph && !submitted && !showExamAgreement" x-transition x-cloak
          class="sg-graph sg-layer-float fixed bottom-20 right-4 flex flex-col bg-white rounded-2xl shadow-2xl border border-surface-200 overflow-hidden"
-         @click.outside="closeGraph()">
+         :style="floatingStyle('graph', $el)" @keydown.escape.stop="closeGraph()">
         <div class="flex items-center justify-between px-3 py-1.5 bg-surface-50 border-b border-surface-200">
+            <button type="button" class="sg-tool-drag tap-44 text-surface-700" @pointerdown="startFloatingDrag('graph', $event)" @keydown.arrow-left.prevent="moveFloating('graph', $event, -24, 0)" @keydown.arrow-right.prevent="moveFloating('graph', $event, 24, 0)" @keydown.arrow-up.prevent="moveFloating('graph', $event, 0, -24)" @keydown.arrow-down.prevent="moveFloating('graph', $event, 0, 24)" :aria-label="t('Pindahkan grafik dengan tombol panah','Move graph with arrow keys')"><i class="fas fa-up-down-left-right" aria-hidden="true"></i></button>
             <span class="text-[11px] font-extrabold text-surface-700 flex items-center gap-1.5"><i class="fas fa-chart-line text-emerald-600"></i><span x-text="graphMode === 'desmos' ? t('Grafik Desmos','Desmos graph') : t('Grafik','Graph')"></span></span>
             <div class="flex items-center gap-2">
                 <button type="button" @click="openGraph(true)" class="text-[11px] font-bold text-surface-500 hover:text-surface-800" :title="t('Muat ulang grafik','Reload graph')" :aria-label="t('Muat ulang grafik','Reload graph')"><i class="fas fa-rotate-right"></i></button>
@@ -1029,15 +1055,21 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
              `t()` pair like the rest of the paper, and the buttons are 44px because
              a finger presses them. -->
         <div x-show="graphMode === 'local'" class="px-2 py-2 border-b border-surface-200 bg-surface-50">
-            <div class="flex items-center gap-1.5">
-                <input type="text" x-model="graphExpr" @keydown.enter.prevent="plotGraph()"
-                       :placeholder="t('Contoh: x^2 - 4','e.g. x^2 - 4')"
-                       :aria-label="t('Rumus untuk digambar','Formula to plot')"
-                       autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"
-                       inputmode="text"
-                       class="flex-1 min-w-0 h-11 px-3 rounded-lg border text-xs font-mono bg-white text-surface-900"
-                       :class="graphExprError ? 'border-red-400' : 'border-surface-300'">
-                <button type="button" @click="plotGraph()" class="h-11 px-3 rounded-lg bg-emerald-600 text-white text-[11px] font-bold" x-text="t('Gambar','Plot')"></button>
+            <div class="sg-graph-expressions space-y-1">
+                <template x-for="(formula, index) in graphExpressions" :key="index">
+                    <div class="flex items-center gap-1.5">
+                        <input type="text" x-model="graphExpressions[index]" @keydown.enter.stop.prevent="plotGraph()"
+                               dir="ltr" maxlength="200" :placeholder="t('Contoh: x^2 - 4','e.g. x^2 - 4')" autocapitalize="off" autocomplete="off" spellcheck="false"
+                               :aria-label="t('Rumus ','Equation ') + (index + 1)"
+                               class="flex-1 min-w-0 h-11 px-3 rounded-lg border border-surface-300 text-sm font-mono bg-white text-surface-900"
+                               :aria-invalid="graphErrorIndex === index">
+                        <button type="button" class="tap-44" :disabled="graphExpressions.length < 2" @click="graphExpressions.splice(index, 1); plotGraph()" :aria-label="t('Hapus rumus','Remove equation')">×</button>
+                    </div>
+                </template>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 mt-1.5">
+                <button type="button" @click="graphExpressions.push('')" :disabled="graphExpressions.length >= 6" class="tap-44 px-2" x-text="t('+ Rumus','+ Equation')"></button>
+                <button type="button" @click="plotGraph()" class="tap-44 px-3 rounded-lg bg-emerald-600 text-white font-bold" x-text="t('Gambar','Plot')"></button>
             </div>
             <div class="flex items-center gap-1.5 mt-1.5">
                 <button type="button" @click="graphZoom(1.5)" class="w-11 h-11 rounded-lg border border-surface-300 bg-white text-surface-700" :aria-label="t('Perbesar','Zoom in')" :title="t('Perbesar','Zoom in')"><i class="fas fa-plus"></i></button>
@@ -1287,6 +1319,11 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                     :title="t('Kontrol jawaban di sisi kiri halaman PDF, seperti lembar jawaban','Answer controls on the left of the PDF page, like an answer sheet')"
                     x-text="t('Kiri','Left')"></button>
         </div>
+        <label class="essay-width-ctl items-center gap-2 text-sm" x-show="isEssayCurrent && answersSide === 'left'">
+            <span x-text="t('Lebar esai','Essay width')"></span>
+            <input type="range" min="30" max="65" step="5" :value="essayWidth" @input="setEssayWidth($event.target.value)">
+            <output x-text="essayWidth + '%'"></output>
+        </label>
         <!-- The column can go away, and the count goes with it: on a small laptop
              the rail and the paper fight for the same width, and the student
              should decide who wins. -->
@@ -1423,7 +1460,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                  paper (the default, and what a phone needs) or in a column on its
                  left, the way an answer sheet is read. One wrapper, so all five
                  kinds move together; see .exam-stage--left above. -->
-            <div class="exam-stage sg-exam-zoom" x-ref="examStage" :data-essay-side="isEssayCurrent && answersSide === 'left' ? 'left' : null"
+            <div class="exam-stage sg-exam-zoom" x-ref="examStage" :style="{ '--essay-width': essayWidth + '%' }" :data-essay-side="isEssayCurrent && answersSide === 'left' ? 'left' : null"
                  :class="answersSide === 'left' && !isEssayCurrent ? 'exam-stage--left' : ''">
             <!-- MCQ: PDF + drawing canvas + tools — placed BEFORE soal -->
             <div x-show="!submitted" style="display:none" class="mb-3 exam-paper">
@@ -2426,7 +2463,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                          that needs JavaScript state would have to be repeated in
                                          every essay block and in the preview, and a native
                                          disclosure is one open/closed attribute. -->
-                                    <details class="sg-tool-pop">
+                                    <details class="sg-tool-pop" :name="'essay-format-first-' + i">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Warna huruf','Text colour')" :aria-label="t('Warna huruf','Text colour')"><i class="fas fa-palette"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float p-2 bg-white border border-surface-200 rounded-xl shadow-lg flex gap-1">
                                             <button type="button" @mousedown.prevent="applyColor(i, '#111827')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-surface-300" style="background:#111827" :title="t('Hitam','Black')" :aria-label="t('Hitam','Black')"></button>
@@ -2437,7 +2474,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                             <button type="button" @mousedown.prevent="applyColor(i, '#7e22ce')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-surface-300" style="background:#7e22ce" :title="t('Ungu','Purple')" :aria-label="t('Ungu','Purple')"></button>
                                         </div>
                                     </details>
-                                    <details class="sg-tool-pop">
+                                    <details class="sg-tool-pop" :name="'essay-format-first-' + i">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Simbol','Symbols')" :aria-label="t('Simbol','Symbols')"><i class="fas fa-square-root-variable"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float p-2 bg-white border border-surface-200 rounded-xl shadow-lg grid grid-cols-6 gap-1">
                                             <button type="button" @mousedown.prevent="insertSymbol(i, '×')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-md hover:bg-surface-100 text-sm text-surface-700">×</button>
@@ -2459,17 +2496,10 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                          app's spotty-WiFi users would pay for on every paper,
                                          and a CDN would break the offline rule. The pupil edits
                                          the template, and the teacher reads the same characters. -->
-                                    <details class="sg-tool-pop">
+                                    <details class="sg-tool-pop" :name="'essay-format-first-' + i">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan rumus','Insert equation')" :aria-label="t('Sisipkan rumus','Insert equation')"><i class="fas fa-function"></i></summary>
-                                        <div class="absolute left-0 top-full mt-1 sg-layer-float w-60 p-2 bg-white border border-surface-200 rounded-xl shadow-lg">
-                                            <div x-data="{ notation: '' }">
-                                                <label class="block text-xs font-semibold"><span x-text="t('Tulis notasi','Type notation')"></span>
-                                                    <input class="w-full" dir="ltr" x-model="notation" placeholder="x^2 · H_2O" @keydown.enter.stop="if (!$event.isComposing && $event.keyCode !== 229 && notation.trim()) { $event.preventDefault(); insertSymbol(i, formatNotation(notation)); notation=''; $el.closest('details').open=false }">
-                                                </label>
-                                                <button type="button" class="tap-44" :disabled="!notation.trim()" @click="insertSymbol(i, formatNotation(notation)); notation=''; $el.closest('details').open=false">
-                                                    <span x-text="t('Sisipkan','Insert')"></span> <b dir="ltr" x-text="formatNotation(notation)"></b>
-                                                </button>
-                                            </div>
+                                        <div class="sg-equation-pop absolute left-0 top-full mt-1 sg-layer-float p-2 bg-white border border-surface-200 rounded-xl shadow-lg">
+                                            {% include 'student/_essay_equation_fields.html' %}
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'a² + b² = c²')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">a² + b² = c²</button>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'x = (−b ± √(b² − 4ac)) / 2a')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">x = (−b ± √(b² − 4ac)) / 2a</button>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'v = s / t')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">v = s / t</button>
@@ -2478,7 +2508,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'pH = −log[H⁺]')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">pH = −log[H⁺]</button>
                                         </div>
                                     </details>
-                                    <details class="sg-tool-pop">
+                                    <details class="sg-tool-pop" :name="'essay-format-first-' + i">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan tabel','Insert table')" :aria-label="t('Sisipkan tabel','Insert table')"><i class="fas fa-table"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float p-2 bg-white border border-surface-200 rounded-xl shadow-lg grid grid-cols-4 gap-1">
                                             <button type="button" @mousedown.prevent="insertTable(i, 2, 2)" @click="$el.closest('details').open=false" class="h-8 rounded-md hover:bg-surface-100 text-xs font-semibold text-surface-700">2 × 2</button>
@@ -2510,14 +2540,15 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  :lang="answerInputLanguage || t('id', 'en')"
                                                  :dir="answerInputLanguage === 'ar' ? 'rtl' : 'auto'"
                                                  :aria-label="t('Jawaban paragraf ','Answer paragraph ') + (pIdx + 1)"
-                                                 @input="onParagraphInput(i, pIdx, $event.target)"
+                                                 @input="if (!$event.isComposing) onParagraphInput(i, pIdx, $event.target)"
+                                                 @compositionend="onParagraphInput(i, pIdx, $event.target)"
                                                  @focus="focusPara(i, pIdx, $event.target)"
                                                  @keyup="rememberPara($event.target)"
                                                  @mouseup="rememberPara($event.target)"
                                                  @keydown.enter="onParagraphEnter(i, pIdx, $event)"
                                                  @keydown.tab.prevent="onParagraphTab(i, pIdx, $event)"
                                                  @paste="onParagraphPaste(i, pIdx, $event)"
-                                                 class="sg-essay-para min-h-[3.5rem] px-4 py-2.5 leading-relaxed focus:outline-none"
+                                                 class="sg-essay-para px-4 py-2.5 leading-relaxed focus:outline-none"
                                                  :style="essayStyle(i)"
                                                  x-init="$el.innerHTML = para.initialHtml || para.html || '<p><br></p>'"></div>
                                         </div>
@@ -2619,7 +2650,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                          that needs JavaScript state would have to be repeated in
                                          every essay block and in the preview, and a native
                                          disclosure is one open/closed attribute. -->
-                                    <details class="sg-tool-pop">
+                                    <details class="sg-tool-pop" :name="'essay-format-second-' + i">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Warna huruf','Text colour')" :aria-label="t('Warna huruf','Text colour')"><i class="fas fa-palette"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float p-2 bg-white border border-surface-200 rounded-xl shadow-lg flex gap-1">
                                             <button type="button" @mousedown.prevent="applyColor(i, '#111827')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-surface-300" style="background:#111827" :title="t('Hitam','Black')" :aria-label="t('Hitam','Black')"></button>
@@ -2630,7 +2661,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                             <button type="button" @mousedown.prevent="applyColor(i, '#7e22ce')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-full border border-surface-300" style="background:#7e22ce" :title="t('Ungu','Purple')" :aria-label="t('Ungu','Purple')"></button>
                                         </div>
                                     </details>
-                                    <details class="sg-tool-pop">
+                                    <details class="sg-tool-pop" :name="'essay-format-second-' + i">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Simbol','Symbols')" :aria-label="t('Simbol','Symbols')"><i class="fas fa-square-root-variable"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float p-2 bg-white border border-surface-200 rounded-xl shadow-lg grid grid-cols-6 gap-1">
                                             <button type="button" @mousedown.prevent="insertSymbol(i, '×')" @click="$el.closest('details').open=false" class="h-8 w-8 rounded-md hover:bg-surface-100 text-sm text-surface-700">×</button>
@@ -2652,17 +2683,10 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                          app's spotty-WiFi users would pay for on every paper,
                                          and a CDN would break the offline rule. The pupil edits
                                          the template, and the teacher reads the same characters. -->
-                                    <details class="sg-tool-pop">
+                                    <details class="sg-tool-pop" :name="'essay-format-second-' + i">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan rumus','Insert equation')" :aria-label="t('Sisipkan rumus','Insert equation')"><i class="fas fa-function"></i></summary>
-                                        <div class="absolute left-0 top-full mt-1 sg-layer-float w-60 p-2 bg-white border border-surface-200 rounded-xl shadow-lg">
-                                            <div x-data="{ notation: '' }">
-                                                <label class="block text-xs font-semibold"><span x-text="t('Tulis notasi','Type notation')"></span>
-                                                    <input class="w-full" dir="ltr" x-model="notation" placeholder="x^2 · H_2O" @keydown.enter.stop="if (!$event.isComposing && $event.keyCode !== 229 && notation.trim()) { $event.preventDefault(); insertSymbol(i, formatNotation(notation)); notation=''; $el.closest('details').open=false }">
-                                                </label>
-                                                <button type="button" class="tap-44" :disabled="!notation.trim()" @click="insertSymbol(i, formatNotation(notation)); notation=''; $el.closest('details').open=false">
-                                                    <span x-text="t('Sisipkan','Insert')"></span> <b dir="ltr" x-text="formatNotation(notation)"></b>
-                                                </button>
-                                            </div>
+                                        <div class="sg-equation-pop absolute left-0 top-full mt-1 sg-layer-float p-2 bg-white border border-surface-200 rounded-xl shadow-lg">
+                                            {% include 'student/_essay_equation_fields.html' %}
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'a² + b² = c²')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">a² + b² = c²</button>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'x = (−b ± √(b² − 4ac)) / 2a')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">x = (−b ± √(b² − 4ac)) / 2a</button>
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'v = s / t')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">v = s / t</button>
@@ -2671,7 +2695,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                             <button type="button" @mousedown.prevent="insertSymbol(i, 'pH = −log[H⁺]')" @click="$el.closest('details').open=false" class="block w-full text-left px-2 py-1.5 rounded-md hover:bg-surface-100 text-xs text-surface-700">pH = −log[H⁺]</button>
                                         </div>
                                     </details>
-                                    <details class="sg-tool-pop">
+                                    <details class="sg-tool-pop" :name="'essay-format-second-' + i">
                                         <summary class="w-8 h-8 rounded-lg hover:bg-surface-200 text-surface-600 flex items-center justify-center" :title="t('Sisipkan tabel','Insert table')" :aria-label="t('Sisipkan tabel','Insert table')"><i class="fas fa-table"></i></summary>
                                         <div class="absolute left-0 top-full mt-1 sg-layer-float p-2 bg-white border border-surface-200 rounded-xl shadow-lg grid grid-cols-4 gap-1">
                                             <button type="button" @mousedown.prevent="insertTable(i, 2, 2)" @click="$el.closest('details').open=false" class="h-8 rounded-md hover:bg-surface-100 text-xs font-semibold text-surface-700">2 × 2</button>
@@ -2703,14 +2727,15 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  :lang="answerInputLanguage || t('id', 'en')"
                                                  :dir="answerInputLanguage === 'ar' ? 'rtl' : 'auto'"
                                                  :aria-label="t('Jawaban paragraf ','Answer paragraph ') + (pIdx + 1)"
-                                                 @input="onParagraphInput(i, pIdx, $event.target)"
+                                                 @input="if (!$event.isComposing) onParagraphInput(i, pIdx, $event.target)"
+                                                 @compositionend="onParagraphInput(i, pIdx, $event.target)"
                                                  @focus="focusPara(i, pIdx, $event.target)"
                                                  @keyup="rememberPara($event.target)"
                                                  @mouseup="rememberPara($event.target)"
                                                  @keydown.enter="onParagraphEnter(i, pIdx, $event)"
                                                  @keydown.tab.prevent="onParagraphTab(i, pIdx, $event)"
                                                  @paste="onParagraphPaste(i, pIdx, $event)"
-                                                 class="sg-essay-para min-h-[3.5rem] px-4 py-2.5 leading-relaxed focus:outline-none"
+                                                 class="sg-essay-para px-4 py-2.5 leading-relaxed focus:outline-none"
                                                  :style="essayStyle(i)"
                                                  x-init="$el.innerHTML = para.initialHtml || para.html || '<p><br></p>'"></div>
                                         </div>
@@ -3480,7 +3505,15 @@ function examApp(duration, totalQ) {
         // The local plot's formula and why it did not draw, if it did not. The
         // sentence under the input is a `t()` pair in the template, not a string
         // stored here: a stored label is frozen in the language it was built in.
-        graphExpr: 'x^2',
+        graphExpressions: ['x^2'],
+        graphErrorIndex: null,
+        floatingTools: {},
+        essayWidth: (function () {
+            try { return Math.max(30, Math.min(65, Number(localStorage.getItem('sg_essay_width')) || 40)); }
+            catch (error) { return 40; }
+        })(),
+        calcHistory: [],
+        calcError: false,
         graphExprError: '',
         // Two strings per key, in the same shape the sync label uses. sgT() picks
         // the language at the moment it is called, so a message that stays on the
@@ -5163,27 +5196,9 @@ function examApp(duration, totalQ) {
             };
             const onEnd = e => {
                 if (!drawing && !lineDrawing && !circleDrawing) return;
-                if (lineDrawing) {
-                    lineDrawing = false;
-                    lineSnapshot = null;
-                    e.preventDefault();
-                    this.saveCanvasState(i);
-                    if (!this.canvasDirty[i]) this.canvasDirty[i] = {};
-                    this.canvasDirty[i][this.page - 1] = true;
-                    this.markDirty();
-                    return;
-                }
-                if (circleDrawing) {
-                    circleDrawing = false;
-                    circleSnapshot = null;
-                    e.preventDefault();
-                    this.saveCanvasState(i);
-                    if (!this.canvasDirty[i]) this.canvasDirty[i] = {};
-                    this.canvasDirty[i][this.page - 1] = true;
-                    this.markDirty();
-                    return;
-                }
-                drawing = false; e.preventDefault();
+                drawing = lineDrawing = circleDrawing = false;
+                lineSnapshot = circleSnapshot = null;
+                if (e.cancelable) e.preventDefault();
                 this.saveCanvasState(i);
                 if (!this.canvasDirty[i]) this.canvasDirty[i] = {};
                 this.canvasDirty[i][this.page - 1] = true;
@@ -5198,14 +5213,11 @@ function examApp(duration, totalQ) {
             canvas.addEventListener('mousedown', onStart);
             canvas.addEventListener('mousemove', onMove);
             canvas.addEventListener('mouseup', onEnd);
-            canvas.addEventListener('mouseleave', () => {
-                if (drawing) { drawing = false; this.saveCanvasState(i); }
-                if (lineDrawing) { lineDrawing = false; lineSnapshot = null; this.saveCanvasState(i); }
-                if (circleDrawing) { circleDrawing = false; circleSnapshot = null; this.saveCanvasState(i); }
-            });
+            canvas.addEventListener('mouseleave', onEnd);
             canvas.addEventListener('touchstart', onStart, { passive: false });
             canvas.addEventListener('touchmove', onMove, { passive: false });
             canvas.addEventListener('touchend', onEnd, { passive: false });
+            canvas.addEventListener('touchcancel', onEnd, { passive: false });
             document.addEventListener('keydown', onKey);
             this.ecCanvasInited[i] = true;
             this.canvasDraw[i] = { el: canvas, ctx };
@@ -6933,8 +6945,49 @@ function examApp(duration, totalQ) {
         },
         plotGraph() {
             if (this.graphMode !== 'local' || !this.graphApi) return;
-            const result = this.graphApi.setExpression(this.graphExpr);
+            const formulas = this.graphExpressions.map((formula, index) => ({ formula, index }))
+                .filter(item => item.formula.trim());
+            const result = this.graphApi.setExpressions(formulas.map(item => item.formula));
+            this.graphErrorIndex = result.ok ? null : (formulas[result.index]?.index ?? 0);
             this.graphExprError = result.ok ? '' : (result.code || 'syntax');
+        },
+        setEssayWidth(value) {
+            this.essayWidth = Math.max(30, Math.min(65, Number(value) || 40));
+            this._remember('sg_essay_width', this.essayWidth);
+        },
+        floatingStyle(name, panel) {
+            const point = this.floatingTools[name];
+            if (point && panel) {
+                return {
+                    left: Math.max(4, Math.min(point.x, window.innerWidth - panel.offsetWidth - 4)) + 'px',
+                    top: Math.max(4, Math.min(point.y, window.innerHeight - panel.offsetHeight - 4)) + 'px',
+                    right: 'auto', bottom: 'auto',
+                };
+            }
+            return {};
+        },
+        placeFloating(name, panel, x, y) {
+            this.floatingTools[name] = {
+                x: Math.max(4, Math.min(x, window.innerWidth - panel.offsetWidth - 4)),
+                y: Math.max(4, Math.min(y, window.innerHeight - panel.offsetHeight - 4)),
+            };
+        },
+        moveFloating(name, event, dx, dy) {
+            const panel = event.currentTarget.closest('.sg-layer-float');
+            const rect = panel.getBoundingClientRect();
+            this.placeFloating(name, panel, rect.left + dx, rect.top + dy);
+        },
+        startFloatingDrag(name, event) {
+            if (event.button !== 0 || window.innerWidth <= 640) return;
+            const handle = event.currentTarget;
+            const panel = handle.closest('.sg-layer-float');
+            const rect = panel.getBoundingClientRect();
+            const dx = event.clientX - rect.left;
+            const dy = event.clientY - rect.top;
+            handle.setPointerCapture(event.pointerId);
+            const move = e => this.placeFloating(name, panel, e.clientX - dx, e.clientY - dy);
+            handle.addEventListener('pointermove', move);
+            handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), {once: true});
         },
         graphZoom(factor) { if (this.graphApi) this.graphApi.zoom(factor); },
         graphReset() { if (this.graphApi) this.graphApi.reset(); },
@@ -7115,9 +7168,11 @@ function examApp(duration, totalQ) {
         calcEquals() {
             const value = this.calcEval(this.calcInput);
             if (value === null || !isFinite(value)) {
-                this.calcExpression = this.calcInput + ' =';
+                this.calcError = true;
                 return;
             }
+            this.calcError = false;
+            this.calcHistory = [{expression: this.calcInput, result: this.calcFormat(value)}, ...this.calcHistory].slice(0, 8);
             this.calcAns = value;
             this.calcExpression = this.calcInput + ' =';
             this.calcInput = this.calcFormat(value);
@@ -7125,6 +7180,7 @@ function examApp(duration, totalQ) {
             this.calcJustEvaluated = true;
         },
         calcClear(all) {
+            this.calcError = false;
             this.calcInput = '0';
             this.calcResult = 0;
             if (all) { this.calcExpression = ''; this.calcAns = 0; }
@@ -7138,6 +7194,7 @@ function examApp(duration, totalQ) {
             else if (op === 'M-') { this.calcMemVal -= cur; this.calcHasMem = true; }
         },
         calcRefresh() {
+            this.calcError = false;
             const value = this.calcEval(this.calcInput);
             this.calcExpression = (value !== null && this.calcFormat(value) !== this.calcInput)
                 ? '= ' + this.calcFormat(value) : '';
