@@ -3519,6 +3519,8 @@ function examApp(duration, totalQ) {
         graphCaptureFailed: false,
         pendingGraph: null,
         insertedGraph: null,
+        _graphRetryTimer: null,
+        _graphRetryCount: 0,
         // The local plot's formula and why it did not draw, if it did not. The
         // sentence under the input is a `t()` pair in the template, not a string
         // stored here: a stored label is frozen in the language it was built in.
@@ -3705,13 +3707,16 @@ function examApp(duration, totalQ) {
                     this._shuffledOpts[i] = shuffled;
                 }
             });
+            // The editor seeds its HTML once when each keyed paragraph mounts.
+            // Restore the draft before Alpine mounts its children; replacing a
+            // fallback paragraph with the same key after mount leaves it blank.
+            this.seedParagraphs();
+            this.loadDraft();
             this.$nextTick(() => {
                 const v = this.currentQ;
                 this.initEcCanvas(v);
                 this.initStatusBar();
                 this.updateScrollState();
-                this.seedParagraphs();
-                this.loadDraft();
                 // Navigate to first page of first question's range
                 var rng0 = this.parsePageRange(QUESTION_PAGES[v] || '');
                 if (rng0.length > 0) this.page = Math.max(1, Math.min(rng0[0], this.totalPages));
@@ -3865,6 +3870,22 @@ function examApp(duration, totalQ) {
         draftAccepted(response, data) {
             return response.ok && data?.saved === true && !data.error &&
                 !data.throttled && !data.busy && !data.denied && !data.note;
+        },
+        _retryThrottledGraph(reply) {
+            const graph = this.insertedGraph;
+            if (reply?.throttled !== true || !graph || this.previewMode || this.submitted ||
+                this.paperBlocked || !navigator.onLine || this._graphRetryTimer !== null ||
+                this._graphRetryCount >= 2 || !this.canvasDirty[graph.question]?.[graph.page - 1]) return;
+            // A liveness write can refresh the submission timestamp just before
+            // autosave. Don't let two fixed cadences repeatedly collide. A light
+            // draft still carries every dirty canvas and honors its 3s server limit.
+            this._graphRetryTimer = setTimeout(() => {
+                this._graphRetryTimer = null;
+                if (this.insertedGraph !== graph || this.submitted || this.paperBlocked || !navigator.onLine ||
+                    this._syncInFlight || this._canvasSyncInFlight || !this.canvasDirty[graph.question]?.[graph.page - 1]) return;
+                this._graphRetryCount++;
+                this.syncToServer();
+            }, 4100 + Math.floor(Math.random() * 1201));
         },
         // ─── When the anti-cheat may watch ──────────────────────────────────
         // Arming on page load meant a student who had not started yet was already
@@ -6474,6 +6495,7 @@ function examApp(duration, totalQ) {
             })
             .then(r => {
                 return r.json().then(data => {
+                    this._retryThrottledGraph(data);
                     if (data && typeof data.rev === 'number') sgSetDraftRev(data.rev);
                     if (data && data.error === 'stale_rev') {
                         // The server holds a newer draft. Adopt its number (above) and
@@ -6539,6 +6561,7 @@ function examApp(duration, totalQ) {
                 body: JSON.stringify(body)
             })
             .then(r => r.json().then(d => {
+                this._retryThrottledGraph(d);
                 if (d && typeof d.rev === 'number') sgSetDraftRev(d.rev);
                 if (this.draftAccepted(r, d) && sentEdit === this._draftEdit) {
                     this.dirty = false;
@@ -7056,6 +7079,9 @@ function examApp(duration, totalQ) {
             (this.canvasDirty[question] ||= {})[this.page - 1] = true;
             this.pendingGraph = null;
             this.markAnswered(question, true);
+            if (this._graphRetryTimer !== null) clearTimeout(this._graphRetryTimer);
+            this._graphRetryTimer = null;
+            this._graphRetryCount = 0;
             this.insertedGraph = {question, page: this.page};
             if (!this.previewMode) {
                 this.syncStatus = 'saving';
