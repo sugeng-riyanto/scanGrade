@@ -3707,13 +3707,16 @@ function examApp(duration, totalQ) {
                     this._shuffledOpts[i] = shuffled;
                 }
             });
+            // The editor seeds its HTML once when each keyed paragraph mounts.
+            // Restore the draft before Alpine mounts its children; replacing a
+            // fallback paragraph with the same key after mount leaves it blank.
+            this.seedParagraphs();
+            this.loadDraft();
             this.$nextTick(() => {
                 const v = this.currentQ;
                 this.initEcCanvas(v);
                 this.initStatusBar();
                 this.updateScrollState();
-                this.seedParagraphs();
-                this.loadDraft();
                 // Navigate to first page of first question's range
                 var rng0 = this.parsePageRange(QUESTION_PAGES[v] || '');
                 if (rng0.length > 0) this.page = Math.max(1, Math.min(rng0[0], this.totalPages));
