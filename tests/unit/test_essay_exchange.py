@@ -73,6 +73,7 @@ def test_review_page_renders_import_and_publication_controls(app):
             ready_ids={paper["id"]},
         )
     assert 'id="essay-import"' in html
+    assert 'x-text="t(&#34;Foto untuk soal ini&#34;, &#34;Photos for this question&#34;)"' in html
     assert 'data-score="50.0"' in html
     assert 'value="0" class="tap-44' in html
     assert "Teks jawaban" in html and "Sekolah" in html

@@ -237,7 +237,7 @@
                         <input type="hidden" name="submission_id" value="{{ paper.id }}">
                         <input type="hidden" name="question" value="{{ question }}">
                         <label class="block text-sm font-bold">
-                            <span class="block" x-text="t({{ ('Foto untuk soal ini' if question else 'Halaman jawaban murid')|tojson }}, {{ ('Photos for this question' if question else 'Pupil’s answer pages')|tojson }})"></span>
+                            <span class="block" x-text="t({{ ('Foto untuk soal ini' if question else 'Halaman jawaban murid')|tojson|forceescape }}, {{ ('Photos for this question' if question else 'Pupil’s answer pages')|tojson|forceescape }})"></span>
                             <input name="photos" type="file" multiple accept="image/jpeg,image/png,image/webp"
                                    class="tap-44 max-w-full text-sm">
                         </label>
