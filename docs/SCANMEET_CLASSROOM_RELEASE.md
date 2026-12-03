@@ -69,3 +69,11 @@ subscriptions and LiveKit reconnection. After a terminal disconnect, the
 same admission can be reused only after the protected ticket endpoint checks
 current school/class and lobby state. Ticket responses are not cached. The
 user can manually enable audio if autoplay is blocked.
+
+A primary host can appoint or remove multiple same-school staff co-hosts while
+the room is scheduled. The transaction locks the same room row used by Start,
+so changing the roster cannot race into an active meeting. Co-hosts still pass
+the waiting room and their current grade/school role is checked at admission;
+they can control admission and screen sharing, not end the room for everyone.
+During the first pilot, change the co-host roster before starting; the draft
+does not promise instant revocation of an already-connected media participant.

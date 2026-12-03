@@ -206,12 +206,21 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
             people = _rows(db.table("profiles").select("id,full_name").in_("id", [x["user_id"] for x in waiters]))
             by_id = {p["id"]: p["full_name"] for p in people}
             waiters = [dict(row, name=by_id.get(row["user_id"]) or "Peserta") for row in waiters]
+    collaborators = []
+    if admission == "host" and room["status"] == "scheduled":
+        grants = _rows(db.table("scanmeet_class_lobby").select("user_id").eq("room_id", room["id"])
+                       .not_.is_("cohost_granted_at", "null").limit(100))
+        invited = {r["user_id"] for r in grants}
+        staff = _rows(db.table("profiles").select("id,full_name").eq("school_id", room["school_id"])
+                      .eq("status", "active").in_("role", sorted(policy.STAFF)).order("full_name").limit(100))
+        collaborators = [{"id": person["id"], "name": person["full_name"] or "Staf",
+                          "cohost": person["id"] in invited} for person in staff if person["id"] != actor.id]
     available = bool(_media_configuration())
     can_connect = (available and admission in {"host", "cohost", "participant"} and
                    bool(room["expires_at"] and room["media_ready_at"] and packages.session_open(room)))
     return render_template("scanmeet/room.html", room=room, role=admission, lobby=lobby,
                            manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]),
-                           media_available=available, can_connect=can_connect)
+                           media_available=available, can_connect=can_connect, collaborators=collaborators)
 
 
 @rooms_bp.post("/<uuid:room_id>/lobby")
@@ -333,3 +342,29 @@ def end(db, actor, room, admission, lobby, manage, room_id):
     if not updated:
         abort(409)
     return redirect(url_for("scanmeet.rooms.index"), code=303)
+
+
+
+@rooms_bp.post("/<uuid:room_id>/cohosts")
+@_entry(detail=True)
+@csrf_required
+def cohost(db, actor, room, admission, lobby, manage, room_id):
+    if admission != "host":
+        abort(403)
+    choice = request.form.get("cohost_action")
+    if choice not in {"appoint", "remove"}:
+        abort(400)
+    try:
+        member = str(UUID(str(request.form.get("staff_id"))))
+    except ValueError:
+        abort(400)
+    try:
+        done = db.rpc("scanmeet_set_class_cohost", {
+            "p_room_id": str(room_id), "p_school_id": room["school_id"], "p_host_id": actor.id,
+            "p_user_id": member, "p_enabled": choice == "appoint",
+        }).execute().data
+    except APIError:
+        abort(503)
+    if done is not True:
+        abort(409)
+    return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)

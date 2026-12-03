@@ -198,3 +198,21 @@ def test_only_host_can_request_lifecycle_start(browser, monkeypatch):
     assert client.post(path, data=data).status_code == 303
     assert calls == [("scanmeet_start_class_room",
                       {"p_room_id": ROOM, "p_host_id": HOST, "p_school_id": SCHOOL})]
+
+
+def test_cohost_selections_use_authoritative_private_room_and_require_primary_host(browser, monkeypatch):
+    _, client, _db, sign_in = browser
+    def rpc(method, args):
+        assert method == "scanmeet_set_class_cohost"
+        assert args == {"p_room_id": ROOM, "p_school_id": SCHOOL, "p_host_id": HOST,
+                        "p_user_id": ADMIN, "p_enabled": True}
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data=True))
+    monkeypatch.setattr(_db, "rpc", rpc, raising=False)
+    path = f"/scanmeet/rooms/{ROOM}/cohosts"
+    data = {"_csrf_token": "valid-test-csrf", "staff_id": ADMIN, "cohost_action": "appoint",
+            "p_school_id": FOREIGN, "p_host_id": PUPIL}
+    sign_in(ADMIN)
+    assert client.post(path, data=data).status_code == 403
+    sign_in(HOST)
+    assert b"Manage co-hosts" in client.get(f"/scanmeet/rooms/{ROOM}").data
+    assert client.post(path, data=data).status_code == 303
