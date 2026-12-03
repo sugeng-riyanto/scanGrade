@@ -1,0 +1,169 @@
+/* Small offline recognizer for separate handwritten glyphs, not a solver or
+ * two-dimensional formula OCR. Input never leaves this sitting's browser. */
+(function (root) {
+    'use strict';
+    const glyphs = {
+        '0': ['503 202 013 006 027 508 827 909 907 903 702 503'],
+        '1': ['204 503 508', '502 508'],
+        '2': ['102 400 700 901 903 605 107 008 908'],
+        '3': ['101 800 903 704 504 805 907 709 109'],
+        '4': ['601 203 005 907;704 709', '601 105 805;702 709'],
+        '5': ['900 200 104 504 805 907 709 109'],
+        '6': ['800 302 104 006 108 409 709 908 906 704 404 106'],
+        '7': ['001 901 605 409', '001 901 605 409;306 706'],
+        '8': ['505 203 102 301 601 802 703 505 206 108 309 709 908 806 505'],
+        '9': ['806 505 205 003 102 400 700 902 904 706 309'],
+        '+': ['005 905;500 509'],
+        '−': ['005 905'],
+        '=': ['003 903;006 906'],
+        '×': ['001 908;901 008'],
+        '/': ['901 008'],
+        '÷': ['105 805;401 501;409 509'],
+        '(': ['701 403 305 407 709'],
+        ')': ['301 603 705 607 309'],
+        'x': ['102 808;802 108'],
+        'y': ['001 205 605;803 607 409'],
+        'a': ['806 603 303 105 107 309 609 807;803 809'],
+        'b': ['101 109 509 807 805 503 203'],
+        'm': ['109 104 303 504 509;504 703 904 909'],
+        'v': ['103 509 903'],
+        't': ['501 507 609 809;204 804'],
+        'F': ['109 101 901;104 704'],
+        'Δ': ['501 009 909 501'],
+        'π': ['103 903;403 309;703 709'],
+        '√': ['005 206 309 601 901'],
+        '^': ['008 501 908'],
+        'θ': ['501 202 105 208 509 808 905 802 501;105 905'],
+    };
+    // Keep geometrical proportions; a narrow digit is not a loop, and two
+    // stacked lines are not one. Resampling each segment also removes timing,
+    // direction, and pen-lift order from the comparison.
+    function cloud(strokes) {
+        const pts = strokes.flat();
+        if (!pts.length) return [];
+        const minX = Math.min(...pts.map(p => p[0])), maxX = Math.max(...pts.map(p => p[0]));
+        const minY = Math.min(...pts.map(p => p[1])), maxY = Math.max(...pts.map(p => p[1]));
+        const scale = Math.max(maxX - minX, maxY - minY) || 1;
+        const norm = p => [(p[0] - (maxX + minX) / 2) / scale, (p[1] - (maxY + minY) / 2) / scale];
+        const out = [];
+        for (const stroke of strokes) {
+            if (!stroke.length) continue;
+            let prev = norm(stroke[0]);
+            out.push(prev);
+            for (const pt of stroke.slice(1)) {
+                const next = norm(pt);
+                const count = Math.max(1, Math.ceil(Math.hypot(next[0] - prev[0], next[1] - prev[1]) * 24));
+                for (let j = 1; j <= count; j++) out.push([
+                    prev[0] + (next[0] - prev[0]) * j / count,
+                    prev[1] + (next[1] - prev[1]) * j / count,
+                ]);
+                prev = next;
+            }
+        }
+        // Uniform raster bins prevent an event-heavy corner from dominating.
+        return [...new Map(out.map(p => [[Math.round(p[0] * 20), Math.round(p[1] * 20)].join(':'), p])).values()];
+    }
+    const signatures = Object.entries(glyphs).flatMap(([char, samples]) => samples.map(sample => [
+        char, cloud(sample.split(';').map(line => line.split(' ').map(token => [+token[0], +token[2]]))),
+        sample.split(';').length,
+    ]));
+    function distance(a, b) {
+        return a.reduce((sum, p) => {
+            let nearest = Infinity;
+            for (const q of b) nearest = Math.min(nearest, (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2);
+            return sum + nearest;
+        }, 0) / a.length;
+    }
+    function recognize(strokes) {
+        if (!strokes.length) return '';
+        const points = cloud(strokes);
+        if (points.length < 3) return '□';
+        const scores = new Map();
+        signatures.forEach(([char, sample, penCount]) => {
+            const dist = (distance(points, sample) + distance(sample, points)) / 2
+                + Math.abs(penCount - strokes.length) * .006;
+            scores.set(char, Math.min(scores.get(char) ?? Infinity, dist));
+        });
+        const ranked = [...scores].sort((a, b) => a[1] - b[1]);
+        return ranked[0][1] <= 0.014 && ranked[1][1] - ranked[0][1] >= 0.0011 ? ranked[0][0] : '□';
+    }
+    function component() {
+        return {
+            mode: 'math',
+            cells: Array.from({length: 12}, () => []),
+            pointer: null,
+            history: [],
+            symbols: Array(12).fill(''),
+            manual: false,
+            draft: '',
+            guess: '',
+            get unknown() { return this.draft.includes('□'); },
+            guessLine(index) {
+                if (index === undefined) this.symbols = this.cells.map(recognize);
+                else this.symbols[index] = recognize(this.cells[index]);
+                this.guess = this.symbols.join('');
+                if (!this.manual) this.draft = this.guess;
+            },
+            undoInk() {
+                if (this.pointer !== null || !this.history.length) return;
+                const index = this.history.pop();
+                this.cells[index].pop();
+                const canvas = this.$root.querySelectorAll('canvas')[index];
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                this.cells[index].forEach(stroke => this.drawInk(ctx, canvas, stroke));
+                this.guessLine(index);
+            },
+            useGuess() { this.manual = false; this.draft = this.guess; },
+            addKey(key) { this.manual = true; this.draft = (this.draft + key).slice(0, 240); },
+            wipe() {
+                this.pointer = null;
+                this.cells = Array.from({length: 12}, () => []);
+                this.manual = false;
+                this.history = [];
+                this.symbols = Array(12).fill('');
+                this.guess = '';
+                this.draft = '';
+                this.$root.querySelectorAll('canvas').forEach(canvas => canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height));
+            },
+            inkPoint(event) {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const cap = n => Math.max(0, Math.min(1, n));
+                return [cap((event.clientX - rect.left) / rect.width), cap((event.clientY - rect.top) / rect.height)];
+            },
+            startInk(index, event) {
+                if (this.pointer !== null || event.button !== 0 || this.cells[index].length >= 8) return;
+                const canvas = event.currentTarget;
+                canvas.setPointerCapture(event.pointerId);
+                this.pointer = event.pointerId;
+                this.cells[index].push([this.inkPoint(event)]);
+            },
+            moveInk(index, event) {
+                if (this.pointer !== event.pointerId) return;
+                const strokes = this.cells[index], stroke = strokes[strokes.length - 1];
+                if (!stroke || stroke.length >= 96) return;
+                const canvas = event.currentTarget, ctx = canvas.getContext('2d'), start = stroke[stroke.length - 1];
+                const end = this.inkPoint(event);
+                if (Math.hypot(start[0] - end[0], start[1] - end[1]) < .015) return;
+                stroke.push(end);
+                this.drawInk(ctx, canvas, [start, end]);
+            },
+            drawInk(ctx, canvas, points) {
+                ctx.beginPath(); ctx.strokeStyle = '#141924'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+                ctx.moveTo(points[0][0] * canvas.width, points[0][1] * canvas.height);
+                points.slice(1).forEach(point => ctx.lineTo(point[0] * canvas.width, point[1] * canvas.height));
+                ctx.stroke();
+            },
+            endInk(index, event) {
+                if (this.pointer !== event.pointerId) return;
+                this.pointer = null;
+                const strokes = this.cells[index];
+                if (strokes[strokes.length - 1]?.length === 1) strokes.pop();
+                else this.history.push(index);
+                this.guessLine(index);
+            },
+        };
+    }
+    root.sgStemInk = component;
+    if (typeof module !== 'undefined') module.exports = {recognize, component};
+})(typeof window === 'undefined' ? globalThis : window);

@@ -254,9 +254,7 @@ def export_package(exam, indexes, rows, markdown, pdf=None, *, full=False, stora
             names.append(name)
             attachments[name] = raw
         if photos and storage is not None:
-            transcript = "\n\n".join(
-                f"## Page {position}\n\n{photo.get('transcript') or '[Needs review]'}"
-                for position, photo in enumerate(photos, start=1))
+            transcript = paper_answer_images.transcript_markdown(photos)
             ocr_path = f"Jawaban/{key}/paper-ocr.md"
             names.append(ocr_path)
             attachments[ocr_path] = transcript.encode("utf-8")

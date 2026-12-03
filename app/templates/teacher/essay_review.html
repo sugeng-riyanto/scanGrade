@@ -2,6 +2,23 @@
 {% block title %}Koreksi Ujian - ScanGrade{% endblock %}
 {% block page_title %}Koreksi Ujian{% endblock %}
 {% block content %}
+{% macro ocr_language(value='subject') %}
+    <label class="block text-sm font-bold">
+        <span class="block" x-text="t('Bahasa foto untuk OCR','Photo language for OCR')"></span>
+        <select name="ocr_language" class="tap-44 border rounded px-2 max-w-full">
+            <option value="subject" {% if value == 'subject' %}selected{% endif %}
+                    x-text="t('Ikuti mata pelajaran','Use exam subject')"></option>
+            <option value="eng" {% if value == 'eng' %}selected{% endif %}
+                    x-text="t('Bahasa Inggris','English')"></option>
+            <option value="ind" {% if value == 'ind' %}selected{% endif %}
+                    x-text="t('Bahasa Indonesia','Indonesian')"></option>
+            <option value="ara" {% if value == 'ara' %}selected{% endif %}
+                    x-text="t('Bahasa Arab','Arabic')"></option>
+            <option value="chi_sim" {% if value == 'chi_sim' %}selected{% endif %}
+                    x-text="t('Mandarin (aksara sederhana)','Mandarin (Simplified Chinese)')"></option>
+        </select>
+    </label>
+{% endmacro %}
 <div class="space-y-4">
     <section class="card p-4">
         <a class="text-sm font-bold text-primary-700" href="{{ url_for('teacher.results', exam_id=exam.id) }}"
@@ -182,15 +199,77 @@
                             <input name="photos" type="file" multiple accept="image/jpeg,image/png,image/webp"
                                    class="tap-44 max-w-full text-sm">
                         </label>
-                        <p class="text-sm" x-text="t('Hingga 6 foto per jawaban, 4 MB per foto. ZIP menyertakan foto dan draf OCR.', 'Up to 6 photos per answer, 4 MB each. The ZIP includes the photos and draft OCR.')"></p>
-                        <button class="tap-44 border rounded px-3" x-text="t('Unggah foto','Upload photos')"></button>
+                        {{ ocr_language() }}
+                        <p class="text-sm" x-text="t('Hingga 6 foto per jawaban, 4 MB per foto. Pilihan bahasa berlaku untuk foto yang diunggah bersama; setelah itu bahasa tiap foto bisa diubah.','Up to 6 photos per answer, 4 MB per photo. The language applies to this batch; adjust each photo separately after upload.')"></p>
+                        <button type="submit" name="photo_action" value="upload" class="tap-44 border rounded px-3" x-text="t('Unggah foto','Upload photos')"></button>
                         {% if entry.photos|default([]) %}
                         <span class="text-sm">{{ entry.photos|length }} <span x-text="t('foto tersimpan','photos saved')"></span></span>
-                        <button name="photo_action" value="clear" class="tap-44 border rounded px-3"
+                        <button type="submit" name="photo_action" value="clear" class="tap-44 border rounded px-3"
                                 @click="if (!confirm(t('Hapus semua foto jawaban ini?', 'Delete all photos for this answer?'))) $event.preventDefault()"
                                 x-text="t('Hapus foto','Delete photos')"></button>
                         {% endif %}
                     </form>
+                    {% if entry.photos|default([]) %}
+                    <details class="mt-3 border-t pt-2">
+                        <summary class="tap-44 py-2 cursor-pointer text-sm font-bold"
+                                 x-text="t('Tinjau transkripsi foto','Review photo transcriptions')"></summary>
+                        <p class="text-sm" x-text="t('Periksa tulisan tangan dan rumus pada foto asli. ZIP berisi foto asli dan transkripsi yang disimpan, atau draf jika belum diperiksa.','Check handwriting and formulas against the original. The ZIP includes the original photos and the saved transcript, or the draft if not reviewed.')"></p>
+                        {% for photo in entry.photos %}
+                        <form method="post" action="{{ url_for('teacher.essay_review_photos', exam_id=exam.id) }}"
+                              class="space-y-2 border-t mt-3 pt-2">
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="class_id" value="{{ selected.id }}">
+                            <input type="hidden" name="submission_id" value="{{ paper.id }}">
+                            <input type="hidden" name="question" value="{{ question }}">
+                            <input type="hidden" name="photo_ref" value="{{ photo.path }}">
+                            <input type="hidden" name="photo_revision" value="{{ photo.revision }}">
+                            <a class="tap-44 inline-flex items-center font-bold text-primary-700"
+                               target="_blank" rel="noopener noreferrer"
+                               href="{{ url_for('teacher.essay_review_photo_original', exam_id=exam.id, submission_id=paper.id, page=loop.index0, class_id=selected.id, question=question, photo_ref=photo.path) }}">
+                                <span x-text="t('Buka foto asli','Open original photo')"></span>&nbsp;{{ loop.index }}
+                            </a>
+                            <p class="text-sm" role="status">
+                                {% if photo.get('ocr_status') == 'language_unavailable' %}
+                                <span x-text="t('Paket bahasa OCR belum terpasang. Foto tetap tersimpan.','The OCR language pack is not installed. The photo is still saved.')"></span>
+                                {% elif photo.get('ocr_status') == 'failed' %}
+                                <span x-text="t('OCR gagal. Coba lagi atau isi secara manual.','OCR failed. Try again or transcribe manually.')"></span>
+                                {% elif not photo.get('transcript') %}
+                                <span x-text="t('Belum ada draf OCR.','No OCR draft available.')"></span>
+                                {% elif 'reviewed_transcript' not in photo %}
+                                <span x-text="t('Draf OCR perlu diperiksa.','The OCR draft needs review.')"></span>
+                                {% endif %}
+                                {% if 'reviewed_transcript' in photo %}
+                                <span x-text="t('Koreksi guru tersimpan.','Teacher correction saved.')"></span>
+                                {% endif %}
+                            </p>
+                            <label class="block text-sm font-bold">
+                                <span class="block" x-text="t('Transkripsi','Transcript')"></span>
+                                <textarea name="transcript" dir="auto" rows="4" maxlength="12000"
+                                          class="w-full border rounded p-2">{{ '
+' }}{{ photo.get('reviewed_transcript', photo.get('transcript', '')) }}</textarea>
+                            </label>
+                            {% if 'reviewed_transcript' in photo and photo.get('transcript') and photo.transcript != photo.reviewed_transcript %}
+                            <details class="text-sm break-words">
+                                <summary class="tap-44 py-2 cursor-pointer"
+                                         x-text="t('Lihat draf OCR','View OCR draft')"></summary>
+                                <p class="whitespace-pre-wrap" dir="auto">{{ photo.transcript }}</p>
+                            </details>
+                            {% endif %}
+                            <button type="submit" name="photo_action" value="save_transcript"
+                                    class="tap-44 border rounded px-3"
+                                    x-text="t('Simpan transkripsi','Save transcript')"></button>
+                            {{ ocr_language(photo.ocr_language|default('subject')) }}
+                            {% if 'reviewed_transcript' in photo %}
+                            <p class="text-sm" x-text="t('OCR ulang tidak mengganti koreksi yang telah disimpan.','Running OCR again does not replace your saved correction.')"></p>
+                            {% endif %}
+                            <button type="submit" name="photo_action" value="retry_ocr"
+                                    class="tap-44 border rounded px-3"
+                                    @click="if ($el.form.elements.transcript.value !== $el.form.elements.transcript.defaultValue && !confirm(t('Jalankan OCR tanpa menyimpan perubahan teks?','Run OCR without saving your text changes?'))) $event.preventDefault()"
+                                    x-text="t('Jalankan ulang OCR','Run OCR again')"></button>
+                        </form>
+                        {% endfor %}
+                    </details>
+                    {% endif %}
                 </div>
                 <form method="post" action="{{ url_for('teacher.essay_review_mark', exam_id=exam.id) }}">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">

@@ -1,0 +1,87 @@
+<div class="mb-3 rounded-xl border border-surface-200 bg-surface-50 p-2">
+    <div class="flex flex-wrap items-center gap-2">
+        <label class="flex flex-wrap items-center gap-2 text-sm font-semibold text-surface-700">
+            <span x-text="t('Bahasa jawaban','Answer language')"></span>
+            <select class="tap-44 rounded-md border border-surface-200 bg-white px-2"
+                    :value="answerInputLanguage || t('id','en')"
+                    @change="setAnswerInputLanguage($event.target.value)">
+                {# Autonyms always declare their own script, independent of the UI toggle. #}
+                {% for code, label in [('id', 'Bahasa Indonesia'), ('en', 'English'), ('ar', 'العربية'), ('zh-Hans', '简体中文 · Pinyin')] %}
+                <option value="{{ code }}" lang="{{ code }}"{% if code == 'ar' %} dir="rtl"{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button type="button" class="tap-44 rounded-md border border-surface-200 px-2 text-sm font-semibold text-surface-700"
+                @click="answerInputLanguage = answerInputLanguage || t('id','en'); answerKeyboardOpen = !answerKeyboardOpen"
+                :aria-expanded="answerKeyboardOpen"
+                :aria-controls="'essay-keyboard-' + i"
+                x-text="answerKeyboardOpen ? t('Tutup papan ketik','Hide keyboard') : t('Papan ketik layar','On-screen keyboard')">
+        </button>
+    </div>
+
+    <div x-show="answerKeyboardOpen" x-cloak :id="'essay-keyboard-' + i"
+         class="mt-2 space-y-2" role="group" :aria-label="t('Papan ketik jawaban','Answer keyboard')">
+        <div x-show="answerInputLanguage === 'zh-Hans'" class="space-y-2">
+            <p class="text-sm text-surface-600"
+               x-text="t('Masukkan satu suku kata Pinyin tanpa nada, lalu pilih aksara. Untuk mengetik kata langsung, gunakan IME Mandarin yang sudah tersedia di perangkat.',
+                         'Enter one Pinyin syllable without tones, then choose a character. For word input, use a Chinese IME already available on your device.')"></p>
+            <label class="flex flex-wrap items-center gap-2 text-sm font-semibold text-surface-700">
+                <span x-text="t('Suku kata Pinyin','Pinyin syllable')"></span>
+                <input data-essay-pinyin type="text" dir="ltr" lang="zh-Latn" inputmode="text" autocomplete="off"
+                       autocapitalize="none" spellcheck="false" maxlength="8" placeholder="ni, hao, lv"
+                       class="tap-44 w-36 rounded-md border border-surface-200 bg-white px-2"
+                       :value="answerPinyin"
+                       @input="if (!$event.isComposing) { updateAnswerPinyin($el.value); $el.value = answerPinyin }"
+                       @compositionend="updateAnswerPinyin($el.value); $el.value = answerPinyin"
+                       @keydown.enter.stop="if (!$event.isComposing && $event.keyCode !== 229) $event.preventDefault()">
+            </label>
+            <p class="text-sm text-surface-600" role="status" x-show="answerPinyin"
+               x-text="answerPinyinCandidates().length ?
+                   answerPinyinCandidates().length + t(' pilihan aksara',' character choices')
+                   : t('Tidak ada aksara untuk suku kata ini.','No characters found for this syllable.')"></p>
+            <div class="flex flex-wrap gap-1">
+                <template x-for="candidate in answerPinyinPageKeys()" :key="candidate">
+                    <button type="button" lang="zh-Hans"
+                            class="tap-44 rounded-md border border-surface-200 bg-white px-2 text-base text-surface-800"
+                            @mousedown.prevent
+                            @click="insertSymbol(i, candidate); updateAnswerPinyin(''); window.SGEssayKeyboard.returnKeyboardFocus($event, $el.closest('[role=group]').querySelector('[data-essay-pinyin]'))"
+                            x-text="candidate"></button>
+                </template>
+                <button type="button" class="tap-44 rounded-md border border-surface-200 px-2 text-sm"
+                        x-show="answerPinyinCandidates().length > 12" :disabled="answerPinyinPage === 0"
+                        @click="answerPinyinPage--" x-text="t('Sebelumnya','Previous')"></button>
+                <button type="button" class="tap-44 rounded-md border border-surface-200 px-2 text-sm"
+                        x-show="answerPinyinCandidates().length > 12"
+                        :disabled="(answerPinyinPage + 1) * 12 >= answerPinyinCandidates().length"
+                        @click="answerPinyinPage++" x-text="t('Berikutnya','Next')"></button>
+            </div>
+        </div>
+        <template x-for="(row, rowIndex) in answerKeyboardRows()" :key="rowIndex">
+            <div class="flex flex-wrap gap-1" dir="ltr">
+                <template x-for="key in row" :key="key">
+                    <button type="button"
+                            class="tap-44 rounded-md border border-surface-200 bg-white px-2 text-base text-surface-800"
+                            :lang="answerInputLanguage === 'zh-Hans' && /^[a-zü]$/.test(key) ? 'zh-Latn' : answerInputLanguage"
+                            @mousedown.prevent
+                            @click="if (answerInputLanguage === 'zh-Hans' && /^[a-zü]$/.test(key)) { updateAnswerPinyin(answerPinyin + key) } else { insertSymbol(i, key); window.SGEssayKeyboard.returnKeyboardFocus($event, $el) }"
+                            x-text="window.SGEssayKeyboard.keyLabel(key)"></button>
+                </template>
+            </div>
+        </template>
+        <div class="flex flex-wrap gap-1">
+            <button type="button" class="tap-44 rounded-md border border-surface-200 px-2 text-sm font-semibold"
+                    x-show="['id', 'en'].includes(answerInputLanguage)" :aria-pressed="answerKeyboardShift"
+                    @click="answerKeyboardShift = !answerKeyboardShift" x-text="t('Huruf besar','Uppercase')"></button>
+            <button type="button" class="tap-44 rounded-md border border-surface-200 px-2 text-sm"
+                    @mousedown.prevent @click="insertSymbol(i, ' '); window.SGEssayKeyboard.returnKeyboardFocus($event, $el)"
+                    x-text="t('Spasi','Space')"></button>
+            <button type="button" class="tap-44 rounded-md border border-surface-200 px-2 text-sm"
+                    @mousedown.prevent
+                    @click="if (answerInputLanguage === 'zh-Hans' && answerPinyin) { updateAnswerPinyin(answerPinyin.slice(0, -1)) } else { runEssayCommand(i, window.SGEssayKeyboard.deleteBackward); window.SGEssayKeyboard.returnKeyboardFocus($event, $el) }"
+                    x-text="t('Hapus mundur','Backspace')"></button>
+            <button type="button" class="tap-44 rounded-md border border-surface-200 px-2 text-sm"
+                    @mousedown.prevent @click="runEssayCommand(i, (el, api) => api.lineBreak(el)); window.SGEssayKeyboard.returnKeyboardFocus($event, $el)"
+                    x-text="t('Baris baru','New line')"></button>
+        </div>
+    </div>
+</div>

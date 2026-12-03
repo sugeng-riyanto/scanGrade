@@ -1,0 +1,40 @@
+<details x-show="qKind(i) === 'essay'" x-data="sgStemInk()" x-cloak class="sg-stem-ink">
+    <summary class="tap-44" x-text="t('Kanvas Matematika / Fisika','Math / Physics ink pad')"></summary>
+    <div class="sg-stem-ink-body">
+        <div class="sg-stem-ink-row" role="group" :aria-label="t('Mode notasi','Notation mode')">
+            <button type="button" class="tap-44" :aria-pressed="mode === 'math'" @click="mode = 'math'" x-text="t('Matematika','Math')"></button>
+            <button type="button" class="tap-44" :aria-pressed="mode === 'physics'" @click="mode = 'physics'" x-text="t('Fisika','Physics')"></button>
+        </div>
+        <p x-text="t('Tulis satu simbol per kotak, berurutan. Hanya notasi dasar satu baris yang dikenali. Gunakan bidang teks untuk mengoreksi draf.','Write one symbol per box in order. Only basic one-line notation is recognized. Use the text field to correct the draft.')"></p>
+        <div class="sg-stem-ink-grid" dir="ltr">
+            <template x-for="(_, cellIndex) in cells" :key="cellIndex">
+                <div class="sg-stem-ink-cell">
+                    <span x-text="cellIndex + 1" aria-hidden="true"></span>
+                    <canvas width="96" height="96" role="img" :aria-label="t('Kotak simbol','Symbol box') + ' ' + (cellIndex + 1)"
+                            @pointerdown.prevent="startInk(cellIndex, $event)" @pointermove="moveInk(cellIndex, $event)"
+                            @pointerup="endInk(cellIndex, $event)" @pointercancel="endInk(cellIndex, $event)"
+                            @lostpointercapture="endInk(cellIndex, $event)"></canvas>
+                </div>
+            </template>
+        </div>
+        <p x-show="unknown" role="status" x-text="t('Ganti kotak □ pada draf sebelum menyisipkan.','Replace the □ in the draft before inserting.')"></p>
+        <label><span x-text="t('Draf persamaan','Equation draft')"></span>
+            <input type="text" class="tap-44" dir="ltr" maxlength="240" spellcheck="false" autocomplete="off"
+                   x-model="draft" @input="manual = true" @keydown.enter.prevent>
+        </label>
+        <div class="sg-stem-ink-row" dir="ltr" role="group" :aria-label="t('Simbol tambahan','Additional symbols')">
+            <template x-for="key in (mode === 'physics' ? ['Δ','θ','ω','λ','μ','Ω','°','·','m/s²','N','J','kg'] : ['x','π','√','±','≤','≥','×','÷','²','³','₀','^','/'])" :key="key">
+                <button type="button" class="tap-44" @click="addKey(key)" x-text="key"></button>
+            </template>
+        </div>
+        <div class="sg-stem-ink-row">
+            <button type="button" class="tap-44" @click="useGuess()" :disabled="!guess" x-text="t('Pakai hasil deteksi','Use detected draft')"></button>
+            <button type="button" class="tap-44" @click="undoInk()" :disabled="!history.length" x-text="t('Urungkan goresan','Undo stroke')"></button>
+            <button type="button" class="tap-44" @click="wipe()" x-text="t('Bersihkan draf','Clear draft')"></button>
+            <button type="button" class="tap-44" :disabled="!draft.trim() || unknown"
+                    @click="if (insertStemDraft(i, draft)) { wipe(); $root.open = false }"
+                    x-text="t('Sisipkan ke jawaban','Insert into answer')"></button>
+        </div>
+        <p x-text="t('Draf sementara belum menjadi jawaban sampai disisipkan.','The scratch draft is not part of your answer until inserted.')"></p>
+    </div>
+</details>

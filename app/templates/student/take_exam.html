@@ -6,6 +6,7 @@
    that asks. #}
 {% block body_class %}sg-exam{% endblock %}
 {% block head_extra %}
+<link rel="stylesheet" href="{{ asset_v('css/stem-ink.css') }}">
 <style>
 /* ── the layers this page reads ──────────────────────────────────────────────
    The scale is app-wide now and lives in `css/theme.css`: a page that kept its
@@ -1763,6 +1764,9 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     @click="paperRetry = Date.now()"
                                     x-text="t('Coba lagi','Retry')"></button>
                         </div>
+                        <template x-if="qKind(i) === 'essay'">
+                            <div>{% include "student/_stem_ink.html" %}</div>
+                        </template>
                         <!-- Bottom page nav for Essay -->
                         <div class="flex items-center justify-end gap-2 px-4 py-3 bg-gradient-to-r from-orange-50/30 to-stone-50 border-t border-stone-100" x-show="pages.length > 0">
                             <button type="button" @click="prevPage" :disabled="page <= 1"
@@ -2349,7 +2353,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 </button>
                             </div>
                             <!-- Text mode -->
-                            <div x-show="(essayMode[i]||'text')==='text'">
+                            <div x-show="(essayMode[i]||'text')==='text'" x-data="window.SGEssayKeyboard.state()">
                                 <div class="flex items-center gap-2 mb-2">
                                     <span class="text-xs font-extrabold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
                                         <i class="fas fa-align-left mr-0.5"></i><span x-text="t('Jawaban Teks','Text answer')"></span>
@@ -2362,6 +2366,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                      is a command that does nothing — which is what the list
                                      buttons did. The list buttons do not call the deprecated
                                      execCommand at all; SGEssayEditor builds the <ul>/<ol>. -->
+                                {% include 'student/_essay_keyboard.html' %}
                                 <details class="essay-format-tools">
                                     <summary class="tap-44 text-sm font-semibold" x-text="t('Format, rumus, dan tabel','Formatting, equations and tables')"></summary>
                                 <div class="flex flex-wrap items-center gap-1 px-3 py-2 bg-surface-50 border border-surface-200 rounded-t-xl relative">
@@ -2501,7 +2506,9 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  or deleting a paragraph) restores what is there. -->
                                             <div :data-para="i + ':' + para.id"
                                                  contenteditable="true"
-                                                 role="textbox" dir="auto" aria-multiline="true"
+                                                 role="textbox" dir="auto" aria-multiline="true" spellcheck="false"
+                                                 :lang="answerInputLanguage || t('id', 'en')"
+                                                 :dir="answerInputLanguage === 'ar' ? 'rtl' : 'auto'"
                                                  :aria-label="t('Jawaban paragraf ','Answer paragraph ') + (pIdx + 1)"
                                                  @input="onParagraphInput(i, pIdx, $event.target)"
                                                  @focus="focusPara(i, pIdx, $event.target)"
@@ -2545,13 +2552,14 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 </button>
                             </div>
                             <!-- Text mode -->
-                            <div x-show="(essayMode[i]||'canvas')==='text'">
+                            <div x-show="(essayMode[i]||'canvas')==='text'" x-data="window.SGEssayKeyboard.state()">
                                 <div class="flex items-center gap-2 mb-2">
                                     <span class="text-xs font-extrabold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
                                         <i class="fas fa-align-left mr-0.5"></i><span x-text="t('Jawaban Teks','Text answer')"></span>
                                     </span>
                                     <span class="text-xs text-slate-400" x-text="'(' + ((answersText[i] || '').length) + t(' karakter, ',' characters, ') + ((paragraphs[i]||[]).length) + t(' paragraf)',' paragraphs)')"></span>
                                 </div>
+                                {% include 'student/_essay_keyboard.html' %}
                                 <details class="essay-format-tools">
                                     <summary class="tap-44 text-sm font-semibold" x-text="t('Format, rumus, dan tabel','Formatting, equations and tables')"></summary>
                                 <div class="flex flex-wrap items-center gap-1 px-3 py-2 bg-surface-50 border border-surface-200 rounded-t-xl relative">
@@ -2691,7 +2699,9 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  or deleting a paragraph) restores what is there. -->
                                             <div :data-para="i + ':' + para.id"
                                                  contenteditable="true"
-                                                 role="textbox" dir="auto" aria-multiline="true"
+                                                 role="textbox" dir="auto" aria-multiline="true" spellcheck="false"
+                                                 :lang="answerInputLanguage || t('id', 'en')"
+                                                 :dir="answerInputLanguage === 'ar' ? 'rtl' : 'auto'"
                                                  :aria-label="t('Jawaban paragraf ','Answer paragraph ') + (pIdx + 1)"
                                                  @input="onParagraphInput(i, pIdx, $event.target)"
                                                  @focus="focusPara(i, pIdx, $event.target)"
@@ -2763,7 +2773,10 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
      because the component reads `window.SGEssayEditor` while it is built. -->
 <script src="{{ asset_v('js/exam-graph.js') }}"></script>
 <script src="{{ asset_v('js/exam-graph-local.js') }}"></script>
+<script src="{{ asset_v('js/stem-ink.js') }}"></script>
 <script src="{{ asset_v('js/essay-editor.js') }}"></script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
 <script>
 // The lightbox is page furniture rather than exam state, so it is wired here and
 // not inside Alpine: the overlay has to work while a panel covers the exam bar.
@@ -6137,7 +6150,7 @@ function examApp(duration, totalQ) {
             const kept = (live && target.el.contains(live.commonAncestorContainer))
                 ? live.cloneRange()
                 : (window.SGEssayEditor ? window.SGEssayEditor.savedRange(target.el) : null);
-            target.el.focus();
+            target.el.focus({preventScroll: true});
             if (kept && selection) {
                 selection.removeAllRanges();
                 selection.addRange(kept);
@@ -6163,6 +6176,7 @@ function examApp(duration, totalQ) {
             if (fn(target.el, window.SGEssayEditor) === false) return;
             this.onParagraphInput(qIdx, target.pIdx, target.el);
             this.refreshListState(qIdx, target.el);
+            return true;
         },
         essayAlign(i) {
             const el = this.paraEl(i);
@@ -6178,6 +6192,27 @@ function examApp(duration, totalQ) {
             const scripts = {'^': '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻', '_': '₀₁₂₃₄₅₆₇₈₉₊₋'};
             return text.replace(/([_^])([+-]?\d+)/g, (_, marker, digits) =>
                 Array.from(digits, digit => scripts[marker]['0123456789+-'.indexOf(digit)]).join(''));
+        },
+        insertStemDraft(i, draft) {
+            const text = typeof draft === 'string' ? draft.trim().slice(0, 240) : '';
+            if (!text || text.includes('□') || this.paperBlocked || this.submitted ||
+                this.currentQ !== i || this.qKind(i) !== 'essay') return false;
+            const target = this.essayTarget(i);
+            if (target.el && target.el.getClientRects().length && window.SGEssayEditor) {
+                return this.runEssayCommand(i, (el, api) => api.insertText(el, text)) === true;
+            }
+            // Canvas-only papers store this as their ordinary text box, never
+            // as HTML taken from the scratch field or as a second answer type.
+            const boxList = (this.textBoxes[i] || {})[this.page - 1] || [];
+            const nextY = Math.min(.80, .08 + boxList.length * .07);
+            const bi = this.addTextBoxAt(i, .06, nextY);
+            const box = this.textBoxes[i][this.page - 1][bi];
+            const escaped = document.createElement('span');
+            escaped.textContent = text;
+            box.text = text;
+            box.html = escaped.innerHTML;
+            this.onTextBoxInput(i);
+            return true;
         },
         insertSymbol(i, text) {
             this.runEssayCommand(i, (el, api) => api.insertText(el, text));
