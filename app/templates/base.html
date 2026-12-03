@@ -255,11 +255,22 @@ window.sgSavePrefs = function (patch) {
             setTimeout(() => { this.toasts = this.toasts.filter(t => t.id !== id); }, 4000);
         },
         userMenuOpen: false,
+        announcementCount: 0,
+        async fetchAnnouncementCount() {
+            try {
+                const response = await fetch('/api/pengumuman/unread-count');
+                if (response.ok) this.announcementCount = (await response.json()).unread_count;
+            } catch {}
+        },
         init() {
             document.documentElement.classList.toggle('dark', this.darkMode);
             document.documentElement.lang = this.docLang(this.lang);
+            {% if g.user_role in ('super_admin', 'admin_sekolah', 'guru', 'murid') and request.path.endswith('/dashboard') %}
+            this.fetchAnnouncementCount();
+            {% endif %}
         },
       }"
+      @sg-announcement-count.window="announcementCount = $event.detail"
       @sg\:unread.window="fetchUnread()"
       @htmx:before-request.window="loading = true"
       @htmx:after-request.window="loading = false"
@@ -343,7 +354,7 @@ window.sgSavePrefs = function (patch) {
             <div class="nav-section-title pt-2"><span x-text="t('Komunikasi','Communication')"></span></div>
             <a href="/super-admin/email-settings" class="nav-item {% if request.path == '/super-admin/email-settings' %}active{% endif %}"><i class="fas fa-envelope"></i><span x-text="t('Email (SMTP)','Email (SMTP)')"></span></a>
             <a href="/super-admin/whatsapp-settings" class="nav-item {% if request.path == '/super-admin/whatsapp-settings' %}active{% endif %}"><i class="fab fa-whatsapp"></i><span x-text="t('WhatsApp','WhatsApp')"></span></a>
-            <a href="/super-admin/comms" class="nav-item {% if request.path == '/super-admin/comms' %}active{% endif %}"><i class="fas fa-comments"></i><span x-text="t('Pesan &amp; Pengumuman','Messages &amp; Announcements')"></span></a>
+            <a href="/super-admin/comms" class="nav-item {% if request.path == '/super-admin/comms' %}active{% endif %}"><i class="fas fa-comments"></i><span x-text="t('Pesan &amp; Pengumuman','Messages &amp; Announcements')"></span><span x-cloak x-show="announcementCount > 0" class="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 text-xs font-bold text-white" :aria-label="announcementCount + ' ' + t('pengumuman belum dibaca','unread announcements')"><i class="fas fa-bullhorn" aria-hidden="true"></i><span x-text="announcementCount"></span></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Demo','Demo')"></span></div>
             <a href="/super-admin/demo-settings" class="nav-item {% if request.path == '/super-admin/demo-settings' %}active{% endif %}"><i class="fas fa-flask"></i><span x-text="t('Pengaturan Demo','Demo Settings')"></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Alat','Tools')"></span></div>
@@ -410,7 +421,7 @@ window.sgSavePrefs = function (patch) {
                is where the documents behind that answer are opened. #}
             <a href="/admin-sekolah/reports" class="nav-item {% if request.path == '/admin-sekolah/reports' %}active{% endif %}"><i class="fas fa-file-lines"></i><span x-text="t('Laporan Sekolah','School Reports')"></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Komunikasi','Communication')"></span></div>
-            <a href="/admin-sekolah/comms" class="nav-item {% if request.path == '/admin-sekolah/comms' %}active{% endif %}"><i class="fas fa-comments"></i><span x-text="t('Pesan &amp; Pengumuman','Messages &amp; Announcements')"></span></a>
+            <a href="/admin-sekolah/comms" class="nav-item {% if request.path == '/admin-sekolah/comms' %}active{% endif %}"><i class="fas fa-comments"></i><span x-text="t('Pesan &amp; Pengumuman','Messages &amp; Announcements')"></span><span x-cloak x-show="announcementCount > 0" class="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 text-xs font-bold text-white" :aria-label="announcementCount + ' ' + t('pengumuman belum dibaca','unread announcements')"><i class="fas fa-bullhorn" aria-hidden="true"></i><span x-text="announcementCount"></span></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Langganan','Subscription')"></span></div>
             <a href="/admin-sekolah/subscription" class="nav-item {% if request.path == '/admin-sekolah/subscription' %}active{% endif %}"><i class="fas fa-credit-card"></i><span x-text="t('Langganan Saya','My Subscription')"></span></a>
             <a href="/admin-sekolah/invoices" class="nav-item {% if request.path == '/admin-sekolah/invoices' %}active{% endif %}"><i class="fas fa-file-invoice"></i><span x-text="t('Invoice','Invoices')"></span></a>
@@ -488,7 +499,7 @@ window.sgSavePrefs = function (patch) {
                first to find it. #}
             <a href="/teacher/reports" class="nav-item {% if request.path == '/teacher/reports' %}active{% endif %}"><i class="fas fa-file-lines"></i><span x-text="t('Laporan Global &amp; Individu','Global &amp; Individual Reports')"></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Komunikasi','Communication')"></span></div>
-            <a href="/teacher/comms" class="nav-item {% if request.path == '/teacher/comms' %}active{% endif %}"><i class="fas fa-comments"></i><span x-text="t('Pesan &amp; Pengumuman','Messages &amp; Announcements')"></span></a>
+            <a href="/teacher/comms" class="nav-item {% if request.path == '/teacher/comms' %}active{% endif %}"><i class="fas fa-comments"></i><span x-text="t('Pesan &amp; Pengumuman','Messages &amp; Announcements')"></span><span x-cloak x-show="announcementCount > 0" class="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 text-xs font-bold text-white" :aria-label="announcementCount + ' ' + t('pengumuman belum dibaca','unread announcements')"><i class="fas fa-bullhorn" aria-hidden="true"></i><span x-text="announcementCount"></span></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Alat','Tools')"></span></div>
             {% if school_nav_visible is undefined or school_nav_visible("answer_sheets", "sidebar") %}
             <a href="/tools/generate-answer-sheet" class="nav-item {% if request.path == '/tools/generate-answer-sheet' %}active{% endif %}"><i class="fas fa-print"></i><span x-text="t('Lembar Jawaban','Answer Sheets')"></span></a>
@@ -516,7 +527,7 @@ window.sgSavePrefs = function (patch) {
             <div class="nav-section-title pt-2"><span x-text="t('Panduan','Guide')"></span></div>
             <a href="/guide/skor" class="nav-item {% if request.path == '/guide/skor' %}active{% endif %}"><i class="fas fa-book-open"></i><span x-text="t('Panduan Skor','Scoring Guide')"></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Komunikasi','Communication')"></span></div>
-            <a href="/student/comms" class="nav-item {% if request.path == '/student/comms' %}active{% endif %}"><i class="fas fa-comments"></i><span x-text="t('Pesan &amp; Pengumuman','Messages &amp; Announcements')"></span></a>
+            <a href="/student/comms" class="nav-item {% if request.path == '/student/comms' %}active{% endif %}"><i class="fas fa-comments"></i><span x-text="t('Pesan &amp; Pengumuman','Messages &amp; Announcements')"></span><span x-cloak x-show="announcementCount > 0" class="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 text-xs font-bold text-white" :aria-label="announcementCount + ' ' + t('pengumuman belum dibaca','unread announcements')"><i class="fas fa-bullhorn" aria-hidden="true"></i><span x-text="announcementCount"></span></span></a>
             <div class="nav-section-title pt-2"><span x-text="t('Pengaturan','Settings')"></span></div>
             <a href="/student/settings" class="nav-item {% if request.path == '/student/settings' %}active{% endif %}"><i class="fas fa-cog"></i><span x-text="t('Pengaturan','Settings')"></span></a>
             {% set _feat = get_school_features() %}
@@ -1049,21 +1060,21 @@ function linkify(text) {
     <a href="/super-admin/schools" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/super-admin/schools' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-school text-lg mb-0.5"></i><span x-text="t('Sekolah','Schools')"></span></a>
     <a href="/super-admin/file-management" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/super-admin/file-management' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-folder-open text-lg mb-0.5"></i><span x-text="t('File','Files')"></span></a>
     <a href="/admin/registration-requests" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/admin/registration-requests' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-user-plus text-lg mb-0.5"></i><span x-text="t('Registrasi','Registrations')"></span></a>
-    <a href="/super-admin/comms" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/super-admin/comms' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-comments text-lg mb-0.5"></i><span x-text="t('Komunikasi','Messages')"></span></a>
+    <a href="/super-admin/comms" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/super-admin/comms' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-comments text-lg mb-0.5"></i><span x-text="t('Komunikasi','Messages')"></span><span x-cloak x-show="announcementCount > 0" class="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 text-xs font-bold text-white" :aria-label="announcementCount + ' ' + t('pengumuman belum dibaca','unread announcements')"><i class="fas fa-bullhorn" aria-hidden="true"></i><span x-text="announcementCount"></span></span></a>
     {% elif role == 'admin_sekolah' %}
     <a href="/admin-sekolah/dashboard" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/admin-sekolah/dashboard' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-chart-pie text-lg mb-0.5"></i><span x-text="t('Dashboard','Dashboard')"></span></a>
     <a href="/admin-sekolah/classes" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/admin-sekolah/classes' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-school text-lg mb-0.5"></i><span x-text="t('Kelas','Classes')"></span></a>
     <a href="/admin-sekolah/teachers" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/admin-sekolah/teachers' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-chalkboard-teacher text-lg mb-0.5"></i><span x-text="t('Guru','Teachers')"></span></a>
     <a href="/admin-sekolah/students" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/admin-sekolah/students' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-user-graduate text-lg mb-0.5"></i><span x-text="t('Murid','Students')"></span></a>
     <a href="/admin-sekolah/subscription" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/admin-sekolah/subscription' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-credit-card text-lg mb-0.5"></i><span x-text="t('Langganan','Subscription')"></span></a>
-    <a href="/admin-sekolah/comms" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/admin-sekolah/comms' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-comments text-lg mb-0.5"></i><span x-text="t('Komunikasi','Messages')"></span></a>
+    <a href="/admin-sekolah/comms" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/admin-sekolah/comms' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-comments text-lg mb-0.5"></i><span x-text="t('Komunikasi','Messages')"></span><span x-cloak x-show="announcementCount > 0" class="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 text-xs font-bold text-white" :aria-label="announcementCount + ' ' + t('pengumuman belum dibaca','unread announcements')"><i class="fas fa-bullhorn" aria-hidden="true"></i><span x-text="announcementCount"></span></span></a>
     {% elif role == 'guru' %}
     <a href="/teacher/dashboard" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/teacher/dashboard' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-chart-pie text-lg mb-0.5"></i><span x-text="t('Dashboard','Dashboard')"></span></a>
     <a href="/teacher/exams" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path.startswith('/teacher/exams') %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-file-alt text-lg mb-0.5"></i><span x-text="t('Ujian','Exams')"></span></a>
     <a href="/teacher/grading" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/teacher/grading' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-pen-alt text-lg mb-0.5"></i><span x-text="t('Koreksi','Grading')"></span></a>
     <a href="/teacher/results" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path.startswith('/teacher/results') %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-chart-bar text-lg mb-0.5"></i><span x-text="t('Nilai','Scores')"></span></a>
     <a href="/teacher/settings" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/teacher/settings' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-cog text-lg mb-0.5"></i><span x-text="t('Akun','Account')"></span></a>
-    <a href="/teacher/comms" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/teacher/comms' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-comments text-lg mb-0.5"></i><span x-text="t('Komunikasi','Messages')"></span></a>
+    <a href="/teacher/comms" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/teacher/comms' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-comments text-lg mb-0.5"></i><span x-text="t('Komunikasi','Messages')"></span><span x-cloak x-show="announcementCount > 0" class="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 text-xs font-bold text-white" :aria-label="announcementCount + ' ' + t('pengumuman belum dibaca','unread announcements')"><i class="fas fa-bullhorn" aria-hidden="true"></i><span x-text="announcementCount"></span></span></a>
     {# The two oversight roles share one bar: their whole menu is their dashboard
        and the scoring guide, so a second branch would only repeat it. #}
     {% elif role in ('principal', 'vice_principal') %}
@@ -1076,7 +1087,7 @@ function linkify(text) {
     <a href="/student/exams" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/student/exams' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-file-alt text-lg mb-0.5"></i><span x-text="t('Ujian','Exams')"></span></a>
     <a href="/student/results" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/student/results' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-chart-bar text-lg mb-0.5"></i><span x-text="t('Nilai','Scores')"></span></a>
     <a href="/student/settings" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/student/settings' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-cog text-lg mb-0.5"></i><span x-text="t('Akun','Account')"></span></a>
-    <a href="/student/comms" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/student/comms' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-comments text-lg mb-0.5"></i><span x-text="t('Komunikasi','Messages')"></span></a>
+    <a href="/student/comms" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold {% if request.path == '/student/comms' %}text-primary-600{% else %}text-surface-400{% endif %}"><i class="fas fa-comments text-lg mb-0.5"></i><span x-text="t('Komunikasi','Messages')"></span><span x-cloak x-show="announcementCount > 0" class="inline-flex items-center gap-1 rounded-full bg-red-600 px-1.5 text-xs font-bold text-white" :aria-label="announcementCount + ' ' + t('pengumuman belum dibaca','unread announcements')"><i class="fas fa-bullhorn" aria-hidden="true"></i><span x-text="announcementCount"></span></span></a>
     {% endif %}
     <button @click="toggleDark()" class="flex-1 flex flex-col items-center py-2 text-[10px] font-bold transition"
             :class="darkMode ? 'text-indigo-500' : 'text-surface-400'"
