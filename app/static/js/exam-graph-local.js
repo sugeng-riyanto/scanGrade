@@ -484,6 +484,15 @@
             chart: chart,
             setExpression: setExpression,
             setExpressions: setExpressions,
+            snapshot: function () {
+                if (!expressions.length || !canvas.width || !canvas.height) throw new Error('empty graph');
+                var copy = canvas.ownerDocument.createElement('canvas');
+                var scale = Math.min(1, 900 / canvas.width);
+                copy.width = Math.round(canvas.width * scale);
+                copy.height = Math.max(1, Math.round(canvas.height * scale));
+                copy.getContext('2d').drawImage(canvas, 0, 0, copy.width, copy.height);
+                return copy;
+            },
             zoom: zoom,
             reset: reset,
             resize: fit,

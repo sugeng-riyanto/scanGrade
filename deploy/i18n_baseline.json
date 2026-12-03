@@ -968,7 +968,7 @@
       "frozen": false
     },
     "student/_stem_ink.html": {
-      "pairs": 14,
+      "pairs": 21,
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
@@ -980,7 +980,7 @@
       "frozen": false
     },
     "student/_essay_equation_fields.html": {
-      "pairs": 11,
+      "pairs": 18,
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false

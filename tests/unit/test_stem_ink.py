@@ -38,6 +38,17 @@ def test_written_equation_is_a_correctable_draft_only():
     assert.equal(state.draft, '2 + 1 = 3');
     state.useGuess();
     assert.equal(state.draft, '2+1=+');
+    state.cells = Array.from({length: 12}, () => []);
+    state.structure = 'fraction';
+    state.cells[0] = two;
+    state.cells[6] = one;
+    state.guessLine();
+    assert.equal(state.notation, '(2) / (1)');
+    state.manual = true;
+    state.second = '□';
+    assert.equal(state.notation, '');
+    state.second = 'x+1';
+    assert.equal(state.notation, '(2) / (x+1)');
     """
     subprocess.run([NODE, "-e", code, str(JS)], check=True)
 
@@ -47,7 +58,7 @@ def test_controls_use_current_essay_writer_and_are_local():
     partial = (ROOT / "app/templates/student/_stem_ink.html").read_text()
     assert "include \"student/_stem_ink.html\"" in form
     assert "asset_v('js/stem-ink.js')" in form
-    assert "insertStemDraft(i, draft)" in partial
+    assert "insertStemDraft(i, notation)" in partial
     assert "qKind(i) === 'essay'" in partial
     assert "this.currentQ !== i" in form
     assert "this.onTextBoxInput(i);" in form

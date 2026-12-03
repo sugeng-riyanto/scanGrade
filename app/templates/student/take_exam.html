@@ -1078,6 +1078,13 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                 <span class="ml-auto text-[11px] font-bold" :class="graphExprError ? 'text-red-600' : 'text-surface-500'" x-text="graphExprError === 'empty' ? t('Tulis rumusnya dulu','Type the formula first') : (graphExprError ? t('Rumus belum bisa dibaca','That formula could not be read') : t('Kalkulator lokal','Local calculator'))"></span>
             </div>
         </div>
+        <div class="flex items-center gap-2 px-3 border-b border-surface-200">
+            <button type="button" class="tap-44 font-bold text-surface-800"
+                    x-show="isEssayCurrent && canvasDraw[currentQ]" :disabled="graphState !== 'ready' || graphCapturing"
+                    @click="prepareGraphAnswer()" x-text="t('Sisipkan grafik ke lembar jawaban','Insert graph on answer sheet')"></button>
+            <span role="status" class="text-sm text-red-600" x-show="graphCaptureFailed"
+                  x-text="t('Grafik belum dapat disalin. Coba gambar ulang.','Could not copy the graph. Plot it again and retry.')"></span>
+        </div>
         <div class="relative flex-1 min-h-0">
             <div x-ref="graphHost" class="sg-graph-host"></div>
             <div x-show="graphState !== 'ready'" class="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center bg-white">
@@ -1609,6 +1616,12 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 <button type="button" :disabled="activeBox[i] == null" @click="deleteActiveBox(i)" class="w-8 h-8 text-red-500" :title="t('Hapus kotak teks','Delete text box')"><i class="fas fa-trash-alt"></i></button>
                                 <span class="text-[10px] font-bold text-stone-400 ml-auto" x-text="activeBox[i] == null ? t('Klik halaman untuk menambah teks','Click the page to add text') : t('Kotak teks aktif','Text box active')"></span>
                             </div>
+                                                        <span x-show="graphAnswerStatus(i)" role="status" class="text-sm font-semibold">
+                                                            <i class="fas" aria-hidden="true" :class="graphAnswerStatus(i) === 'saved' ? 'fa-circle-check text-emerald-600' : 'fa-cloud-arrow-up text-surface-500'"></i>
+                                                            <span x-text="graphAnswerLabel(i)"></span>
+                                                        </span>
+                                                        <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="placeGraphAtDefault(i)" x-text="t('Letakkan grafik di tengah','Place graph in the center')"></button>
+                                                        <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="pendingGraph = null" x-text="t('Batal sisipkan grafik','Cancel graph placement')"></button>
                                                         <span class="text-[10px] font-bold text-stone-400 ml-auto" x-text="((hasDrawn[i]||{})[page-1] ? '✏️ ' : '') + ((textBoxes[i]||{})[page-1]?.length || 0) + ' ' + t('teks','text')"></span>
                         </div>
                         <div class="flex flex-wrap items-center justify-end gap-2 px-4 py-2 bg-gradient-to-r from-stone-50 to-orange-50/30 border-b border-stone-100" x-show="pages.length > 0">
@@ -3502,6 +3515,10 @@ function examApp(duration, totalQ) {
         graphMode: 'none',
         graphState: 'idle',
         graphApi: null,
+        graphCapturing: false,
+        graphCaptureFailed: false,
+        pendingGraph: null,
+        insertedGraph: null,
         // The local plot's formula and why it did not draw, if it did not. The
         // sentence under the input is a `t()` pair in the template, not a string
         // stored here: a stored label is frozen in the language it was built in.
@@ -5043,6 +5060,10 @@ function examApp(duration, totalQ) {
                 return { x: (src.clientX - r.left) * (canvas.width / r.width), y: (src.clientY - r.top) * (canvas.height / r.height) };
             };
             const onStart = e => {
+                if (this.pendingGraph && this.placeGraphAnswer(i, getPos(e), canvas, ctx)) {
+                    e.preventDefault();
+                    return;
+                }
                 const mode = this.essayCanvasMode[i];
                 const p_idx = this.page - 1;
                 if (mode === 'text') {
@@ -5924,17 +5945,20 @@ function examApp(duration, totalQ) {
             h.pop();
             const prev = h[h.length - 1];
             if (!this.canvasDraw[i]) return;
+            const page = this.page - 1;
             const d = this.canvasDraw[i];
             const img = new Image();
             img.onload = () => {
-                if (d.ctx) {
-                    d.ctx.clearRect(0, 0, d.el.width, d.el.height);
-                    d.ctx.drawImage(img, 0, 0, d.el.width, d.el.height);
-                }
+                if (!d.ctx || this.currentQ !== i || this.page - 1 !== page || h[h.length - 1] !== prev) return;
+                d.ctx.clearRect(0, 0, d.el.width, d.el.height);
+                d.ctx.drawImage(img, 0, 0, d.el.width, d.el.height);
+                (this.canvasData[i] ||= {})[page] = d.el.toDataURL('image/png');
+                (this.hasDrawn[i] ||= {})[page] = this._hasNonEmptyCanvas(i);
+                (this.canvasDirty[i] ||= {})[page] = true;
+                if (this.insertedGraph?.question === i && this.insertedGraph.page === page + 1) this.insertedGraph = null;
+                this.markDirty();
             };
             img.src = prev;
-            if (!this.hasDrawn[i]) this.hasDrawn[i] = {};
-            this.hasDrawn[i][this.page - 1] = h.length > 1;
         },
         // ── Paragraph management ──
         addParagraph(qIdx, afterIdx) {
@@ -6988,6 +7012,72 @@ function examApp(duration, totalQ) {
             const move = e => this.placeFloating(name, panel, e.clientX - dx, e.clientY - dy);
             handle.addEventListener('pointermove', move);
             handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), {once: true});
+        },
+        async prepareGraphAnswer() {
+            const question = this.currentQ, page = this.page;
+            if (!this.isEssayCurrent || this.paperBlocked || this.graphCapturing) return;
+            this.graphCapturing = true;
+            this.graphCaptureFailed = false;
+            try {
+                const source = await this.graphApi.snapshot();
+                if (this.currentQ !== question || this.page !== page || this.submitted || this.paperBlocked) return;
+                this.pendingGraph = { source, question, page };
+                this.closeGraph();
+            } catch (error) {
+                this.graphCaptureFailed = true;
+            } finally {
+                this.graphCapturing = false;
+            }
+        },
+        placeGraphAtDefault(question) {
+            const drawing = this.canvasDraw[question];
+            if (!drawing) return;
+            const canvas = drawing.el;
+            this.placeGraphAnswer(question, {x: canvas.width * .22, y: canvas.height * .28}, canvas, drawing.ctx);
+        },
+        placeGraphAnswer(question, point, canvas, ctx) {
+            const graph = this.pendingGraph;
+            if (!graph || graph.question !== question || graph.page !== this.page || this.paperBlocked) return false;
+            const { source } = graph;
+            const scale = Math.min(canvas.width * .55 / source.width, canvas.height * .45 / source.height);
+            const width = source.width * scale, height = source.height * scale;
+            const x = Math.max(0, Math.min(point.x, canvas.width - width));
+            const y = Math.max(0, Math.min(point.y, canvas.height - height));
+            if (!this.canvasHistory[question]?.[this.page - 1]?.length) this.saveCanvasState(question);
+            ctx.save();
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(x, y, width, height);
+            ctx.drawImage(source, x, y, width, height);
+            ctx.restore();
+            this.saveCanvasState(question);
+            (this.canvasData[question] ||= {})[this.page - 1] = canvas.toDataURL('image/png');
+            (this.hasDrawn[question] ||= {})[this.page - 1] = true;
+            (this.canvasDirty[question] ||= {})[this.page - 1] = true;
+            this.pendingGraph = null;
+            this.markAnswered(question, true);
+            this.insertedGraph = {question, page: this.page};
+            if (!this.previewMode) {
+                this.syncStatus = 'saving';
+                this.setSyncLabel(navigator.onLine ? 'syncing' : 'waiting');
+                this.saveToLocal();
+                if (navigator.onLine) this.syncToServer();
+            }
+            return true;
+        },
+        graphAnswerStatus(question) {
+            if (this.pendingGraph?.question === question && this.pendingGraph.page === this.page) return 'place';
+            if (this.insertedGraph?.question !== question || this.insertedGraph.page !== this.page) return '';
+            if (this.previewMode) return 'preview';
+            return this.syncStatus === 'synced' && !this.dirty ? 'saved' : 'pending';
+        },
+        graphAnswerLabel(question) {
+            return ({
+                place: sgT('Ketuk lembar jawaban untuk meletakkan grafik', 'Tap the answer sheet to place the graph'),
+                preview: sgT('Grafik disisipkan dalam pratinjau', 'Graph inserted in preview'),
+                saved: sgT('Grafik tersimpan di server', 'Graph saved to server'),
+                pending: sgT('Grafik menunggu sinkronisasi', 'Graph awaiting sync'),
+            })[this.graphAnswerStatus(question)] || '';
         },
         graphZoom(factor) { if (this.graphApi) this.graphApi.zoom(factor); },
         graphReset() { if (this.graphApi) this.graphApi.reset(); },
