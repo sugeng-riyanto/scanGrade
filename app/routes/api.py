@@ -7,7 +7,7 @@ import uuid
 import time
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, g, render_template, redirect, send_file, current_app
-from app.utils.auth import login_required, get_supabase
+from app.utils.auth import login_required, get_supabase, subscription_write_required
 from app.utils.helpers import row_or_none
 from app.utils.exam_access import (
     exam_sitting_allowed, managed_exam, can_manage_exam,
@@ -1420,37 +1420,74 @@ def student_sync_draft():
 
 
 @api_bp.route("/grade/auto-save/<submission_id>", methods=["POST"])
-@login_required
+@subscription_write_required
 @open_year_required("submission_id")
 def grade_auto_save(submission_id):
     """Auto-save teacher's in-progress grading."""
     data = request.get_json()
-    if not data:
-        return jsonify({"error": "No data"}), 400
+    if not isinstance(data, dict) or not isinstance(data.get("teacher_feedback"), dict):
+        return jsonify({"error": "Data koreksi tidak valid."}), 400
     supabase = get_supabase()
     # Verify ownership: submission must belong to an exam the user owns or is in their school
     role = g.get("user_role")
     if role not in ("guru", "admin_sekolah", "super_admin"):
         return jsonify({"error": "Forbidden"}), 403
-    sub_data = supabase.table("submissions").select("id, exam_id, answers, teacher_feedback").eq("id", submission_id).single().execute().data
+    sub_data = supabase.table("submissions").select("id, exam_id, answers, teacher_feedback, status, is_published, penalty, student_id").eq("id", submission_id).maybe_single().execute().data
     if not sub_data:
         return jsonify({"error": "Submission tidak ditemukan"}), 404
     exam = supabase.table("exams").select("teacher_id, school_id").eq("id", sub_data["exam_id"]).single().execute().data
     if not exam:
         return jsonify({"error": "Exam tidak ditemukan"}), 404
-    if role == "guru" and exam.get("teacher_id") != g.user_id:
+    if not can_manage_exam(g.user_id, role, g.get("user_school_id"), exam):
         return jsonify({"error": "Forbidden"}), 403
-    if role == "admin_sekolah" and str(exam.get("school_id")) != str(g.get("user_school_id")):
-        return jsonify({"error": "Forbidden"}), 403
-    # Save teacher_feedback draft into submission
-    from app.services.essay_exchange import preserve_teacher_metadata
+    from app.services import essay_exchange, exam_scoring, grading_assist
+    from app.utils.kv_cache import cache_delete
 
-    feedback = preserve_teacher_metadata(sub_data, data.get("teacher_feedback"))
-    supabase.table("submissions") \
-        .update({"teacher_feedback": feedback}) \
-        .eq("id", submission_id) \
-        .execute()
-    return jsonify({"saved": True, "at": int(time.time())})
+    prior = sub_data.get("teacher_feedback")
+    revision = data.get("revision")
+    if sub_data.get("is_published") or sub_data["status"] not in ("submitted", "graded", "auto_graded"):
+        return jsonify(error="Simpan otomatis hanya tersedia sebelum hasil diterbitkan."), 409
+    if revision is not None and revision != essay_exchange.grading_revision(prior):
+        return jsonify(error="Koreksi berubah di tab lain. Periksa sebelum memuat ulang."), 409
+    feedback = essay_exchange.preserve_teacher_metadata(sub_data, data["teacher_feedback"])
+    if revision is not None:
+        scores = feedback.get("scores")
+        if not isinstance(scores, dict) or any(
+            type(mark) not in (float, int) or not 0 <= mark <= 100 for mark in scores.values()
+        ):
+            return jsonify(error="Nilai harus antara 0 dan 100 persen."), 422
+        loaded = exam_scoring.load_parts(supabase, sub_data["exam_id"])
+        if not loaded:
+            return jsonify(error="Skema nilai tidak tersedia; draf belum disimpan."), 503
+        _, parts = loaded
+        final, objective = exam_scoring.rescore({**sub_data, "teacher_feedback": feedback}, parts=parts)
+        changes = {"teacher_feedback": feedback, "final_score": final, "score": objective}
+    else:
+        # A tab from before this release still sends the old draft-only payload.
+        changes = {"teacher_feedback": feedback}
+    update = (supabase.table("submissions").update(changes)
+              .eq("id", submission_id).eq("status", sub_data["status"]))
+    update = (update.is_("penalty", "null") if sub_data.get("penalty") is None
+              else update.eq("penalty", sub_data["penalty"]))
+    update = (update.is_("is_published", "null") if sub_data.get("is_published") is None
+              else update.eq("is_published", sub_data["is_published"]))
+    update = (update.is_("teacher_feedback", "null") if prior is None
+              else update.eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
+    if not update.execute().data:
+        return jsonify(error="Koreksi berubah di tab lain. Periksa sebelum memuat ulang."), 409
+    if revision is not None:
+        if sub_data.get("student_id"):
+            cache_delete(f"dash:{sub_data['student_id']}")
+        old_scores = essay_exchange.mapping(essay_exchange.mapping(prior).get("scores"))
+        new_scores = feedback.get("scores", {})
+        for key in old_scores.keys() | new_scores.keys():
+            if old_scores.get(key) != new_scores.get(key):
+                try:
+                    grading_assist.record_score_change(
+                        supabase, submission_id, key, g.user_id, old_scores.get(key), new_scores.get(key))
+                except Exception:
+                    logger.exception("Could not audit autosaved grade")
+    return jsonify(saved=True, at=int(time.time()), revision=essay_exchange.grading_revision(feedback))
 
 
 @api_bp.route("/grade/batch", methods=["POST"])

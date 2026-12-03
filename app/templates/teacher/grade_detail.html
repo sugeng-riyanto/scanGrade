@@ -140,7 +140,8 @@
             </div>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2 no-print ml-auto">
-            <span id="auto-save-status" class="text-[10px] font-bold text-stone-400"><i class="fas fa-circle text-stone-300 mr-1 text-[8px]"></i>Auto-save</span>
+            <span id="auto-save-status" role="status" class="text-xs font-bold">Simpan otomatis siap</span>
+            <button id="auto-save-retry" type="button" hidden onclick="doAutoSave()" class="min-h-[44px] px-2 text-sm font-bold">Coba lagi</button>
             <button @click="showCalculator=!showCalculator" class="text-sm font-bold text-stone-500 hover:text-stone-700 px-3 py-1.5 hover:bg-stone-100 rounded-xl transition" title="Kalkulator Ilmiah"><i class="fas fa-calculator mr-1"></i></button>
             <button type="button" @click="gradeAllEssays()" class="text-sm font-bold text-emerald-600 hover:text-emerald-700 px-3 py-1.5 hover:bg-emerald-50 rounded-xl transition" title="Koreksi semua essay dengan AI">
                 <i class="fas fa-robot mr-1"></i>✨ Essay
@@ -720,6 +721,11 @@
                             {% endif %}
                         </div>
 
+                        {% set photos_by_question = fb.get('paper_images', {}) or {} %}
+                        {% if submission.answers.get('_paper_submission') or photos_by_question.get('-1') or photos_by_question.get(i|string) %}
+                        <a class="inline-flex min-h-[44px] items-center px-4 font-bold text-primary-700"
+                           href="{{ url_for('teacher.essay_review', exam_id=exam_id, class_id=request.args.get('class_id') or 'all', question=i if photos_by_question.get(i|string) and not photos_by_question.get('-1') else '', _anchor='paper-' ~ submission.id) }}">Lihat / kelola foto jawaban</a>
+                        {% endif %}
                         <div class="flex flex-wrap items-center gap-3 px-4 py-3 bg-stone-50 border-t no-print">
                             {% set qweight = (exam.question_weights or {}).get(i|string, 0) %}
                             {% set qtype = (exam.question_types or {}).get(i|string, 'mcq') %}
@@ -801,7 +807,6 @@
                             <span class="text-xs font-extrabold text-stone-400">%</span>
                             <span class="text-[11px] font-extrabold text-orange-600 whitespace-nowrap"
                                   x-show="pointsHint" x-text="pointsHint"></span>
-                            <span class="text-[10px] font-bold text-emerald-600" x-show="savedTick">tersimpan</span>
                             <label class="text-xs font-extrabold text-stone-700 ml-2" :for="'comment-' + qIdx">Komentar:</label>
                             <input type="text" x-model="commentVal" :id="'comment-' + qIdx"
                                    data-comment-input="{{ i }}"
@@ -902,6 +907,13 @@ const QUESTION_PAGES = {{ (exam.question_pages or {}) | tojson | safe }};
 // teacher to type the points they mean and record a percentage instead.
 const Q_POINTS = {{ (exam.question_weights or {}) | tojson | safe }};
 let autoSaveTimer = null;
+let gradingRevision = {{ grading_revision|default('')|tojson }};
+const gradePublished = {{ submission.is_published|default(false)|tojson }};
+let gradingDirty = false;
+let gradingEdit = 0;
+let gradingRequest = null;
+let gradingFinalizing = false;
+let gradingConflict = false;
 
 // The comment a mark earns, in the page's own language (this page pins `id`), so a
 // teacher marking two hundred papers is not composing the same sentence twice
@@ -1005,12 +1017,18 @@ function gradeApp() {
                 }, 300);
             });
         },
-        saveAll() {
+        async saveAll() {
+            if (gradingFinalizing) return;
+            gradingFinalizing = true;
+            clearTimeout(autoSaveTimer);
+            if (gradingRequest) await gradingRequest;
+            if (gradingConflict) { gradingFinalizing = false; return; }
             document.querySelectorAll('[id^="grade-card-"]').forEach(el => {
                 const idx = parseInt(el.id.replace('grade-card-', ''));
                 const inst = QUESTION_INSTANCES[idx];
                 if (inst) inst.saveOverlayForPage();
             });
+            const stamp = gradingEdit;
             const fb = collectFeedback();
             const st = document.getElementById('auto-save-status');
             if(st) st.innerHTML='<i class="fas fa-spinner fa-spin mr-1 text-[8px]"></i>Menyimpan...';
@@ -1023,10 +1041,21 @@ function gradeApp() {
             fetch('/teacher/grade/{{ submission.id }}/override', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({teacher_feedback: fb})
+                body: JSON.stringify({teacher_feedback: fb, revision: gradingRevision || undefined})
             })
-            .then(r => { if(r.ok) window.location.href = '/teacher/results?exam_id={{ exam_id }}'; else return r.json().then(d => alert(d.error||'Gagal')); })
-            .catch(e => alert('Gagal: '+e.message));
+            .then(async r => {
+                const d = await r.json();
+                if (r.status === 409) gradingConflict = true;
+                if (!r.ok || d.success !== true) throw new Error(d.error || 'Gagal menyimpan.');
+                if (stamp !== gradingEdit) {
+                    gradingRevision = d.revision || gradingRevision;
+                    setGradeSaveStatus('Ada perubahan baru. Klik Simpan lagi.');
+                    return;
+                }
+                gradingDirty = false;
+                window.location.href = '/teacher/results?exam_id={{ exam_id }}';
+            }).catch(e => { setGradeSaveStatus(e.message); })
+              .finally(() => { gradingFinalizing = false; });
         },
         // Calculator functions
         _degToRad(d){return d*Math.PI/180;},
@@ -1045,7 +1074,11 @@ function gradeApp() {
 
 function gradeQuestion(qIdx) {
     return {
-        qIdx, page: 1, totalPages: PDF_LEN, paperPages: PDF_PAGES,
+        qIdx, page: 1, paperPages: PDF_PAGES,
+        get totalPages() {
+            const pages = Object.keys(STUDENT_ANSWERS[this.qIdx]?.pages || {}).filter(k => /^\d{1,3}$/.test(k));
+            return PDF_LEN || Math.max(1, ...pages.map(k => Number(k) + 1));
+        },
         mode: 'pan', color: '#059669',
         textFontSize: 14,
         textFontFamily: 'Nunito, sans-serif',
@@ -1056,7 +1089,6 @@ function gradeQuestion(qIdx) {
         // score. It is what stops the generator from overwriting a sentence the
         // teacher typed — the value in the box is theirs the moment they touch it.
         commentAuto: false,
-        savedTick: false,
         // What this question is worth, from the paper's own mark scheme. Read from
         // the server-rendered map rather than parsed out of the label text.
         get maxPoints() {
@@ -1096,8 +1128,6 @@ function gradeQuestion(qIdx) {
         saveAndGoNext() {
             if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
             try { doAutoSave(); } catch (e) { /* the debounce retries on the next input */ }
-            this.savedTick = true;
-            setTimeout(() => { this.savedTick = false; }, 1500);
             try { calcFinal(); } catch (e) {}
             const next = document.getElementById('score-' + (this.qIdx + 1));
             if (next) {
@@ -1289,13 +1319,14 @@ function gradeQuestion(qIdx) {
             if(!this.ctx)return;
             const img = new Image();
             const page = this.page;
-            img.onload=()=>{ if (this.page !== page) return; this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height); this.ctx.drawImage(img,0,0,this.canvas.width,this.canvas.height); };
+            img.onload=()=>{ if (this.page !== page) return; this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height); this.ctx.drawImage(img,0,0,this.canvas.width,this.canvas.height); this.scheduleSave(); };
             img.src=prev;
         },
         clearTeacherCanvas() {
             if(!this.ctx)return;
             this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);
             this.history=[this.canvas.toDataURL()];
+            this.scheduleSave();
         },
         addTeacherTextBox(xPct, yPct) {
             const p = this.page - 1;
@@ -1308,7 +1339,7 @@ function gradeQuestion(qIdx) {
             });
         },
         removeTeacherTextBox(pIdx, bIdx) {
-            if(this.teacherBoxes[pIdx]){ this.teacherBoxes[pIdx].splice(bIdx,1); this.teacherBoxes={...this.teacherBoxes}; }
+            if(this.teacherBoxes[pIdx]){ this.teacherBoxes[pIdx].splice(bIdx,1); this.teacherBoxes={...this.teacherBoxes}; this.scheduleSave(); }
         },
         getTeacherBoxText(pIdx, bIdx) { return this.teacherBoxes[pIdx]?.[bIdx]?.text || ''; },
         setTeacherBoxText(pIdx, bIdx, val) { if(this.teacherBoxes[pIdx]?.[bIdx]) this.teacherBoxes[pIdx][bIdx].text = val; },
@@ -1419,9 +1450,7 @@ function gradeQuestion(qIdx) {
           });
         },
         scheduleSave() {
-            if(autoSaveTimer)clearTimeout(autoSaveTimer);
-            autoSaveTimer=setTimeout(()=>doAutoSave(),3000);
-            this.saveOverlayForPage();
+            queueGradeSave();
             setTimeout(() => { try { calcFinal(); } catch(e) {} }, 50);
         },
         // SVG content generators (replaces Jinja for-loops)
@@ -1624,17 +1653,18 @@ function gradeQuestion(qIdx) {
     };
 }
 
-function collectFeedback() {
+function collectFeedback(scoresOnly = false) {
     const scores={}, comments={}, overlayPages={};
     for (let q = 0; q < TOTAL_Q; q++) {
         const inst = QUESTION_INSTANCES[q];
         if (!inst) continue;
-        if(inst.scoreVal !== undefined && inst.scoreVal !== '') scores[q] = parseFloat(inst.scoreVal)||0;
+        if(inst.scoreVal !== undefined && inst.scoreVal !== '') scores[q] = Number(inst.scoreVal);
+        if (scoresOnly) continue;
         if(inst.commentVal) comments[q] = inst.commentVal;
         inst.saveOverlayForPage();
         const qOv = {};
-        for(let p=0; p<PDF_LEN; p++) {
-            const pd = GRADE_STATE[q]?.[p];
+        for(let p=0; p<inst.totalPages; p++) {
+            const pd = GRADE_STATE[q]?.[p] || SAVED_OVERLAY[q]?.[p];
             const tB = inst.teacherBoxes?.[p] || [];
             if((pd?.canvas && pd.canvas.length>1000) || tB.some(b=>b.text.trim())) {
                 qOv[p] = {};
@@ -1647,14 +1677,73 @@ function collectFeedback() {
     return {scores, comments, overlay_pages: overlayPages};
 }
 
-function doAutoSave() {
-    const fb = collectFeedback();
-    const st = document.getElementById('auto-save-status');
-    if(st) st.innerHTML='<i class="fas fa-spinner fa-spin mr-1 text-[8px]"></i>Menyimpan...';
-    navigator.sendBeacon('/api/grade/auto-save/{{ submission.id }}', new Blob([JSON.stringify({teacher_feedback:fb})],{type:'application/json'}));
-    setTimeout(()=>{ if(st) st.innerHTML='<i class="fas fa-circle text-emerald-500 mr-1 text-[8px]"></i>Auto-save'; },1500);
+function setGradeSaveStatus(message, retry = false) {
+    document.getElementById('auto-save-status').textContent = message;
+    document.getElementById('auto-save-retry').hidden = !retry;
 }
-setInterval(()=>doAutoSave(),15000);
+
+function queueGradeSave() {
+    gradingDirty = true;
+    gradingEdit += 1;
+    clearTimeout(autoSaveTimer);
+    if (gradingConflict) return;
+    if (gradePublished) {
+        setGradeSaveStatus('Hasil sudah terbit. Klik Simpan untuk menerapkan perubahan.');
+        return;
+    }
+    setGradeSaveStatus('Perubahan belum tersimpan');
+    autoSaveTimer = setTimeout(doAutoSave, 850);
+}
+
+function doAutoSave() {
+    if (gradingRequest) return gradingRequest;
+    if (!gradingDirty || gradePublished || gradingFinalizing || gradingConflict) return;
+    const inputs = [...document.querySelectorAll('#grade-form input[id^="score-"]')];
+    if (inputs.some(input => input.validity.badInput || input.validity.rangeUnderflow || input.validity.rangeOverflow)) {
+        setGradeSaveStatus('Periksa nilai (0–100%)');
+        return;
+    }
+    const stamp = gradingEdit;
+    setGradeSaveStatus('Menyimpan nilai dan anotasi…');
+    gradingRequest = (async () => {
+        try {
+            const r = await fetch('/api/grade/auto-save/{{ submission.id }}', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+                body: JSON.stringify({teacher_feedback: collectFeedback(), revision: gradingRevision}),
+            });
+            if (r.status === 409) {
+                gradingConflict = true;
+                setGradeSaveStatus('Koreksi berubah. Salin perubahan Anda sebelum memuat ulang.');
+                return;
+            }
+            if (!r.ok || r.redirected) throw new Error('Simpan gagal');
+            const result = await r.json();
+            if (result.saved !== true || !result.revision) throw new Error('Belum dikonfirmasi');
+            gradingRevision = result.revision;
+            if (stamp === gradingEdit) {
+                gradingDirty = false;
+                setGradeSaveStatus('Nilai dan anotasi tersimpan');
+            }
+        } catch {
+            setGradeSaveStatus('Belum tersimpan. Periksa koneksi.', true);
+        } finally {
+            gradingRequest = null;
+            if (stamp !== gradingEdit && gradingDirty && !gradingConflict && !gradingFinalizing) {
+                clearTimeout(autoSaveTimer);
+                autoSaveTimer = setTimeout(doAutoSave, 400);
+            }
+        }
+    })();
+    return gradingRequest;
+}
+
+window.addEventListener('beforeunload', event => {
+    if (!gradingDirty) return;
+    event.preventDefault();
+    event.returnValue = '';
+});
+window.addEventListener('online', doAutoSave);
 
 // The running total beside the pupil's name, asked of the server rather than
 // computed here. This page used to carry its own copy of the scoring rule — MCQ
@@ -1818,7 +1907,7 @@ function calcFinal() {
     _finalSig = sig;
     clearTimeout(_finalTimer);
     _finalTimer = setTimeout(() => {
-        const scores = collectFeedback().scores;
+        const scores = collectFeedback(true).scores;
         fetch('/teacher/grade/{{ submission.id }}/preview', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},

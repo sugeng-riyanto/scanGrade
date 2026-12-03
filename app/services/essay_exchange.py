@@ -5,9 +5,10 @@ from collections import Counter
 from hashlib import sha256
 from hmac import new as hmac_new
 from io import BytesIO
-from itertools import islice
+from itertools import chain, islice
 import json
 import math
+from tempfile import SpooledTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook, load_workbook
@@ -24,6 +25,7 @@ CATEGORIES = {"Perfect", "Progress", "Need Improvement"}
 REMEDIAL = {"TIDAK", "PERTIMBANGKAN", "YA", "KEPUTUSAN_GURU"}
 MAX_UPLOAD = 5 * 1024 * 1024
 MAX_ROWS = 25000
+MAX_PACKAGE_ATTACHMENTS = 128 * 1024 * 1024
 PROMPT = """Nilai esai atau soal objektif sesuai jenisnya secara mandiri berdasarkan Soal.md, sheet Konteks, dan rubrik.
 Gunakan Soal_Asli.pdf jika disertakan untuk membaca gambar, tabel, rumus, atau konteks
 yang tidak jelas dalam Markdown. Kolom Lampiran_Jawaban menunjuk gambar jawaban di ZIP.
@@ -59,6 +61,12 @@ dengan pencapaian serta satu perbaikan konkret. Isi Jawaban_Acuan dengan contoh
 sesuai rubrik. Gunakan Saran_Remedial TIDAK, PERTIMBANGKAN, YA, atau
 KEPUTUSAN_GURU berdasarkan bukti kompetensi dan aturan guru. Jika aturan belum
 ditetapkan, gunakan KEPUTUSAN_GURU. Isi Target_Latihan jika relevan.
+Lembar_Peserta berisi halaman jawaban utuh milik satu ID_Peserta_Anonim;
+foto yang sama dirujuk dari beberapa soal dan tidak selalu menjawab semuanya.
+Cocokkan nomor yang tertulis pada lembar dengan Nomor_Soal sebelum menilai.
+Jika tersedia, jawaban-lengkap.json memuat seluruh teks dan posisi catatan per
+halaman; indeks halaman digital dimulai dari nol. Lihat kanvas yang dirujuk.
+Tulis selisih terhadap kunci, beserta bukti khususnya, pada Alasan_Rubrik.
 Pertahankan kolom tambahan dan gunakan bahasa komentar yang diminta guru.
 """
 
@@ -79,7 +87,12 @@ in Jawaban_Acuan. Use TIDAK, PERTIMBANGKAN, YA or KEPUTUSAN_GURU in
 Saran_Remedial based on competency evidence and the teacher's criteria.
 Use KEPUTUSAN_GURU if criteria are absent. Add a practice goal in
 Target_Latihan where relevant. Keep the additional columns and use the
-feedback language requested by the teacher.
+feedback language requested by the teacher. Lembar_Peserta contains the complete
+paper for one ID_Peserta_Anonim and is referenced from multiple rows. Match the
+number on the paper to Nomor_Soal before grading. Describe any discrepancy
+against the official key, with specific evidence, in Alasan_Rubrik. When present,
+jawaban-lengkap.json holds the full text and the positions of page labels.
+Digital page indexes are zero-based; inspect the listed canvases.
 """
 
 
@@ -115,6 +128,41 @@ def mapping(value):
         except ValueError:
             return {}
     return value if isinstance(value, dict) else {}
+
+
+def student_annotation_manifest(entry):
+    """Plain text and page-local geometry from the same stored answer as its PNG."""
+    if not isinstance(entry, dict):
+        return {}
+    manifest = {}
+    for key, page in mapping(entry.get("pages")).items():
+        index = str(key)
+        if not index.isascii() or not index.isdigit() or not isinstance(page, dict):
+            continue
+        boxes = page.get("textBoxes")
+        if not isinstance(boxes, list):
+            continue
+        labels = []
+        for box in boxes:
+            if not isinstance(box, dict) or not isinstance(box.get("text"), str) or not box["text"].strip():
+                continue
+            label = {"text": box["text"]}
+            for axis in ("x_pct", "y_pct"):
+                number = box.get(axis)
+                if type(number) in (int, float) and 0 <= number <= 1:
+                    label[axis] = number
+            labels.append(label)
+        if labels:
+            manifest[index] = labels
+    return manifest
+
+
+def grading_revision(value):
+    """A stale marking tab must not overwrite a more recent grading decision."""
+    from hashlib import sha256
+
+    return sha256(json.dumps(mapping(value), sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def preserve_teacher_metadata(submission, feedback):
@@ -183,10 +231,18 @@ def answer_rows(exam, submissions, class_id, secret, indexes, *, full=False):
             identity = [exam["id"], class_id, sub["id"], i, answer, context,
                         exam.get("pdf_url"), mapping(exam.get("question_stimuli"))]
             if full:
-                photos = paper_answer_images.records(mapping(sub.get("teacher_feedback")), i)
-                identity.extend([grading_version, None if images else entry, photos])
+                feedback = mapping(sub.get("teacher_feedback"))
+                photos = paper_answer_images.records(feedback, i)
+                packet = paper_answer_images.records(feedback, paper_answer_images.PAPER_PACKET)
+                identity.extend([grading_version, None if images else entry,
+                                 [{k: v for k, v in photo.items() if k != "teacher_ink"} for photo in photos]])
+                if packet:
+                    identity.append([paper_answer_images.revision(photo) for photo in packet])
             if images:
                 identity.append(sorted((name, sha256(raw).hexdigest()) for name, raw in images))
+            geometry = student_annotation_manifest(entry) if full else {}
+            if geometry:
+                identity.append(geometry)
             body = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
             key = hmac_new(secret, body, "sha256").hexdigest()
             rows[key] = (sub, i, answer, context[-1])
@@ -231,69 +287,99 @@ def export_package(exam, indexes, rows, markdown, pdf=None, *, full=False, stora
     _append(answers, answer_headers)
     output = workbook.create_sheet("Saran_AI")
     _append(output, HEADERS + FEEDBACK_HEADERS if full else HEADERS)
-    attachments = {}
-    attachment_size = 0
-    aliases = {}
-    records = sorted(rows.items()) if full else rows.items()
-    for key, (sub, i, answer, maximum) in records:
-        entry = mapping(sub.get("answers")).get(str(i))
-        names = []
-        photos = paper_answer_images.records(mapping(sub.get("teacher_feedback")), i)
-        canvas = _answer_images(entry)
-        files = canvas
-        if photos and storage is not None:
-            from itertools import chain
+    result = SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b")
+    try:
+        with ZipFile(result, "w", ZIP_DEFLATED) as archive:
+            def write_attachment(name, raw):
+                nonlocal attachment_size
+                attachment_size += len(raw)
+                if attachment_size > MAX_PACKAGE_ATTACHMENTS:
+                    raise ValueError("Lampiran paket melebihi 128 MB. Gunakan foto lebih kecil atau ekspor per kelompok.")
+                archive.writestr(name, raw)
 
-            files = chain(canvas, paper_answer_images.attachments(
-                storage, exam["id"], sub["id"], i, photos))
-        for filename, raw in files:
-            attachment_size += len(raw)
-            if attachment_size > 32 * 1024 * 1024:
-                raise ValueError("Lampiran jawaban terlalu besar. Unduh satu soal per paket.")
-            name = f"Jawaban/{key}/{filename}"
-            names.append(name)
-            attachments[name] = raw
-        if photos and storage is not None:
-            transcript = paper_answer_images.transcript_markdown(photos)
-            ocr_path = f"Jawaban/{key}/paper-ocr.md"
-            names.append(ocr_path)
-            attachments[ocr_path] = transcript.encode("utf-8")
-        answer_row = (key, i + 1, answer, maximum, "\n".join(names))
-        score = None
-        if full:
-            alias = aliases.setdefault(sub["id"], len(aliases) + 1)
-            if not is_paper_submission(sub):
-                score = _objective_score(parts, i, entry)
-            answer_row += (f"P{alias:04}", score)
-        _append(answers, answer_row)
-        if not full or maximum > 0:
-            _append(output, (key, i + 1, None, None, None, None))
-    for sheet in workbook:
-        sheet.freeze_panes = "C2"
-        sheet.auto_filter.ref = sheet.dimensions
-    book = BytesIO()
-    workbook.save(book)
-    result = BytesIO()
-    with ZipFile(result, "w", ZIP_DEFLATED) as archive:
-        archive.writestr("Prompt_Koreksi.md", PROMPT)
-        archive.writestr("Grading_Prompt_EN.md", PROMPT_EN)
-        for name, raw in attachments.items():
-            archive.writestr(name, raw)
-        archive.writestr("Soal.md", markdown)
-        archive.writestr("Template_Koreksi.xlsx", book.getvalue())
-        if full:
-            from app.services import answer_key_report
-            archive.writestr("Kunci_Jawaban.md",
-                             answer_key_report.export(exam, "md", pdf).getvalue())
-            archive.writestr("Pengaturan.json", json.dumps({
-                "exam_id": exam["id"], "subject": exam.get("subject"),
-                "total_points": exam.get("total_points") or 100,
-                "passing_score_percent": exam.get("passing_score"),
-                "question_types": parts.question_types, "question_weights": parts.weights,
-                "question_scoring": parts.scoring, "answer_key": parts.answer_key,
-            }, ensure_ascii=False, indent=2))
-        if pdf:
-            archive.write(pdf, "Soal_Asli.pdf")
+            attachment_size = 0
+            aliases = {}
+            packet_paths = {}
+            records = sorted(rows.items()) if full else rows.items()
+            for key, (sub, i, answer, maximum) in records:
+                entry = mapping(sub.get("answers")).get(str(i))
+                names = []
+                photos = paper_answer_images.records(mapping(sub.get("teacher_feedback")), i)
+                canvas = _answer_images(entry)
+                files = canvas
+                if photos and storage is not None:
+                    files = chain(canvas, paper_answer_images.attachments(
+                        storage, exam["id"], sub["id"], i, photos))
+                for filename, raw in files:
+                    name = f"Jawaban/{key}/{filename}"
+                    names.append(name)
+                    write_attachment(name, raw)
+                if full and isinstance(entry, dict) and (canvas or student_annotation_manifest(entry) or len(answer) > 30_000):
+                    # XLSX cells are limited to 32,767 characters. Never use
+                    # the workbook preview as the only copy sent to the grader.
+                    evidence_path = f"Jawaban/{key}/jawaban-lengkap.json"
+                    evidence = {"answer_text": answer, "pages_zero_based": student_annotation_manifest(entry),
+                                "canvas_files": {name.rsplit("/", 1)[-1].split(".")[0]: name
+                                                 for name in names if name.rsplit("/", 1)[-1].split(".")[0].isdigit()
+                                                 or name.rsplit("/", 1)[-1].startswith("legacy.")}}
+                    write_attachment(evidence_path, json.dumps(evidence, ensure_ascii=False).encode("utf-8"))
+                    names.append(evidence_path)
+                if photos and storage is not None:
+                    transcript = paper_answer_images.transcript_markdown(photos)
+                    ocr_path = f"Jawaban/{key}/paper-ocr.md"
+                    names.append(ocr_path)
+                    write_attachment(ocr_path, transcript.encode("utf-8"))
+                score = None
+                if full:
+                    alias = aliases.setdefault(sub["id"], len(aliases) + 1)
+                    if sub["id"] not in packet_paths:
+                        packet_paths[sub["id"]] = []
+                        packet_index = paper_answer_images.PAPER_PACKET
+                        packet = paper_answer_images.records(mapping(sub.get("teacher_feedback")), packet_index)
+                        if packet and storage is not None:
+                            for filename, raw in paper_answer_images.attachments(
+                                storage, exam["id"], sub["id"], packet_index, packet
+                            ):
+                                path = f"Lembar_Peserta/P{alias:04}/{filename}"
+                                write_attachment(path, raw)
+                                packet_paths[sub["id"]].append(path)
+                            path = f"Lembar_Peserta/P{alias:04}/paper-ocr.md"
+                            write_attachment(path, paper_answer_images.transcript_markdown(packet).encode("utf-8"))
+                            packet_paths[sub["id"]].append(path)
+                    names.extend(packet_paths[sub["id"]])
+                    if not is_paper_submission(sub):
+                        score = _objective_score(parts, i, entry)
+                answer_row = (key, i + 1, answer, maximum, "\n".join(names))
+                if full:
+                    answer_row += (f"P{alias:04}", score)
+                _append(answers, answer_row)
+                if not full or maximum > 0:
+                    _append(output, (key, i + 1, None, None, None, None))
+            for sheet in workbook:
+                sheet.freeze_panes = "C2"
+                sheet.auto_filter.ref = sheet.dimensions
+            book = BytesIO()
+            workbook.save(book)
+            archive.writestr("Prompt_Koreksi.md", PROMPT)
+            archive.writestr("Grading_Prompt_EN.md", PROMPT_EN)
+            archive.writestr("Soal.md", markdown)
+            archive.writestr("Template_Koreksi.xlsx", book.getvalue())
+            if full:
+                from app.services import answer_key_report
+                archive.writestr("Kunci_Jawaban.md",
+                                 answer_key_report.export(exam, "md", pdf).getvalue())
+                archive.writestr("Pengaturan.json", json.dumps({
+                    "exam_id": exam["id"], "subject": exam.get("subject"),
+                    "total_points": exam.get("total_points") or 100,
+                    "passing_score_percent": exam.get("passing_score"),
+                    "question_types": parts.question_types, "question_weights": parts.weights,
+                    "question_scoring": parts.scoring, "answer_key": parts.answer_key,
+                }, ensure_ascii=False, indent=2))
+            if pdf:
+                archive.write(pdf, "Soal_Asli.pdf")
+    except BaseException:
+        result.close()
+        raise
     result.seek(0)
     return result
 
@@ -390,6 +476,31 @@ def read_import(raw, rows, actor, *, exam=None):
             "requested_by": actor,
         })
     return accepted, issues
+
+
+def editable_ai_fields(suggestion):
+    """Recover the validated XLSX fields from existing human-readable columns."""
+    row = mapping(suggestion)
+    if row.get("status") == "ignored" or row.get("error_message"):
+        return {}
+    comment = row.get("alasan") or ""
+    first_line, newline, rest = comment.partition("\n")
+    category = first_line if newline and first_line in CATEGORIES else ""
+    note = row.get("anomaly") or ""
+    delimiter = "\nTarget latihan · "
+    if note.startswith("Target latihan · "):
+        practice = note.removeprefix("Target latihan · ")
+        note = ""
+    else:
+        head, found, practice = note.rpartition(delimiter)
+        if found:
+            note = head
+    remediation_line = next((line for line in reversed(note.splitlines())
+                             if line.startswith("Remedial · ")), "")
+    remedial = remediation_line.removeprefix("Remedial · ")
+    return {"comment": rest if category else comment, "category": category,
+            "remedial": remedial if remedial in REMEDIAL else "",
+            "practice": practice[:1000]}
 
 
 def fingerprint(raw):
