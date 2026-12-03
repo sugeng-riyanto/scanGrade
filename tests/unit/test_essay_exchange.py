@@ -661,3 +661,32 @@ def test_student_paragraph_and_canvas_export_use_same_scoped_database_answer():
     assert manifest["canvas_files"] == {"2": f"Jawaban/{key}/2.png"}
     assert manifest["pages_zero_based"] == {"2": [{"text": "Gaya", "x_pct": 0.3, "y_pct": 0.4}]}
     assert "jawaban-lengkap.json" in workbook["Jawaban"]["E2"].value
+
+
+def test_adding_paper_keeps_whole_pupil_view(app, monkeypatch):
+    """Choosing a pupil in photo mode must not jump into question-zero mode."""
+    import inspect
+    from types import SimpleNamespace
+    from app.routes import teacher
+
+    class Result:
+        def table(self, _):
+            return self
+
+        def upsert(self, payload, **_):
+            assert payload["answers"] == {"_paper_submission": True}
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[{"id": "new-paper"}])
+
+    monkeypatch.setattr(teacher, "get_supabase", Result)
+    monkeypatch.setattr(teacher, "_essay_exchange_scope", lambda *_: (
+        EXAM, [], {"id": "class-a", "pupils": ["pupil"]}, [], None))
+    endpoint = inspect.unwrap(teacher.essay_review_add_paper)
+    with app.test_request_context(method="POST", data={
+        "class_id": "class-a", "student_id": "pupil", "question": "",
+    }):
+        reply = endpoint(EXAM["id"])
+    assert reply.status_code == 302
+    assert reply.location.endswith("#paper-new-paper") and "question=0" not in reply.location

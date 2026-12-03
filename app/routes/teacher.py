@@ -4684,7 +4684,7 @@ def essay_review_add_paper(exam_id):
     if not rows:
         flash("Murid sudah memiliki percobaan untuk ujian ini.", "warning")
     return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,
-                            question=0, _anchor=("paper-" + rows[0]["id"]) if rows else None))
+                            question=request.form.get("question", ""), _anchor=("paper-" + rows[0]["id"]) if rows else None))
 
 
 @teacher_bp.route("/exams/<exam_id>/essay-review/photos/<submission_id>/<int:page>")

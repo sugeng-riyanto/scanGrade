@@ -146,6 +146,7 @@
               class="flex flex-wrap items-end gap-3">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="class_id" value="{{ selected.id }}">
+            <input type="hidden" name="question" value="{{ question }}">
             <label class="text-sm font-bold">
                 <span class="block" x-text="t('Peserta ujian kertas','Paper exam pupil')"></span>
                 <select name="student_id" required class="tap-44 border rounded px-2">
