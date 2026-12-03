@@ -3313,23 +3313,58 @@ def scan_page():
 @teacher_or_admin_required
 def retraction_requests():
     supabase = get_supabase()
-    exam_ids = [e["id"] for e in supabase.table("exams").select("id").eq("teacher_id", g.user_id).execute().data or []]
+    exam_query = supabase.table("exams").select("id")
+    school_id = g.get("user_school_id")
+    if g.get("user_role") == "admin_sekolah":
+        if not school_id:
+            return render_template("teacher/retractions.html", requests=[]), 403
+        exam_query = exam_query.eq("school_id", school_id)
+    else:
+        exam_query = exam_query.eq("teacher_id", g.user_id)
+    exam_ids = [exam["id"] for exam in exam_query.execute().data or []]
     requests = []
-    if exam_ids:
-        subs = supabase.table("submissions").select("id,student_id,exam_id,answers,submitted_at,exams(title),profiles(full_name)").in_("exam_id", exam_ids).execute().data or []
-        for s in subs:
-            answers = s.get("answers")
-            if isinstance(answers, str):
-                try:
-                    answers = json.loads(answers)
-                except (json.JSONDecodeError, TypeError):
-                    answers = {}
-            if isinstance(answers, dict) and answers.get("_retract_request", {}).get("status") == "pending":
-                s["exam_title"] = (s.get("exams") or {}).get("title", "-")
-                s["student_name"] = (s.get("profiles") or {}).get("full_name", "-")
-                s["requested_at"] = answers["_retract_request"].get("requested_at", "")
-                requests.append(s)
+    for start in range(0, len(exam_ids), 100):
+        exam_batch = exam_ids[start:start + 100]
+        offset = 0
+        while True:
+            subs = (
+                supabase.table("submissions")
+                .select("id,answers,exams(title),profiles(full_name)")
+                .in_("exam_id", exam_batch).in_("status", ["draft", "submitted"])
+                .order("id").offset(offset).limit(100).execute().data or []
+            )
+            for sub in subs:
+                pending = _pending_retraction(sub.get("answers"))
+                if pending:
+                    requests.append({
+                        "id": sub["id"],
+                        "exam_title": (sub.get("exams") or {}).get("title", "-"),
+                        "student_name": (sub.get("profiles") or {}).get("full_name", "-"),
+                        "requested_at": pending["_retract_request"].get("requested_at", ""),
+                    })
+            if len(subs) < 100:
+                break
+            offset += 100
+    requests.sort(key=lambda item: item["requested_at"], reverse=True)
     return render_template("teacher/retractions.html", requests=requests)
+
+
+def _pending_retraction(answers):
+    if isinstance(answers, str):
+        try:
+            answers = json.loads(answers)
+        except (json.JSONDecodeError, TypeError):
+            return None
+    pending = answers.get("_retract_request") if isinstance(answers, dict) else None
+    if isinstance(pending, dict) and pending.get("status") == "pending":
+        return answers
+    return None
+
+
+def _retraction_queue_url():
+    if g.get("user_role") == "admin_sekolah":
+        return url_for("admin_sekolah.retraction_requests")
+    return url_for("teacher.retraction_requests")
 
 
 @teacher_bp.route("/retractions/<submission_id>/approve", methods=["POST"])
@@ -3343,30 +3378,15 @@ def approve_retraction(submission_id):
     # be approved by anyone in the school — and an official assigned to teach is
     # held to the very same line as a guru.
     _, err = _guard_submission(supabase, submission_id, as_json=_wants_json(),
-                               redirect_to="/teacher/retractions")
+                               redirect_to=_retraction_queue_url())
     if err:
         return err
-    sub = supabase.table("submissions").select("answers").eq("id", submission_id).single().execute().data
-    if not sub:
-        flash("Submission tidak ditemukan", "error")
-        return redirect(url_for("teacher.retraction_requests"))
-    answers = sub.get("answers")
-    if isinstance(answers, str):
-        try:
-            answers = json.loads(answers)
-        except (json.JSONDecodeError, TypeError):
-            answers = {}
-    if not isinstance(answers, dict) or "_retract_request" not in answers or not isinstance(answers["_retract_request"], dict):
-        flash("Tidak ada permintaan retraction", "error")
-        return redirect(url_for("teacher.retraction_requests"))
-    answers["_retract_request"]["status"] = "approved"
-    try:
-        supabase.table("submissions").update({"answers": json.dumps(answers), "status": "retracted"}).eq("id", submission_id).execute()
-    except Exception:
-        supabase.table("submissions").update({"answers": json.dumps(answers)}).eq("id", submission_id).execute()
+    if not _resolve_retraction(supabase, submission_id, "approved"):
+        flash("Permintaan sudah ditangani atau tidak lagi dapat ditarik.", "warning")
+        return redirect(_retraction_queue_url())
     log_activity("retract_approve", "submission", submission_id, user_id=g.user_id)
     flash("Retraction berhasil disetujui", "success")
-    return redirect(url_for("teacher.retraction_requests"))
+    return redirect(_retraction_queue_url())
 
 
 @teacher_bp.route("/retractions/<submission_id>/reject", methods=["POST"])
@@ -3376,27 +3396,35 @@ def approve_retraction(submission_id):
 def reject_retraction(submission_id):
     supabase = get_supabase()
     _, err = _guard_submission(supabase, submission_id, as_json=_wants_json(),
-                               redirect_to="/teacher/retractions")
+                               redirect_to=_retraction_queue_url())
     if err:
         return err
-    sub = supabase.table("submissions").select("answers").eq("id", submission_id).single().execute().data
-    if not sub:
-        flash("Submission tidak ditemukan", "error")
-        return redirect(url_for("teacher.retraction_requests"))
-    answers = sub.get("answers")
-    if isinstance(answers, str):
-        try:
-            answers = json.loads(answers)
-        except (json.JSONDecodeError, TypeError):
-            answers = {}
-    if not isinstance(answers, dict) or "_retract_request" not in answers or not isinstance(answers["_retract_request"], dict):
-        flash("Tidak ada permintaan retraction", "error")
-        return redirect(url_for("teacher.retraction_requests"))
-    answers["_retract_request"]["status"] = "rejected"
-    supabase.table("submissions").update({"answers": json.dumps(answers)}).eq("id", submission_id).execute()
+    if not _resolve_retraction(supabase, submission_id, "rejected"):
+        flash("Permintaan sudah ditangani atau tidak lagi dapat ditarik.", "warning")
+        return redirect(_retraction_queue_url())
     log_activity("retract_reject", "submission", submission_id, user_id=g.user_id)
     flash("Retraction ditolak", "success")
-    return redirect(url_for("teacher.retraction_requests"))
+    return redirect(_retraction_queue_url())
+
+
+def _resolve_retraction(supabase, submission_id, decision):
+    sub = row_or_none(supabase.table("submissions").select("answers,status")
+                      .eq("id", submission_id).maybe_single().execute())
+    if not sub or sub["status"] not in ("draft", "submitted"):
+        return False
+    previous = json.dumps(sub["answers"])
+    answers = _pending_retraction(sub["answers"])
+    if not answers:
+        return False
+    answers["_retract_request"]["status"] = decision
+    values = {"answers": answers}
+    if decision == "approved":
+        values["status"] = "retracted"
+    updated = (
+        supabase.table("submissions").update(values).eq("id", submission_id)
+        .eq("status", sub["status"]).eq("answers", previous).execute().data
+    )
+    return bool(updated)
 
 
 # The mark the roster colours green and calls a pass. One constant, because the

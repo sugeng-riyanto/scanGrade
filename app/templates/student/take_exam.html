@@ -899,7 +899,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                 </button>
             </form>
             <p class="mt-3 text-[11px] text-surface-400 font-semibold"
-               x-text="t('Kode ada di atas layar ujian sejak menit pertama. Kalau sudah habis, hubungi pengawas untuk membuka kunci manual.','The code has been on your exam screen since the first minute. If it is spent, ask your proctor to unlock it manually.')"></p>
+               x-text="t('Kode tersedia di layar ujian. Jika jatah habis, ajukan penarikan melalui Hasil Ujian.','The code is on your exam screen. If your allowance is spent, request a retraction from Results.')"></p>
         </div>
     </div>
 
@@ -3019,7 +3019,7 @@ const RESUME_TEXT = {
     resume_wrong_code: {id: 'Kode tidak cocok. Periksa lagi angka di layar ujian Anda.', en: 'That code does not match. Check the number on your exam screen.'},
     resume_not_locked: {id: 'Ujian ini tidak dalam keadaan terkunci.', en: 'This exam is not locked.'},
     resume_expired: {id: 'Waktu ujian sudah berakhir, jadi kunci tidak bisa dibuka. Jawaban Anda sampai titik terakhir sudah tersimpan.', en: 'The exam time is over, so the lock cannot be reopened. Your answers up to the last moment are saved.'},
-    resume_limit_reached: {id: 'Jatah kode sudah habis. Minta pengawas membuka kuncinya.', en: 'Your code allowance is spent. Ask your proctor to unlock it.'},
+    resume_limit_reached: {id: 'Jatah kode sudah habis. Ajukan penarikan melalui Hasil Ujian.', en: 'Your code allowance is spent. Request a retraction from Results.'},
     resume_write_failed: {id: 'Gagal menyimpan. Coba lagi sebentar.', en: 'Could not save. Try again in a moment.'},
     resume_failed: {id: 'Tidak bisa membuka kunci. Hubungi pengawas.', en: 'Could not unlock. Contact your proctor.'},
 };
@@ -3715,6 +3715,10 @@ function examApp(duration, totalQ) {
                   // The server's status is the truth either way: a successful resume
                   // lifts the lock, and a refusal whose paper the clock ended turns
                   // this panel into the honest "exam is over" state.
+                  if (d.redirect) {
+                      window.location.assign(d.redirect);
+                      return;
+                  }
                   this._applyServerStatus(d);
                   this._applyServerClock(d);
                   if (d.ok) {
@@ -4337,12 +4341,17 @@ function examApp(duration, totalQ) {
                 if (!r.ok) return;
                 const res = ((await r.json()).violations || [])[0];
                 if (!res) return;
+                if (res.redirect) {
+                    window.location.assign(res.redirect);
+                    return;
+                }
+                if (res.locked) this.locked = true;
                 if (res.logged) {
                     // The server owns the ladder: show exactly what it will charge.
                     this.violationCount = res.violation_count;
                     this.totalPenalty = res.penalty;
                     this._applyViolationBanner(this.violationCount, vtype);
-                    this._maybeAutoSubmit();
+                    if (res.auto_submit) this._maybeAutoSubmit();
                 } else if (this.violationCount > 0) {
                     // Rejected as a duplicate or out-of-range event — take the number
                     // back so the student is never shown a penalty that will not be
@@ -4397,7 +4406,7 @@ function examApp(duration, totalQ) {
             const maxV = this.antiCheat.max_violations || 0;
             if (maxV <= 0 || this.violationCount < maxV) return;
             if (!this.antiCheat.auto_submit_on_max) return;
-            if (this.submitted) return;
+            if (this.submitted || this.locked) return;
             this._bannerCount = this.violationCount;
             this._bannerKind = 'max';
             this._renderViolationMessage();

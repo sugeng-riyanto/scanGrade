@@ -50,6 +50,13 @@ class _Query:
         self.payload = None
         self.filters = []
 
+    def select(self, _columns):
+        return self
+
+    def maybe_single(self):
+        self.single_row = True
+        return self
+
     def update(self, payload):
         self.payload = dict(payload)
         return self
@@ -62,9 +69,12 @@ class _Query:
         rows = self.db.tables.setdefault(self.table, [])
         hits = [r for r in rows
                 if all(str(r.get(c)) == str(v) for c, v in self.filters)]
-        for row in hits:
-            row.update(self.payload)
-        self.db.writes.append((self.table, dict(self.payload or {})))
+        if self.payload is not None:
+            for row in hits:
+                row.update(self.payload)
+            self.db.writes.append((self.table, dict(self.payload)))
+        if getattr(self, "single_row", False):
+            return _Resp(dict(hits[0])) if hits else None
         return _Resp([dict(r) for r in hits])
 
 
@@ -109,7 +119,7 @@ def _row(started_at, **kw):
     return base
 
 
-def _penalty(auto_submit=True):
+def _penalty(auto_submit=False):
     """What `calculate_graduated_penalty` answers at the threshold."""
     return {"penalty": 15.0, "warning": False, "auto_submit": auto_submit,
             "current_penalty_this_violation": 10.0}
@@ -137,16 +147,24 @@ class TestTheThresholdLocks:
         assert db.tables["submissions"][0]["status"] == rc.LOCKED
         assert db.tables["submissions"][0]["locked_at"]
 
-    def test_the_response_stops_telling_the_page_to_submit(self):
-        """Both instructions at once is a race between two terminal states."""
-        db = _DB(submissions=[_row(_now() - timedelta(minutes=10))])
-        out = _outcome(db, _exam(), db.tables["submissions"][0], 5,
-                       penalty=_penalty(auto_submit=True))
+    @pytest.mark.parametrize(("auto_submit", "used", "reason"), [
+        (True, 0, "max_violations"),
+        (False, 2, "resume_limit"),
+    ])
+    def test_an_exhausted_limit_submits_and_redirects(self, monkeypatch, auto_submit, used, reason):
+        from app.services import deadline_service
 
-        assert out["locked"] is True
-        assert out["auto_submit"] is False, (
-            "the page was told to submit *and* that it is locked, so whichever "
-            "handler ran first would win")
+        row = _row(_now() - timedelta(minutes=10), resume_count_used=used)
+        db = _DB(submissions=[row], exams=[_exam()])
+        monkeypatch.setattr(
+            deadline_service, "finalize_for_retraction",
+            lambda client, sitting, exam, why: client is db and sitting is row and why == reason,
+        )
+        out = _outcome(db, _exam(), row, 5, penalty=_penalty(auto_submit))
+        assert out == {
+            "locked": False, "auto_submit": False,
+            "redirect": "/student/results?retraction=required",
+        }
 
     def test_the_lock_never_moves_the_clock(self):
         db = _DB(submissions=[_row(_now() - timedelta(minutes=10))])
