@@ -710,3 +710,46 @@ def test_photo_storage_failure_gives_safe_actionable_error(monkeypatch):
         photos.store(SimpleNamespace(), EXAM, PAPER["id"], -1,
                      [FileStorage(BytesIO(raw.getvalue()), filename="photo.png")])
     assert "internal storage address" not in str(exc.value)
+
+
+def test_zip_transfer_disposes_each_spool_and_exports_again(app, monkeypatch):
+    import inspect
+    from tempfile import SpooledTemporaryFile
+
+    from app.routes import teacher
+
+    monkeypatch.setattr(teacher, "get_supabase", object)
+    monkeypatch.setattr(teacher, "_essay_exchange_scope", lambda *_: (
+        EXAM, [], {"id": "class-a"}, [], None))
+    monkeypatch.setattr(exchange, "MAX_INLINE_DOWNLOAD", 2)
+    spools = []
+
+    def package(*_, **__):
+        file = SpooledTemporaryFile(max_size=1)
+        file.write(b"abc")
+        file.seek(0)
+        spools.append(file)
+        return file
+
+    monkeypatch.setattr(exchange, "export_package", package)
+    route = inspect.unwrap(teacher.essay_review_package)
+    with app.test_request_context(query_string={"class_id": "class-a", "inline_transfer": "1"}):
+        denied = app.make_response(route("exam-a"))
+        assert denied.status_code == 413 and spools[0].closed
+    for _ in range(2):
+        with app.test_request_context(query_string={"class_id": "class-a"}):
+            response = app.make_response(route("exam-a"))
+            assert response.content_length == 3
+            assert response.cache_control.no_store
+            iterator, _, _ = response.get_wsgi_response({"REQUEST_METHOD": "GET"})
+            try:
+                assert b"".join(iterator) == b"abc"
+            finally:
+                iterator.close()
+            assert spools[-1].closed
+    with app.test_request_context(query_string={"class_id": "class-a"}):
+        response = app.make_response(route("exam-a"))
+        iterator, _, _ = response.get_wsgi_response({"REQUEST_METHOD": "GET"})
+        iterator.close()  # client disconnected before any iteration
+        assert spools[-1].closed
+    assert len(spools) == 4

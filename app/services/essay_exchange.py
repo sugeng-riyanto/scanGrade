@@ -25,6 +25,7 @@ CATEGORIES = {"Perfect", "Progress", "Need Improvement"}
 REMEDIAL = {"TIDAK", "PERTIMBANGKAN", "YA", "KEPUTUSAN_GURU"}
 MAX_UPLOAD = 5 * 1024 * 1024
 MAX_ROWS = 25000
+MAX_INLINE_DOWNLOAD = 24 * 1024 * 1024
 MAX_PACKAGE_ATTACHMENTS = 128 * 1024 * 1024
 PROMPT = """Nilai esai atau soal objektif sesuai jenisnya secara mandiri berdasarkan Soal.md, sheet Konteks, dan rubrik.
 Gunakan Soal_Asli.pdf jika disertakan untuk membaca gambar, tabel, rumus, atau konteks

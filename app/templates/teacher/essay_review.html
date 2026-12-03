@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Koreksi Ujian - ScanGrade{% endblock %}
 {% block page_title %}Koreksi Ujian{% endblock %}
+{% block head_extra %}{{ super() }}
+<link rel="stylesheet" href="{{ asset_v('css/essay-file-transfer.css') }}">
+{% endblock %}
+{% macro file_status(id='') %}
+    <p class="sg-file-status whitespace-pre-line" role="status" aria-live="polite"
+       data-file-status{% if id %} id="{{ id }}"{% endif %}><span data-file-spinner aria-hidden="true"></span><span data-file-message></span></p>
+{% endmacro %}
 {% block content %}
 {% macro ocr_language(value='subject') %}
     <label class="block text-sm font-bold">
@@ -87,7 +94,7 @@
                     x-text="t('Salin Prompt','Copy prompt')"></button>
             <span id="essay-copy-status" class="text-sm" role="status"></span>
             {% if display_indexes|default(indexes) %}
-            <form method="get" action="{{ url_for('teacher.essay_review_package', exam_id=exam.id) }}" class="flex flex-wrap items-center gap-3">
+            <form id="essay-package" method="get" action="{{ url_for('teacher.essay_review_package', exam_id=exam.id) }}" class="flex flex-wrap items-center gap-3">
                 <input type="hidden" name="class_id" value="{{ selected.id }}">
                 <input type="hidden" name="question" value="{{ question }}">
                 {% if pdf_available %}
@@ -95,7 +102,10 @@
                     <span x-text="t('Sertakan PDF soal asli','Include original exam PDF')"></span>
                 </label>
                 {% endif %}
-                <button class="tap-44 rounded-xl px-4 bg-primary-600 text-white font-bold" x-text="t('Unduh ZIP','Download ZIP')"></button>
+                <button type="submit" class="tap-44 rounded-xl px-4 bg-primary-600 text-white font-bold" x-text="t('Unduh ZIP','Download ZIP')"></button>
+                <button type="submit" hidden data-native-download class="tap-44 rounded-xl px-4 border font-bold"
+                        x-text="t('Unduh lewat browser','Download in browser')"></button>
+                {{ file_status() }}
             </form>
             {% endif %}
         </div>
@@ -116,7 +126,7 @@
             <button type="button" id="essay-import-confirm" hidden class="tap-44 border rounded-xl px-3 font-bold"
                     x-text="t('Simpan saran yang cocok','Save matching suggestions')"></button>
         </form>
-        <p id="essay-import-status" class="text-sm whitespace-pre-line" role="status"></p>
+        {{ file_status('essay-import-status') }}
     </details>
 
     {% if question != "" %}
@@ -232,7 +242,7 @@
                     {% endif %}
                     <form method="post" enctype="multipart/form-data"
                           action="{{ url_for('teacher.essay_review_photos', exam_id=exam.id) }}"
-                          data-choose-photos
+                          data-choose-photos data-photo-transfer
                           :data-missing="t('Pilih foto dari galeri atau ambil foto dulu.', 'Choose a photo or open the camera first.')"
                           :data-too-large="t('Setiap foto maksimal 4 MB.', 'Each photo must be 4 MB or smaller.')"
                           class="space-y-2 mt-3">
@@ -253,6 +263,7 @@
                         {{ ocr_language() }}
                         <p class="text-sm" x-text="t('Hingga 6 foto per jawaban, 4 MB per foto. Pilihan bahasa berlaku untuk foto yang diunggah bersama; setelah itu bahasa tiap foto bisa diubah.','Up to 6 photos per answer, 4 MB per photo. The language applies to this batch; adjust each photo separately after upload.')"></p>
                         <p role="status" data-photo-selection-status class="text-sm"></p>
+                        {{ file_status() }}
                         <button type="submit" name="photo_action" value="upload" class="tap-44 border rounded px-3" x-text="t('Unggah foto','Upload photos')"></button>
                         {% if entry.photos|default([]) %}
                         <span class="text-sm">{{ entry.photos|length }} <span x-text="t('foto tersimpan','photos saved')"></span></span>
@@ -293,7 +304,7 @@
                         {% for photo in entry.photos %}
                         <form method="post" enctype="multipart/form-data"
                               action="{{ url_for('teacher.essay_review_photos', exam_id=exam.id) }}"
-                              class="space-y-2 border-t mt-3 pt-2">
+                              data-photo-transfer class="space-y-2 border-t mt-3 pt-2">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="class_id" value="{{ selected.id }}">
                             <input type="hidden" name="submission_id" value="{{ paper.id }}">
@@ -318,6 +329,7 @@
                             <button name="photo_action" value="replace" class="tap-44 border rounded px-2"
                                     @click="if (!$el.form.elements.photos.files.length || !confirm(t('Ganti halaman ini? Foto dan anotasi lama akan dihapus.','Replace this page? The old photo and annotations will be deleted.'))) $event.preventDefault()"
                                     x-text="t('Ganti halaman','Replace page')"></button>
+                            {{ file_status() }}
                             <a class="tap-44 inline-flex items-center font-bold text-primary-700"
                                target="_blank" rel="noopener noreferrer"
                                href="{{ url_for('teacher.essay_review_photo_original', exam_id=exam.id, submission_id=paper.id, page=loop.index0, class_id=selected.id, question=question, photo_ref=photo.path) }}">
@@ -479,7 +491,9 @@
     const form = document.getElementById('essay-import');
     if (!form) return;
     const confirm = document.getElementById('essay-import-confirm');
-    const status = document.getElementById('essay-import-status');
+    const indicator = document.getElementById('essay-import-status');
+    const status = indicator.querySelector('[data-file-message]');
+    const show = (state, message = '') => window.sgEssayTransferStatus(indicator, state, message);
     const file = form.elements.namedItem('xlsx');
     let receipt = '';
     const prompt = document.getElementById('essay-prompt');
@@ -495,7 +509,7 @@
     file.addEventListener('change', () => {
         receipt = '';
         confirm.hidden = true;
-        status.textContent = '';
+        show('');
     });
     async function upload(apply) {
         const body = new FormData(form);
@@ -503,16 +517,24 @@
         const buttons = Array.from(form.querySelectorAll('button'));
         buttons.forEach(button => { button.disabled = true; });
         file.disabled = true;
+        show('busy', apply ? sgT('Menyimpan saran…', 'Saving suggestions…') :
+            sgT('Memeriksa XLSX. Baris-barisnya sedang absen.', 'Checking your XLSX. The rows are taking attendance.'));
         try {
             const response = await fetch(form.getAttribute('action'), {
                 method: 'POST', body, headers: {Accept: 'application/json'}
             });
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || sgT('Impor gagal.', 'Import failed.'));
+            const data = await response.json().catch(() => null);
+            if (!response.ok || !data) {
+                show('error', data?.error || sgT('Impor gagal. Coba lagi.', 'Import failed. Try again.'));
+                confirm.hidden = true;
+                return;
+            }
             if (apply) {
                 confirm.hidden = true;
-                status.textContent = data.saved + ' ' + sgT('saran tersimpan', 'suggestions saved')
-                    + ' · ' + data.existing + ' ' + sgT('saran sudah ada', 'suggestions already existed');
+                show('success', data.saved + ' ' + sgT('saran tersimpan', 'suggestions saved')
+                    + ' · ' + data.existing + ' ' + sgT('saran sudah ada', 'suggestions already existed'));
+                file.value = '';
+                receipt = '';
                 if (data.saved) {
                     const link = document.createElement('a');
                     link.href = location.href;
@@ -523,13 +545,14 @@
             } else {
                 receipt = data.confirm;
                 confirm.hidden = !data.valid;
-                status.textContent = data.valid + ' ' + sgT('baris cocok', 'matching rows')
-                    + ' · ' + data.issue_count + ' ' + sgT('baris perlu diperiksa', 'rows to check');
+                show(data.issue_count || !data.valid ? 'notice' : 'success',
+                    data.valid + ' ' + sgT('baris cocok', 'matching rows')
+                    + ' · ' + data.issue_count + ' ' + sgT('baris perlu diperiksa', 'rows to check'));
                 for (const [row, message] of data.issues) status.textContent += '\n#' + row + ' · ' + message;
             }
-        } catch (error) {
+        } catch {
             confirm.hidden = true;
-            status.textContent = error.message;
+            show('error', sgT('Impor gagal. Periksa koneksi lalu coba lagi.', 'Import failed. Check your connection and try again.'));
         } finally {
             file.disabled = false;
             buttons.forEach(button => { button.disabled = false; });
@@ -540,4 +563,5 @@
 })();
 </script>
 <script src="{{ asset_v('js/essay-review-autosave.js') }}"></script>
+<script src="{{ asset_v('js/essay-file-transfer.js') }}"></script>
 {% endblock %}

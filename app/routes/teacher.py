@@ -4607,8 +4607,20 @@ def essay_review_package(exam_id):
             full=True, storage=storage)
     except (ValueError, OSError) as exc:
         return jsonify(error=str(exc)), 422
-    response = send_file(package, mimetype="application/zip", as_attachment=True,
-                         download_name=f"Koreksi_Ujian_{exam_id[:8]}.zip")
+    try:
+        length = package.seek(0, io.SEEK_END)
+        package.seek(0)
+        if request.args.get("inline_transfer") == "1" and length > essay_exchange.MAX_INLINE_DOWNLOAD:
+            package.close()
+            return jsonify(error="Paket terlalu besar untuk unduhan dalam halaman."), 413
+        response = send_file(package, mimetype="application/zip", as_attachment=True,
+                             download_name=f"Koreksi_Ujian_{exam_id[:8]}.zip", conditional=False)
+        # FileWrapper closes the anonymous spool on completion or disconnect.
+        # No generated archive is named or retained for a later request.
+        response.content_length = length
+    except BaseException:
+        package.close()
+        raise
     response.cache_control.private = True
     response.cache_control.no_store = True
     return response
