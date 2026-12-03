@@ -31,7 +31,8 @@
 .draw-toolbar button.student-tool { cursor: default; opacity: 0.5; }
 .draw-toolbar button.student-tool:hover { background: var(--bg-card); border-color: var(--border); }
 .draw-toolbar input[type=color] { width: 26px; height: 26px; border: none; cursor: pointer; padding: 0; border-radius: 6px; }
-.full-canvas-wrap { border: 2.5px solid #fdba74; border-radius: 14px; overflow: visible; touch-action: none; background: var(--paper); position: relative; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+.full-canvas-wrap { border: 2.5px solid #fdba74; border-radius: 14px; overflow: visible; touch-action: pan-y pinch-zoom; background: var(--paper); position: relative; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+.full-canvas-wrap.is-annotating { touch-action: none; }
 .full-canvas-wrap canvas { display: block; width: 100%; }
 .full-canvas-wrap img { display: block; width: 100%; pointer-events: none; }
 .text-box { position: absolute; min-width: 120px; max-width: 90%; z-index: var(--sg-layer-canvas-item); }
@@ -501,10 +502,13 @@
                             <button type="button" class="student-tool"><i class="fas fa-font mr-1"></i>Teks</button>
                             <span class="w-px h-5 bg-stone-300 mx-1.5"></span>
                             <span class="text-[10px] font-extrabold text-emerald-600 mr-1"><i class="fas fa-pen mr-0.5"></i>Koreksi:</span>
-                            <button type="button" @click="setMode('pen')" :class="mode === 'pen' ? 'active' : ''"><i class="fas fa-pencil-alt mr-1"></i>Pena</button>
-                            <button type="button" @click="setMode('eraser')" :class="mode === 'eraser' ? 'active' : ''"><i class="fas fa-eraser mr-1"></i>Hapus</button>
+                            <button type="button" class="tap-44" @click="setMode('pan')" :aria-pressed="mode === 'pan'" :class="mode === 'pan' ? 'active' : ''">
+                                <i class="fas fa-hand mr-1" aria-hidden="true"></i><span x-text="t('Geser','Scroll')">Geser</span>
+                            </button>
+                            <button type="button" @click="setMode('pen')" :aria-pressed="mode === 'pen'" :class="mode === 'pen' ? 'active' : ''"><i class="fas fa-pencil-alt mr-1"></i>Pena</button>
+                            <button type="button" @click="setMode('eraser')" :aria-pressed="mode === 'eraser'" :class="mode === 'eraser' ? 'active' : ''"><i class="fas fa-eraser mr-1"></i>Hapus</button>
                             <input type="color" :value="color" @input="color=$event.target.value; if(ctx)ctx.strokeStyle=$event.target.value">
-                            <button type="button" @click="setMode('text')" :class="mode === 'text' ? 'active' : ''"><i class="fas fa-font mr-1"></i>Teks</button>
+                            <button type="button" @click="setMode('text')" :aria-pressed="mode === 'text'" :class="mode === 'text' ? 'active' : ''"><i class="fas fa-font mr-1"></i>Teks</button>
                             <template x-if="mode === 'text'">
                                 <div class="flex items-center gap-1">
                                     <select x-model="textFontSize" class="text-[10px] font-bold border rounded px-1 py-0.5 bg-white">
@@ -520,10 +524,10 @@
                                 </div>
                             </template>
                             <span class="w-px h-5 bg-stone-300 mx-1.5"></span>
-                            <button type="button" @click="showRuler=!showRuler; showRuler && setTimeout(()=>initToolSvg(qIdx,'ruler'),100)" :class="showRuler ? 'active' : ''" title="Penggaris"><i class="fas fa-ruler mr-1"></i></button>
-                            <button type="button" @click="showProtractor=!showProtractor; showProtractor && setTimeout(()=>initToolSvg(qIdx,'protractor'),100)" :class="showProtractor ? 'active' : ''" title="Busur"><i class="fas fa-drafting-compass mr-1"></i></button>
+                            <button type="button" @click="if (mode === 'pan') setMode('pen'); showRuler=!showRuler; showRuler && setTimeout(()=>initToolSvg(qIdx,'ruler'),100)" :class="showRuler ? 'active' : ''" title="Penggaris"><i class="fas fa-ruler mr-1"></i></button>
+                            <button type="button" @click="if (mode === 'pan') setMode('pen'); showProtractor=!showProtractor; showProtractor && setTimeout(()=>initToolSvg(qIdx,'protractor'),100)" :class="showProtractor ? 'active' : ''" title="Busur"><i class="fas fa-drafting-compass mr-1"></i></button>
                             <button type="button" @click="showCompass=!showCompass" :class="showCompass ? 'active' : ''" title="Jangka"><i class="fas fa-circle mr-1"></i></button>
-                            <button type="button" @click="showTriangle=!showTriangle; showTriangle && setTimeout(()=>initToolSvg(qIdx,'triangle'),100)" :class="showTriangle ? 'active' : ''" title="Siku"><i class="fas fa-draw-polygon mr-1"></i></button>
+                            <button type="button" @click="if (mode === 'pan') setMode('pen'); showTriangle=!showTriangle; showTriangle && setTimeout(()=>initToolSvg(qIdx,'triangle'),100)" :class="showTriangle ? 'active' : ''" title="Siku"><i class="fas fa-draw-polygon mr-1"></i></button>
                             <button type="button" @click="undoCanvas()" :disabled="history.length<2" class="text-stone-500 hover:bg-stone-100 disabled:opacity-30 px-2 py-1 text-xs font-bold border rounded-lg bg-white">&#8617;</button>
                             <button type="button" @click="clearTeacherCanvas()" class="text-red-500 hover:bg-red-50 px-2 py-1 text-xs font-bold border border-red-200 rounded-lg bg-white"><i class="fas fa-trash-alt"></i></button>
                         </div>
@@ -543,7 +547,7 @@
 
                         <div class="p-0">
                             {% if pdf_pages|length > 0 %}
-                            <div class="full-canvas-wrap" :id="'grade-area-' + qIdx">
+                            <div class="full-canvas-wrap" :class="{'is-annotating': mode !== 'pan'}" :id="'grade-area-' + qIdx">
                                 {% for p in range(pdf_pages|length) %}
                                 <img x-show="page === {{ p+1 }}" :id="'grade-pdf-' + qIdx + '-' + {{ p }}"
                                      src="{{ pdf_pages[p] }}" loading="lazy" decoding="async" alt="PDF page {{ p+1 }}"
@@ -552,7 +556,7 @@
 
                                 <canvas :id="'student-canvas-' + qIdx" class="absolute inset-0 w-full" style="pointer-events:none; opacity:0.65; height:100%;"></canvas>
                                 <canvas :id="'teacher-canvas-' + qIdx" class="absolute inset-0 w-full" style="height:100%"
-                                        :style="loadingOverlayPage === page ? {pointerEvents: 'none'} : {}"></canvas>
+                                        :style="mode === 'pan' || loadingOverlayPage === page ? {pointerEvents: 'none'} : {}"></canvas>
 
                                 <!-- Ruler overlay -->
                                 <div x-show="showRuler" class="tool-overlay absolute" style="pointer-events:none">
@@ -698,13 +702,14 @@
                             {% set s_canvases = {} %}
                             {% for pn, pd in s_pages.items() %}{% if pd is mapping and pd.get('canvas') %}{% if s_canvases.update({pn: pd.get('canvas')}) %}{% endif %}{% endif %}{% endfor %}
                             {% if s_canvases %}
-                            <div class="full-canvas-wrap" :id="'grade-area-' + {{ i }}">
+                            <div class="full-canvas-wrap" :class="{'is-annotating': mode !== 'pan'}" :id="'grade-area-' + {{ i }}">
                                 {% for pn, sdata in s_canvases.items() %}
                                 <img x-show="page === {{ pn|int + 1 }}" :id="'grade-pdf-' + {{ i }} + '-{{ pn }}'"
                                      src="{{ sdata }}" alt="Jawaban siswa hal {{ pn|int + 1 }}">
                                 {% endfor %}
                                 <canvas :id="'student-canvas-' + {{ i }}" class="absolute inset-0 w-full" style="pointer-events:none; opacity:0.65;"></canvas>
-                                <canvas :id="'teacher-canvas-' + {{ i }}" class="absolute inset-0 w-full"></canvas>
+                                <canvas :id="'teacher-canvas-' + {{ i }}" class="absolute inset-0 w-full"
+                                        :style="mode === 'pan' || loadingOverlayPage === page ? {pointerEvents: 'none'} : {}"></canvas>
                             </div>
                             {% else %}
                             <div class="text-center py-16 text-stone-400 border-2 border-dashed rounded-xl m-4">
@@ -1041,7 +1046,7 @@ function gradeApp() {
 function gradeQuestion(qIdx) {
     return {
         qIdx, page: 1, totalPages: PDF_LEN, paperPages: PDF_PAGES,
-        mode: 'pen', color: '#059669',
+        mode: 'pan', color: '#059669',
         textFontSize: 14,
         textFontFamily: 'Nunito, sans-serif',
         ctx: null, canvas: null, drawing: false, lx: 0, ly: 0, history: [],
@@ -1231,36 +1236,52 @@ function gradeQuestion(qIdx) {
 
         setupEvents() {
             const el = this.canvas;
+            let pointerId = null, moved = false;
             const gp = e => {
-                const src = e.touches ? e.touches[0] : e;
                 const r = el.getBoundingClientRect();
-                return { x: (src.clientX - r.left) * (el.width / r.width), y: (src.clientY - r.top) * (el.height / r.height) };
+                return { x: (e.clientX - r.left) * (el.width / r.width), y: (e.clientY - r.top) * (el.height / r.height) };
             };
-            el.addEventListener('mousedown', e => {
-                if (this.mode === 'text') { const p = gp(e); this.addTeacherTextBox(p.x/el.width, p.y/el.height); return; }
-                const p = gp(e); this.lx = p.x; this.ly = p.y; this.drawing = true;
+            el.addEventListener('pointerdown', e => {
+                if (this.mode === 'pan' || this.loadingOverlayPage === this.page ||
+                    pointerId !== null || e.isPrimary === false || e.button !== 0) return;
+                const p = gp(e);
+                if (this.mode === 'text') {
+                    this.addTeacherTextBox(p.x / el.width, p.y / el.height);
+                    return;
+                }
+                el.setPointerCapture(e.pointerId);
+                pointerId = e.pointerId;
+                this.lx = p.x; this.ly = p.y; moved = false;
+                this.drawing = true;
             });
-            el.addEventListener('mousemove', e => {
-                if (!this.drawing) return; const p = gp(e);
-                if (this.mode === 'eraser') { this.ctx.globalCompositeOperation='destination-out'; this.ctx.beginPath(); this.ctx.arc(p.x,p.y,12,0,Math.PI*2); this.ctx.fill(); this.ctx.globalCompositeOperation='source-over'; }
-                else { this.ctx.beginPath(); this.ctx.moveTo(this.lx,this.ly); this.ctx.lineTo(p.x,p.y); this.ctx.stroke(); }
-                this.lx = p.x; this.ly = p.y;
+            el.addEventListener('pointermove', e => {
+                if (this.mode === 'pan' || !this.drawing || pointerId !== e.pointerId) return;
+                const p = gp(e);
+                if (p.x === this.lx && p.y === this.ly) return;
+                if (this.mode === 'eraser') {
+                    this.ctx.globalCompositeOperation = 'destination-out';
+                    this.ctx.beginPath(); this.ctx.arc(p.x, p.y, 12, 0, 2 * Math.PI); this.ctx.fill();
+                    this.ctx.globalCompositeOperation = 'source-over';
+                } else {
+                    this.ctx.beginPath(); this.ctx.moveTo(this.lx, this.ly); this.ctx.lineTo(p.x, p.y); this.ctx.stroke();
+                }
+                this.lx = p.x; this.ly = p.y; moved = true;
             });
-            el.addEventListener('mouseup', () => { if(this.drawing){this.drawing=false; this.saveState(); this.scheduleSave();} });
-            el.addEventListener('mouseleave', () => { if(this.drawing){this.drawing=false; this.saveState();} });
-            el.addEventListener('touchstart', e => {
-                if (this.mode === 'text') { const p = gp(e); this.addTeacherTextBox(p.x/el.width, p.y/el.height); e.preventDefault(); return; }
-                const p = gp(e); this.lx=p.x; this.ly=p.y; this.drawing=true;
-            }, {passive:false});
-            el.addEventListener('touchmove', e => {
-                if (!this.drawing) return; e.preventDefault(); const p = gp(e);
-                if (this.mode === 'eraser') { this.ctx.globalCompositeOperation='destination-out'; this.ctx.beginPath(); this.ctx.arc(p.x,p.y,12,0,Math.PI*2); this.ctx.fill(); this.ctx.globalCompositeOperation='source-over'; }
-                else { this.ctx.beginPath(); this.ctx.moveTo(this.lx,this.ly); this.ctx.lineTo(p.x,p.y); this.ctx.stroke(); }
-                this.lx=p.x; this.ly=p.y;
-            }, {passive:false});
-            el.addEventListener('touchend', () => { if(this.drawing){this.drawing=false; this.saveState(); this.scheduleSave();} }, {passive:false});
+            const finish = e => {
+                if (pointerId !== e.pointerId) return;
+                pointerId = null;
+                this.drawing = false;
+                if (moved) { this.saveState(); this.scheduleSave(); }
+                moved = false;
+            };
+            el.addEventListener('pointerup', finish);
+            el.addEventListener('pointercancel', finish);
+            el.addEventListener('lostpointercapture', finish);
         },
-        setMode(m) { this.mode = m; },
+        setMode(m) {
+            this.mode = m;
+            if (m === 'pan') this.closeAllTools();
+        },
         saveState() { if(!this.canvas)return; this.history.push(this.canvas.toDataURL()); if(this.history.length>50)this.history.shift(); },
         undoCanvas() {
             if(this.history.length<2)return; this.history.pop();
@@ -1318,9 +1339,9 @@ function gradeQuestion(qIdx) {
                 else if (type==='compass') { this.compassX=startLeft+dx; this.compassY=startTop+dy; }
                 else { this.triangleX=startLeft+dx; this.triangleY=startTop+dy; }
             };
-            const onUp = () => { document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); document.removeEventListener('touchmove',onMove); document.removeEventListener('touchend',onUp); };
+            const onUp = () => { document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); document.removeEventListener('touchmove',onMove); document.removeEventListener('touchend',onUp); document.removeEventListener('touchcancel',onUp); };
             document.addEventListener('mousemove',onMove); document.addEventListener('mouseup',onUp);
-            document.addEventListener('touchmove',onMove,{passive:false}); document.addEventListener('touchend',onUp);
+            document.addEventListener('touchmove',onMove,{passive:false}); document.addEventListener('touchend',onUp); document.addEventListener('touchcancel',onUp);
         },
         startToolRotate(type, event) {
             event.preventDefault(); event.stopPropagation();
@@ -1345,9 +1366,9 @@ function gradeQuestion(qIdx) {
                 else if (type==='compass') this.compassAngle=na;
                 else this.triangleAngle=na;
             };
-            const onUp = () => { document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); document.removeEventListener('touchmove',onMove); document.removeEventListener('touchend',onUp); };
+            const onUp = () => { document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); document.removeEventListener('touchmove',onMove); document.removeEventListener('touchend',onUp); document.removeEventListener('touchcancel',onUp); };
             document.addEventListener('mousemove',onMove); document.addEventListener('mouseup',onUp);
-            document.addEventListener('touchmove',onMove,{passive:false}); document.addEventListener('touchend',onUp);
+            document.addEventListener('touchmove',onMove,{passive:false}); document.addEventListener('touchend',onUp); document.addEventListener('touchcancel',onUp);
         },
         saveOverlayForPage() {
             if (!this.canvas || !this.ctx || this.loadingOverlayPage === this.page) return;
