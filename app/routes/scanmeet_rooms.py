@@ -8,7 +8,7 @@ from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_te
 from postgrest.exceptions import APIError
 
 from app.services import scanmeet_class_policy as policy
-from app.services.scanmeet_class_media import issue_class_ticket
+from app.services.scanmeet_class_media import issue_class_ticket, ready_for_admission
 from app.services.scanmeet_class_sfu import confirmed, dedicated_config
 from app.services import scanmeet_packages as packages
 from app.utils.auth import get_supabase, login_required
@@ -17,7 +17,7 @@ from app.utils.csrf import csrf_required
 
 rooms_bp = Blueprint("rooms", __name__, url_prefix="/rooms")
 ROOM_TYPES = ("staff", "class", "school")
-ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by,expires_at,media_ready_at"
+ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by,expires_at,media_ready_at,media_health_at"
 LOBBY_FIELDS = "user_id,status,requested_at,invited_at,cohost_granted_at"
 WIB = timezone(timedelta(hours=7), "WIB")
 
@@ -217,7 +217,7 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
                           "cohost": person["id"] in invited} for person in staff if person["id"] != actor.id]
     available = bool(_media_configuration())
     can_connect = (available and admission in {"host", "cohost", "participant"} and
-                   bool(room["expires_at"] and room["media_ready_at"] and packages.session_open(room)))
+                   ready_for_admission(room))
     return render_template("scanmeet/room.html", room=room, role=admission, lobby=lobby,
                            manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]),
                            media_available=available, can_connect=can_connect, collaborators=collaborators)
@@ -316,7 +316,7 @@ def start(db, actor, room, admission, lobby, manage, room_id):
 def ticket(db, actor, room, admission, lobby, manage, room_id):
     if admission not in {"host", "cohost", "participant"}:
         abort(403)
-    if not room["expires_at"] or not packages.session_open(room) or not room["media_ready_at"]:
+    if not ready_for_admission(room):
         abort(409)
     settings = _ticket_settings()
     try:

@@ -5,6 +5,18 @@ from app.services.live_policy import client_ready, participant_identity, server_
 from app.services.scanmeet_packages import parse_time
 
 
+
+def ready_for_admission(room, *, now=None):
+    """A past provision is not a recent provider health observation."""
+    now = now or datetime.now(timezone.utc)
+    expires = parse_time(room.get("expires_at"))
+    ready = parse_time(room.get("media_ready_at"))
+    health = parse_time(room.get("media_health_at"))
+    return bool(room.get("status") == "active" and expires and expires > now
+                and ready and health and ready <= health <= now + timedelta(seconds=5)
+                and health >= now - timedelta(seconds=75))
+
+
 def issue_class_ticket(config, room_id, user_id, media_role, ends_at):
     if media_role not in {"host", "cohost", "participant"} or not room_id or not user_id:
         raise ValueError("The user is not admitted")

@@ -169,7 +169,10 @@ def test_media_ticket_requires_approved_role_and_provider_readiness(browser, mon
     now = datetime.now(timezone.utc)
     live.update(status="active", expires_at=(now+timedelta(minutes=3)).isoformat())
     assert client.post(route, data=data).status_code == 409
-    live["media_ready_at"] = now.isoformat()
+    live["media_ready_at"] = (now - timedelta(seconds=100)).isoformat()
+    live["media_health_at"] = (now - timedelta(seconds=90)).isoformat()
+    assert client.post(route, data=data).status_code == 409
+    live["media_health_at"] = now.isoformat()
     monkeypatch.setattr(scanmeet_rooms, "issue_class_ticket",
                         lambda settings, wanted, actor, admission, expires: dict(
                             url=settings["LIVEKIT_URL"], token="synthetic-test-ticket", role=admission))

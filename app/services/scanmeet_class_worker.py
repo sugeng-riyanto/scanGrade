@@ -11,6 +11,7 @@ from app.services import scanmeet_packages as packages
 
 TABLE = "scanmeet_class_rooms"
 FIELDS = "id,school_id,status,expires_at,media_ready_at,media_check_after,participant_limit"
+CHECK_INTERVAL = timedelta(seconds=25)
 
 
 def _update(db, row, values, *, pending=False):
@@ -44,7 +45,7 @@ def _run_one(db, provider, row, *, now, allow_open):
         if not provider.exists(name):
             _update(db, row, {"status": "ending", "media_check_after": now.isoformat()})
             return
-        _update(db, row, {"media_check_after": (now + timedelta(seconds=25)).isoformat()})
+        _update(db, row, {"media_health_at": now.isoformat(), "media_check_after": (now + CHECK_INTERVAL).isoformat()})
         return
 
     capacity = row["participant_limit"]
@@ -53,8 +54,8 @@ def _run_one(db, provider, row, *, now, allow_open):
     provider.provision(name, capacity)
     # A concurrent host end can switch active -> ending while provision is in
     # flight. Then this CAS cannot publish readiness; the next worker pass closes it.
-    _update(db, row, {"media_ready_at": now.isoformat(),
-                      "media_check_after": (now + timedelta(seconds=25)).isoformat()}, pending=True)
+    _update(db, row, {"media_ready_at": now.isoformat(), "media_health_at": now.isoformat(),
+                      "media_check_after": (now + CHECK_INTERVAL).isoformat()}, pending=True)
 
 
 def sweep(db, provider, *, allow_open, now=None, limit=25, on_error=None):

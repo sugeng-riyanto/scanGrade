@@ -77,3 +77,19 @@ the waiting room and their current grade/school role is checked at admission;
 they can control admission and screen sharing, not end the room for everyone.
 During the first pilot, change the co-host roster before starting; the draft
 does not promise instant revocation of an already-connected media participant.
+
+The designated Linux worker can use
+[the example unit](../deploy/scanmeet-class/class-worker.service.example). Use an isolated service
+account, versioned checkout, private settings file, validated dedicated
+LiveKit settings, and `--interval 5` on the intended host. Stage this service;
+do not install it on an exam worker by default. The loop starts Flask once,
+allows a brief backoff if the database/provider fails, and uses a private file
+lock to avoid a second local reconciler. Keep DB and provider credentials
+installed during drain even when new classes are disabled.
+
+Migration 085 also records the last successful provider observation separately
+from a scheduled retry. The app refuses new media tickets if that observation is
+missing or over 75 seconds old; restarting/recovering the worker restores
+admission only after it confirms the room actually exists. This gate affects
+new admission, not automatic termination of existing media; the worker still
+performs durable provider closure when a room is ended.

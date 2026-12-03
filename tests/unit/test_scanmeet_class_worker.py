@@ -77,7 +77,7 @@ def test_room_becomes_ready_only_when_provider_confirms_creation():
     provider.provision.side_effect = None
     _run_one(db, provider, before, now=NOW, allow_open=True)
     provider.provision.assert_called_with(NAME,24)
-    assert latest["media_ready_at"] == NOW.isoformat()
+    assert latest["media_ready_at"] == latest["media_health_at"] == NOW.isoformat()
 
 
 def test_concurrent_end_never_publishes_room_readiness():
@@ -119,3 +119,14 @@ def test_disable_and_expiry_request_durable_shutdown(cause):
     _run_one(db, provider, before, now=NOW, allow_open=cause != "global_off")
     assert latest["status"] == "ending"
     provider.provision.assert_not_called()
+
+
+
+def test_successful_recheck_refreshes_health_without_reopening_room():
+    db, before, latest = _state(media_ready_at=(NOW-timedelta(seconds=40)).isoformat())
+    provider = Mock()
+    provider.exists.return_value = True
+    _run_one(db, provider, before, now=NOW, allow_open=True)
+    provider.provision.assert_not_called()
+    assert latest["media_health_at"] == NOW.isoformat()
+    assert latest["media_ready_at"] == before["media_ready_at"]
