@@ -54,8 +54,8 @@ def test_written_equation_is_a_correctable_draft_only():
 
 
 def test_controls_use_current_essay_writer_and_are_local():
-    form = (ROOT / "app/templates/student/take_exam.html").read_text()
-    partial = (ROOT / "app/templates/student/_stem_ink.html").read_text()
+    form = (ROOT / "app/templates/student/take_exam.html").read_text(encoding="utf-8")
+    partial = (ROOT / "app/templates/student/_stem_ink.html").read_text(encoding="utf-8")
     assert "include \"student/_stem_ink.html\"" in form
     assert "asset_v('js/stem-ink.js')" in form
     assert "insertStemDraft(i, notation)" in partial
@@ -63,4 +63,4 @@ def test_controls_use_current_essay_writer_and_are_local():
     assert "this.currentQ !== i" in form
     assert "this.onTextBoxInput(i);" in form
     assert "escaped.textContent = text;" in form
-    assert "fetch(" not in JS.read_text()
+    assert "fetch(" not in JS.read_text(encoding="utf-8")

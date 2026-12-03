@@ -56,7 +56,8 @@ def test_language_keyboard_writes_the_selected_essay_and_keeps_ime(app):
         + "</div>"
     )
     process = subprocess.run(
-        [NODE, "-e", HARNESS], input=markup, text=True, capture_output=True, cwd=ROOT
+        [NODE, "-e", HARNESS], input=markup, encoding="utf-8",
+        capture_output=True, cwd=ROOT
     )
     assert process.returncode == 0, process.stderr or process.stdout
 
