@@ -17,7 +17,7 @@ from app.utils.csrf import csrf_required
 
 rooms_bp = Blueprint("rooms", __name__, url_prefix="/rooms")
 ROOM_TYPES = ("staff", "class", "school")
-ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by,expires_at,media_ready_at,media_health_at"
+ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by,expires_at,media_ready_at,media_health_at,participant_limit"
 LOBBY_FIELDS = "user_id,status,requested_at,invited_at,cohost_granted_at"
 WIB = timezone(timedelta(hours=7), "WIB")
 
@@ -47,10 +47,9 @@ def _enabled_school(db, school_id):
     if not school_id:
         return False
     row = _one(db.table("scanmeet_school_entitlements").select(
-        "class_mode_enabled,enabled,status,valid_until,archived_at"
+        "class_mode_enabled,enabled,status,valid_until,archived_at,class_pilot_until"
     ).eq("school_id", school_id))
-    return bool(row and row["class_mode_enabled"] and
-                packages.describe(row)["effective_status"] in {"trial", "active"})
+    return packages.class_access(row)
 
 
 def _assignments(db, actor):

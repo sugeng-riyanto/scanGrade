@@ -31,9 +31,9 @@ def offers():
             error = "Status sekolah belum dapat dimuat. Penawaran tetap dapat dilihat; coba lagi sebelum mengajukan."
     return render_template("scanmeet/offers.html", plans=packages.PLANS, school=school,
                            license=license_row, pending=pending, error=error,
-                           meetings_active=class_rooms_enabled() and bool(license_row and
-                               license_row.get("class_mode_enabled") and
-                               license_row["effective_status"] in {"active", "trial"}),
+                           meetings_active=class_rooms_enabled() and packages.class_access(license_row),
+                           meeting_pilot=class_rooms_enabled() and packages.class_pilot_active(license_row)
+                               and license_row["effective_status"] == "expired",
                            can_request=g.get("user_role") in REQUEST_ROLES and bool(school) and not error)
 
 

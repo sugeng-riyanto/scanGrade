@@ -1,6 +1,11 @@
 -- Standalone class meeting state. Installing the schema grants no school access.
 ALTER TABLE public.scanmeet_school_entitlements
-  ADD COLUMN IF NOT EXISTS class_mode_enabled boolean NOT NULL DEFAULT false;
+  ADD COLUMN IF NOT EXISTS class_mode_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS class_participant_limit integer NOT NULL DEFAULT 8
+    CHECK (class_participant_limit BETWEEN 2 AND 40),
+  ADD COLUMN IF NOT EXISTS class_pilot_until timestamptz,
+  ADD COLUMN IF NOT EXISTS class_pilot_sessions_used integer NOT NULL DEFAULT 0
+    CHECK (class_pilot_sessions_used BETWEEN 0 AND 1);
 
 CREATE TABLE IF NOT EXISTS public.scanmeet_class_rooms (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -61,19 +66,36 @@ DECLARE
   license public.scanmeet_school_entitlements%ROWTYPE;
   candidate public.scanmeet_class_rooms%ROWTYPE;
   observed_at timestamptz;
+  room_expires timestamptz;
+  room_cap integer;
+  room_limit integer;
+  pilot_only boolean;
 BEGIN
   SELECT * INTO license FROM public.scanmeet_school_entitlements
     WHERE school_id = p_school_id FOR UPDATE;
   observed_at := clock_timestamp();
   IF NOT FOUND OR NOT license.enabled OR NOT license.class_mode_enabled
-    OR license.status NOT IN ('trial','paid') OR license.archived_at IS NOT NULL
-    OR license.valid_until IS NULL OR license.valid_until <= observed_at
-    OR license.session_limit_minutes IS NULL OR license.session_limit_minutes < 1
+    OR license.status NOT IN ('trial','paid') OR license.archived_at IS NOT NULL THEN
+      RAISE EXCEPTION 'scanmeet_license_inactive';
+  END IF;
+  pilot_only := license.valid_until IS NULL OR license.valid_until <= observed_at;
+  IF pilot_only THEN
+    IF license.class_pilot_until IS NULL OR license.class_pilot_until <= observed_at THEN
+      RAISE EXCEPTION 'scanmeet_license_inactive';
+    END IF;
+    room_expires := LEAST(license.class_pilot_until, observed_at + interval '45 minutes');
+    room_cap := LEAST(8, license.class_participant_limit);
+    room_limit := 1;
+  ELSIF license.session_limit_minutes IS NULL OR license.session_limit_minutes < 1
     OR license.participant_limit IS NULL OR license.participant_limit < 2
     OR (license.session_allowance IS NULL AND NOT (
       license.status = 'paid' AND license.plan_code IN ('kelas','sekolah')
       AND COALESCE(license.concurrent_room_limit,0) = 1)) THEN
       RAISE EXCEPTION 'scanmeet_license_inactive';
+  ELSE
+    room_expires := LEAST(license.valid_until, observed_at + make_interval(mins => license.session_limit_minutes));
+    room_cap := LEAST(license.class_participant_limit,license.participant_limit);
+    room_limit := COALESCE(license.concurrent_room_limit,1);
   END IF;
   SELECT * INTO candidate FROM public.scanmeet_class_rooms
     WHERE id = p_room_id AND school_id = p_school_id AND host_id = p_host_id FOR UPDATE;
@@ -108,7 +130,9 @@ BEGIN
   IF candidate.status <> 'scheduled' OR candidate.scheduled_at > observed_at + interval '15 minutes' THEN
     RAISE EXCEPTION 'scanmeet_room_unavailable';
   END IF;
-  IF license.session_allowance IS NOT NULL AND license.sessions_used >= license.session_allowance THEN
+  IF (pilot_only AND license.class_pilot_sessions_used >= 1) OR (
+    NOT pilot_only AND license.session_allowance IS NOT NULL AND license.sessions_used >= license.session_allowance
+  ) THEN
     RAISE EXCEPTION 'scanmeet_session_allowance_exhausted';
   END IF;
   IF (
@@ -117,15 +141,19 @@ BEGIN
     +
     (SELECT count(*) FROM public.scanmeet_class_rooms WHERE school_id = p_school_id
       AND status IN ('active','ending'))
-  ) >= COALESCE(license.concurrent_room_limit,1) THEN
+  ) >= room_limit THEN
     RAISE EXCEPTION 'scanmeet_school_room_busy';
   END IF;
-  UPDATE public.scanmeet_school_entitlements
-    SET sessions_used = sessions_used + 1, updated_at = clock_timestamp() WHERE school_id = p_school_id;
+  IF pilot_only THEN
+    UPDATE public.scanmeet_school_entitlements
+      SET class_pilot_sessions_used = class_pilot_sessions_used + 1 WHERE school_id = p_school_id;
+  ELSE
+    UPDATE public.scanmeet_school_entitlements
+      SET sessions_used = sessions_used + 1, updated_at = clock_timestamp() WHERE school_id = p_school_id;
+  END IF;
   RETURN QUERY UPDATE public.scanmeet_class_rooms
     SET status = 'active', started_at = observed_at,
-        expires_at = LEAST(license.valid_until, observed_at + make_interval(mins => license.session_limit_minutes)),
-        participant_limit = LEAST(40,license.participant_limit)
+        expires_at = room_expires, participant_limit = room_cap
     WHERE id = candidate.id RETURNING *;
 END;
 $$;

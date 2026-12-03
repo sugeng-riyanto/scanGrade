@@ -23,10 +23,9 @@ def _update(db, row, values, *, pending=False):
 
 def _entitled(db, school, now):
     data = db.table("scanmeet_school_entitlements").select(
-        "enabled,status,valid_until,archived_at,class_mode_enabled"
+        "enabled,status,valid_until,archived_at,class_mode_enabled,class_pilot_until"
     ).eq("school_id", school).limit(1).execute().data or []
-    return bool(data and data[0]["class_mode_enabled"] and
-                packages.describe(data[0], now=now)["effective_status"] in {"trial", "active"})
+    return bool(data and packages.class_access(data[0], now=now))
 
 
 def _run_one(db, provider, row, *, now, allow_open):

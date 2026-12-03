@@ -93,3 +93,19 @@ missing or over 75 seconds old; restarting/recovering the worker restores
 admission only after it confirms the room actually exists. This gate affects
 new admission, not automatic termination of existing media; the worker still
 performs durable provider closure when a room is ended.
+
+## Internal pilot on a shared VPS
+
+Class provisioning defaults to at most eight participants per room, including
+hosts. Operators can increase the ordinary-class limit only after measuring the
+shared host under the intended load. This is independent of the purchased
+package's existing Exam Live participant limit.
+
+For an explicitly enrolled school with an expired but not revoked entitlement,
+operators may set a class-only pilot expiry. Until the pilot expires, it permits
+one ordinary room, up to eight participants and 45 minutes, without changing
+payment status, paid allowance or Exam Live eligibility. Pilot and paid starts
+still take the same school-row lock and cannot occupy that school's existing
+capped room simultaneously. No tenant is enrolled by migration. Use the class
+flag to terminate eligibility during incidents, and keep the worker available
+to drain existing provider rooms.

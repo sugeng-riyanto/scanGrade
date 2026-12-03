@@ -21,7 +21,7 @@ DO $$
 DECLARE
   school uuid := gen_random_uuid(); other uuid := gen_random_uuid();
   teacher uuid := gen_random_uuid(); admin_id uuid := gen_random_uuid(); cls uuid := gen_random_uuid();
-  room_id uuid; room2 uuid; school_room uuid;
+  room_id uuid; room2 uuid; school_room uuid; pilot_room uuid; another_room uuid; used integer;
 BEGIN
   INSERT INTO schools VALUES(school),(other);
   INSERT INTO profiles VALUES(teacher,school,'guru','active'),(admin_id,school,'admin_sekolah','active');
@@ -46,6 +46,8 @@ BEGIN
   PERFORM scanmeet_start_class_room(school,room_id,teacher);
   ASSERT (SELECT sessions_used=1 FROM scanmeet_school_entitlements WHERE school_id=school);
   ASSERT (SELECT expires_at <= now()+interval '5 minutes' FROM scanmeet_class_rooms WHERE id=room_id);
+  ASSERT (SELECT participant_limit=8 FROM scanmeet_class_rooms WHERE id=room_id);
+  ASSERT (SELECT participant_limit=40 FROM scanmeet_school_entitlements WHERE school_id=school);
   BEGIN
     INSERT INTO scan_live_sessions(school_id) VALUES (school);
     RAISE EXCEPTION 'expected exam busy';
@@ -78,6 +80,38 @@ BEGIN
   END;
   DELETE FROM scan_live_sessions WHERE school_id=school;
   PERFORM scanmeet_start_class_room(school,school_room,teacher);
+  UPDATE scanmeet_class_rooms SET status='ended' WHERE id=school_room;
+  UPDATE scanmeet_school_entitlements SET valid_until=now()-interval '1 day', class_participant_limit=12
+    WHERE school_id=school;
+  SELECT sessions_used INTO used FROM scanmeet_school_entitlements WHERE school_id=school;
+  INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+    VALUES(school,'staff',teacher,teacher,'Synthetic pilot',now()) RETURNING id INTO pilot_room;
+  BEGIN
+    PERFORM scanmeet_start_class_room(school,pilot_room,teacher);
+    RAISE EXCEPTION 'expected expired plan without explicit pilot';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'scanmeet_license_inactive' THEN RAISE; END IF;
+  END;
+  UPDATE scanmeet_school_entitlements SET class_pilot_until=now()+interval '2 hours'
+    WHERE school_id=school;
+  PERFORM scanmeet_start_class_room(school,pilot_room,teacher);
+  PERFORM scanmeet_start_class_room(school,pilot_room,teacher);
+  ASSERT (SELECT participant_limit=8 AND expires_at=started_at+interval '45 minutes'
+          FROM scanmeet_class_rooms WHERE id=pilot_room);
+  ASSERT (SELECT sessions_used=used AND class_pilot_sessions_used=1 AND valid_until<now()
+          FROM scanmeet_school_entitlements WHERE school_id=school);
+  BEGIN
+    INSERT INTO scan_live_sessions(school_id) VALUES (school);
+    RAISE EXCEPTION 'ordinary pilot must not unlock an expired exam license';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'scanmeet_license_inactive' THEN RAISE; END IF;
+  END;
+  UPDATE scanmeet_class_rooms SET status='ended' WHERE id=pilot_room;
+  INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+    VALUES(school,'staff',teacher,teacher,'Synthetic second pilot',now()) RETURNING id INTO another_room;
+  BEGIN
+    PERFORM scanmeet_start_class_room(school,another_room,teacher);
+    RAISE EXCEPTION 'expected one-room pilot allowance exhausted';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'scanmeet_session_allowance_exhausted' THEN RAISE; END IF;
+  END;
   ASSERT NOT has_table_privilege('authenticated','scanmeet_class_lobby','SELECT');
   ASSERT NOT has_function_privilege('authenticated','scanmeet_start_class_room(uuid,uuid,uuid)','EXECUTE');
 END;
