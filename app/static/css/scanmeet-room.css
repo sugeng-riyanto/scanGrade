@@ -1,0 +1,80 @@
+.sm-room-shell { width: min(100%, 86rem); margin: auto; display: grid; gap: 1rem; }
+.sm-room-hero {
+  background: var(--bg-card); color: var(--text); padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--border-strong); border-inline-start: .32rem solid #3b82f6;
+  border-radius: 1.25rem;
+}
+.sm-room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-bottom: .8rem; }
+.sm-room-brand { font-weight: 800; letter-spacing: -.025em; }
+.sm-room-chip, .sm-room-live {
+  color: var(--text); background: var(--bg-subtle); border: 1px solid var(--border-strong);
+  font-size: .78rem; font-weight: 700; padding: .2rem .58rem; border-radius: 99px;
+}
+.sm-room-live::before { content: ""; width: .55em; height: .55em; margin-inline-end: .4em; display: inline-block; background: #299e6a; border-radius: 50%; }
+.sm-room-title { color: var(--text); font-size: clamp(1.45rem, 4vw, 2.6rem); line-height: 1.12; letter-spacing: -.04em; font-weight: 800; overflow-wrap: anywhere; margin-top: 1rem; }
+.sm-room-layout { min-width: 0; display: grid; gap: 1rem; align-items: start; }
+.sm-room-video, .sm-room-side { min-width: 0; padding: clamp(1rem, 2vw, 1.5rem); }
+.sm-room-stage { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .6rem; background: #10182b; border-radius: 1rem; overflow: hidden; }
+.sm-room-stage video { width: 100%; max-height: 65vh; aspect-ratio: 16 / 9; object-fit: contain; }
+.sm-room-stage:empty { display: none; }
+.sm-room-stage-empty { display: none; }
+.sm-room-stage:not(:has(video)) + .sm-room-stage-empty {
+  display: grid; place-items: center; text-align: center; padding: 1.2rem;
+  min-height: clamp(7rem, 30vw, 16rem); border-radius: 1rem; background: #10182b; color: #edf4ff;
+}
+.sm-room-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-block: 1rem; }
+.sm-room-controls > :not([hidden]) { min-height: 44px; min-width: 44px; }
+.sm-room-side-header { margin-bottom: .8rem; }
+.sm-room-side h2 { font-weight: 800; letter-spacing: -.02em; font-size: 1.2rem; color: var(--text); }
+.sm-room-side p { font-size: .875rem; color: var(--text-dim); margin-block-start: .35rem; }
+.sm-room-pane { margin-block-start: .6rem; border: 1px solid var(--border-strong); border-radius: .8rem; }
+.sm-room-pane summary { min-height: 44px; padding: .65rem .8rem; font-weight: 700; color: var(--text); cursor: pointer; }
+.sm-room-pane-body { border-block-start: 1px solid var(--border-strong); padding: .75rem; }
+.sm-room-side form { display: grid; gap: .65rem; margin-block-start: .75rem; }
+.sm-room-side label { display: grid; gap: .3rem; color: var(--text); }
+.sm-room-side textarea, .sm-room-side input[type=file] {
+  padding: .5rem; width: 100%; min-width: 0; min-height: 44px; color: var(--text);
+  border: 1px solid var(--input-border); border-radius: .65rem; background: var(--input);
+}
+.sm-room-side a { color: var(--text); font-weight: 700; text-underline-offset: .19em; text-decoration: underline; }
+.sm-room-action { min-height: 44px; min-width: 44px; padding: .45rem .8rem; align-self: end; color: #fff; background: #2456a6; border-radius: .65rem; font-weight: 700; }
+.sm-room-action:disabled { opacity: .66; cursor: wait; }
+.sm-room-side :is(a,button,summary,input,textarea):focus-visible { outline: 3px solid #4d92ed; outline-offset: 2px; }
+.sm-room-chat-list, .sm-room-file-list { display: grid; gap: .45rem; max-height: 30vh; overflow: auto; overscroll-behavior: contain; }
+.sm-room-chat-list li, .sm-room-file-list li { padding: .55rem .65rem; color: var(--text); background: var(--bg-subtle); border-radius: .65rem; overflow-wrap: anywhere; }
+.sm-room-chat-list li span { display: block; white-space: pre-wrap; }
+.sm-room-file-list li a { display: flex; min-height: 44px; align-items: center; }
+.sm-room-feedback:empty { display: none; }
+@media (min-width: 64rem) {
+  .sm-room-layout-wide { grid-template-columns: minmax(0, 1fr) minmax(18rem, 23rem); }
+}
+.sm-room-hero { display: grid; gap: .9rem; }
+.sm-room-link { align-self: end; }
+.sm-room-link [data-sm-copy-status]:empty { display: none; }
+.sm-room-side [hidden] { display: none !important; }
+@media (min-width: 48rem) {
+  .sm-room-hero { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+/* Meeting chrome stays dark in both app themes; the meeting tools stay
+   separate from the video rather than obscuring it on a narrow screen. */
+.sm-room-video.card { background: #121d32; color: #eef4ff; border-color: #314158; border-radius: 1.15rem; }
+.sm-room-video .text-surface-600, .sm-room-video-title { color: #eef4ff; }
+.sm-room-video-title { font-size: 1.18rem; font-weight: 800; letter-spacing: -.02em; }
+.sm-room-video > [data-sm-call-status]:empty { display: none; }
+.sm-room-stage, .sm-room-stage:not(:has(video)) + .sm-room-stage-empty { margin-top: 1rem; background: #090f1c; }
+.sm-room-stage:not(:has(video)) + .sm-room-stage-empty { min-height: clamp(9rem, 28vw, 24rem); }
+.sm-room-controls { margin-bottom: 0; padding-top: .8rem; border-top: 1px solid #314158; }
+.sm-room-controls button { color: #eef4ff; background: #24344d; border: 1px solid #52627c; border-radius: .55rem; padding: .45rem .65rem; font-weight: 650; }
+.sm-room-controls button[data-sm-join] { background: #2563eb; border-color: #78a5ff; }
+.sm-room-controls button[data-sm-leave] { background: #74293a; border-color: #d07c8f; }
+.sm-room-controls button:is(:hover,[aria-expanded=true],[aria-pressed=true]) { border-color: #b6d1ff; }
+.sm-room-controls :is(button,input):focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
+.sm-room-controls label { color: #dce9fa; }
+.sm-room-toolbar-link { display: inline-flex; align-items: center; color: #eef4ff; background: #24344d; border: 1px solid #52627c; border-radius: .55rem; padding: .45rem .65rem; font-weight: 650; }
+.sm-room-toolbar-link:focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
+.sm-room-export { display: inline-flex; min-height: 44px; align-items: center; padding: .45rem .8rem; background: var(--bg-subtle); border: 1px solid var(--border-strong); color: var(--text); border-radius: .6rem; font-weight: 700; }
+.sm-room-attendance-table { overflow-x: auto; margin-block: .8rem; }
+.sm-room-attendance-table table { width: 100%; border-collapse: collapse; color: var(--text); }
+.sm-room-attendance-table :is(th,td) { padding: .6rem .5rem; text-align: start; border-bottom: 1px solid var(--border-strong); }
+.sm-room-attendance-table thead { background: var(--bg-subtle); }

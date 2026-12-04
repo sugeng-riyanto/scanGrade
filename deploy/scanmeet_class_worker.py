@@ -1,6 +1,8 @@
 """Run private ScanMeet media reconciliation on one designated worker host."""
 import argparse
 from contextlib import contextmanager
+from datetime import datetime, timezone
+from time import monotonic
 import json
 import os
 import signal
@@ -9,6 +11,8 @@ from threading import Event
 
 from app import create_app
 from app.services.scanmeet_class_sfu import RoomProvider, confirmed
+from app.services import scanmeet_attendance as attendance
+from app.services.live_policy import setting
 from app.services.scanmeet_class_worker import sweep
 from app.utils.auth import get_supabase
 
@@ -72,8 +76,25 @@ def main():
             allow_open = class_rooms_enabled() and confirmed(app.config)
             def warning(reason):
                 app.logger.warning("Class media operation: %s", reason)
+            cleanup = setting(app.config, "SCANMEET_ATTENDANCE_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
+            next_prune = 0.0
             def run_once():
-                return sweep(get_supabase(), provider, allow_open=allow_open, on_error=warning)
+                nonlocal next_prune
+                db = get_supabase()
+                result = sweep(db, provider, allow_open=allow_open, on_error=warning)
+                if cleanup and monotonic() >= next_prune:
+                    try:
+                        cutoff = (datetime.now(timezone.utc) - attendance.REPORT_WINDOW).isoformat()
+                        rows = (db.table(attendance.TABLE).select("id").lt("received_at", cutoff)
+                                .order("received_at").limit(500).execute().data or [])
+                        if rows:
+                            db.table(attendance.TABLE).delete(returning="minimal").in_(
+                                "id", [row["id"] for row in rows]).execute()
+                        next_prune = monotonic() + (60 if len(rows) == 500 else 3600)
+                    except Exception as exc:
+                        warning("Attendance pruning: " + type(exc).__name__)
+                        next_prune = monotonic() + 300
+                return result
             def record(result):
                 if result["seen"] or result["failed"] or not args.interval:
                     print(json.dumps(result), flush=True)

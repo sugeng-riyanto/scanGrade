@@ -109,3 +109,41 @@ still take the same school-row lock and cannot occupy that school's existing
 capped room simultaneously. No tenant is enrolled by migration. Use the class
 flag to terminate eligibility during incidents, and keep the worker available
 to drain existing provider rooms.
+
+## Room collaboration candidate
+
+After the ordinary room pilot, a separate disabled-by-default setting
+`SCANMEET_COLLAB_ENABLED` exposes in-room chat and temporary materials.
+Migration 087 must be rehearsed before the setting is enabled. All handlers
+reuse the current room admission checks; a shared URL cannot grant access.
+Only hosts and co-hosts post files, while admitted participants can download
+and chat. The pilot allows PDF, PNG and JPEG up to 4 MiB each, 8 files and
+250 messages in the room, with a shared per-author send cooldown. Uploads
+are offered as downloads, never embedded or previewed. File type checks are
+not malware scanning; hosts should share only trusted materials.
+
+The server stores data in a service-only table, not public links or browser
+storage. Closing a room clears both chats and files transactionally; expired
+rooms cannot be read while the existing room worker drains them. Do not use
+this as a file archive or collect real pupil data in pre-production tests.
+There is no effect on recording, Exam Live, plans, or public guest rooms.
+
+## Attendance candidate, separate from Exam Live
+
+Migration 088 adds a private event table. In isolated staging configure the
+**dedicated ordinary ScanMeet SFU** to send signed events to
+`/webhook/scanmeet-attendance`. Do not point the exam provider at it.
+`SCANMEET_ATTENDANCE_ENABLED` opens the signed handler and report routes.
+Prove valid media joins, leave/rejoin, duplicate delivery, expired event,
+missing leave, and wrong-project signature. Hosts and currently admitted,
+appointed co-hosts of the same school can see/print/download the tracker and
+its XLSX/PDF. A lobby visit is not attendance. Missing leave times stay blank;
+a partial row does not imply absence. Verify settings separately per process.
+
+Reports are visible for up to 30 days. After migration, enable
+`SCANMEET_ATTENDANCE_RETENTION_ENABLED` on the dedicated worker for bounded
+cleanup, including while new attendance capture is paused. Do not turn on
+capture without the simultaneously configured pruning worker and confirmed
+webhook delivery in staging. No participant data is sent to a spreadsheet or
+storage provider. Reports contain names and connection times, not recordings
+or IP addresses; distribute only to staff with an educational need.

@@ -1,13 +1,17 @@
 """Private ScanMeet scheduling and lobby, isolated from Live Exam."""
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+from io import BytesIO
 import os
+from urllib.parse import unquote
 from uuid import UUID
 
-from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template, request, send_file, url_for
 from postgrest.exceptions import APIError
 
 from app.services import scanmeet_class_policy as policy
+from app.services import scanmeet_collaboration as collab
+from app.utils.exam_window import parse_dt
 from app.services.scanmeet_class_media import issue_class_ticket, ready_for_admission
 from app.services.scanmeet_class_sfu import confirmed, dedicated_config
 from app.services import scanmeet_packages as packages
@@ -24,6 +28,11 @@ WIB = timezone(timedelta(hours=7), "WIB")
 
 def class_rooms_enabled():
     value = current_app.config.get("SCANGRADE_LIVE_CLASS_ENABLED", os.environ.get("SCANGRADE_LIVE_CLASS_ENABLED"))
+    return str(value).lower() in {"true", "yes", "on", "1"}
+
+
+def collaboration_enabled():
+    value = current_app.config.get("SCANMEET_COLLAB_ENABLED", os.environ.get("SCANMEET_COLLAB_ENABLED"))
     return str(value).lower() in {"true", "yes", "on", "1"}
 
 
@@ -145,7 +154,8 @@ def index(db, actor):
         if not can_school:
             query = query.in_("id", sorted(assignments))
         classes = _rows(query.order("name").limit(100))
-    return render_template("scanmeet/rooms.html", rooms=visible, classes=classes,
+    from app.routes.scanmeet_attendance import enabled as attendance_enabled
+    return render_template("scanmeet/rooms.html", attendance_on=attendance_enabled() and actor.role in policy.STAFF, rooms=visible, classes=classes,
                            can_staff=can_staff, can_school=can_school)
 
 
@@ -217,9 +227,12 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
     available = bool(_media_configuration())
     can_connect = (available and admission in {"host", "cohost", "participant"} and
                    ready_for_admission(room))
-    return render_template("scanmeet/room.html", room=room, role=admission, lobby=lobby,
+    from app.routes.scanmeet_attendance import enabled as attendance_enabled
+    return render_template("scanmeet/room.html", room=room, attendance_on=attendance_enabled() and admission in {"host", "cohost"}, role=admission, lobby=lobby,
                            manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]),
-                           media_available=available, can_connect=can_connect, collaborators=collaborators)
+                           media_available=available, can_connect=can_connect, collaborators=collaborators,
+                           collaboration_on=can_connect and collaboration_enabled(),
+                           upload_limit=collab.MAX_BYTES)
 
 
 @rooms_bp.post("/<uuid:room_id>/lobby")
@@ -367,3 +380,133 @@ def cohost(db, actor, room, admission, lobby, manage, room_id):
     if done is not True:
         abort(409)
     return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
+
+
+def _collaboration_access(room, admission):
+    if not collaboration_enabled():
+        abort(404)
+    if admission not in {"host", "cohost", "participant"}:
+        abort(403)
+    end = parse_dt(room.get("expires_at"))
+    if room.get("status") != "active" or not end or end <= datetime.now(timezone.utc):
+        abort(409)
+
+
+def _room_json(value, status=200):
+    response = jsonify(value)
+    response.status_code = status
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _publish_room_activity(db, actor, room_id, payload):
+    person = _one(db.table("profiles").select("full_name").eq("id", actor.id))
+    name = ((person or {}).get("full_name") or "Peserta").strip()[:120] or "Peserta"
+    try:
+        db.table(collab.TABLE).insert(dict(
+            payload, room_id=str(room_id), author_id=actor.id, author_name=name,
+        ), returning="minimal").execute()
+    except APIError as exc:
+        if exc.code == "P0001":
+            if exc.message == "scanmeet_room_closed":
+                return _room_json({"error": "room_closed"}, 409)
+            if exc.message == "scanmeet_room_limit":
+                return _room_json({"error": "room_limit"}, 409)
+            if exc.message == "scanmeet_room_slow_down":
+                return _room_json({"error": "slow_down"}, 429)
+        return _room_json({"error": "unavailable"}, 503)
+    return _room_json({"ok": True}, 201)
+
+
+@rooms_bp.get("/<uuid:room_id>/activity")
+@_entry(detail=True)
+def activity(db, actor, room, admission, lobby, manage, room_id):
+    _collaboration_access(room, admission)
+    try:
+        common = "id,author_name,created_at"
+        messages = _rows(db.table(collab.TABLE).select(common + ",message")
+                         .eq("room_id", str(room_id)).eq("kind", "message")
+                         .order("created_at", desc=True).order("id", desc=True).limit(60))
+        files = _rows(db.table(collab.TABLE).select(common + ",filename,size_bytes")
+                      .eq("room_id", str(room_id)).eq("kind", "file")
+                      .order("created_at", desc=True).limit(8))
+    except APIError:
+        return _room_json({"error": "unavailable"}, 503)
+    def public_row(row, *fields):
+        return {key: row[key] for key in ("id", "author_name", "created_at", *fields)}
+
+    return _room_json({
+        "messages": [public_row(row, "message") for row in reversed(messages)],
+        "files": [{**public_row(row, "filename", "size_bytes"), "url": url_for(
+            "scanmeet.rooms.download_room_file", room_id=room_id, file_id=row["id"])}
+            for row in files],
+    })
+
+
+@rooms_bp.post("/<uuid:room_id>/messages")
+@_entry(detail=True)
+@csrf_required
+def send_room_message(db, actor, room, admission, lobby, manage, room_id):
+    _collaboration_access(room, admission)
+    if request.content_length is None or request.content_length > 8192:
+        return _room_json({"error": "invalid_message"}, 413)
+    value = request.get_json(silent=True)
+    try:
+        message = collab.validate_message(value.get("message") if isinstance(value, dict) else None)
+    except ValueError:
+        return _room_json({"error": "invalid_message"}, 400)
+    return _publish_room_activity(db, actor, room_id, {"kind": "message", "message": message})
+
+
+@rooms_bp.post("/<uuid:room_id>/files")
+@_entry(detail=True)
+@csrf_required
+def upload_room_file(db, actor, room, admission, lobby, manage, room_id):
+    _collaboration_access(room, admission)
+    if admission not in {"host", "cohost"}:
+        abort(403)
+    size = request.content_length
+    if size is None or not 0 < size <= collab.MAX_BYTES:
+        return _room_json({"error": "file_size"}, 413)
+    if request.mimetype != "application/octet-stream":
+        return _room_json({"error": "invalid_file"}, 415)
+    name = unquote(request.headers.get("X-ScanMeet-File", "")[:1440], errors="replace").strip()
+    content = request.stream.read(collab.MAX_BYTES + 1)
+    if len(content) != size:
+        return _room_json({"error": "file_size"}, 413)
+    try:
+        kind = collab.validate_file(name, content)
+    except ValueError as exc:
+        return _room_json({"error": str(exc)}, 400)
+    return _publish_room_activity(db, actor, room_id, {
+        "kind": "file", "filename": name, "media_type": kind,
+        "size_bytes": len(content), "content": "\\x" + content.hex(),
+    })
+
+
+@rooms_bp.get("/<uuid:room_id>/files/<uuid:file_id>")
+@_entry(detail=True)
+def download_room_file(db, actor, room, admission, lobby, manage, room_id, file_id):
+    _collaboration_access(room, admission)
+    try:
+        row = _one(db.table(collab.TABLE).select("filename,media_type,size_bytes,content")
+                   .eq("room_id", str(room_id)).eq("id", str(file_id)).eq("kind", "file"))
+    except APIError:
+        abort(503)
+    if not row:
+        abort(404)
+    encoded = row["content"]
+    if not isinstance(encoded, str) or not encoded.startswith("\\x"):
+        abort(503)
+    try:
+        content = bytes.fromhex(encoded[2:])
+    except ValueError:
+        abort(503)
+    if len(content) != row["size_bytes"] or len(content) > collab.MAX_BYTES:
+        abort(503)
+    response = send_file(BytesIO(content), mimetype="application/octet-stream",
+                         as_attachment=True, download_name=row["filename"], conditional=False)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return response

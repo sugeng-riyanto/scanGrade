@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}ScanMeet · Kehadiran{% endblock %}
+{% block page_title %}ScanMeet{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-room.css') }}">{% endblock %}
+{% block content %}
+<div class="sm-room-shell">
+  <header class="sm-room-hero">
+    <div class="sm-room-overview">
+      <div class="sm-room-meta"><span class="sm-room-brand">ScanMeet</span><span class="sm-room-chip" x-text="t('Khusus host dan co-host','Hosts and co-hosts only')"></span></div>
+      <h1 class="sm-room-title" x-text="t('Pelacak kehadiran','Attendance tracker')"></h1>
+      {% if room %}<p class="mt-2">{{ room.title }}</p>{% endif %}
+      <p class="mt-2 text-surface-600" x-text="t('Berdasarkan koneksi media. Ruang tunggu tidak dihitung.','Based on media connections. Waiting-room access is not counted.')"></p>
+    </div>
+    <div class="sm-room-link">
+      {% if room %}
+      <a class="sm-room-export" href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='xlsx') }}">XLSX</a>
+      <a class="sm-room-export" href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='pdf') }}">PDF</a>
+      {% else %}
+      <a class="sm-room-export" href="{{ url_for('scanmeet.rooms.index') }}" x-text="t('Kembali ke rapat','Back to meetings')"></a>
+      {% endif %}
+    </div>
+  </header>
+  <section class="card sm-room-side">
+  {% if room %}
+    <a href="{{ url_for('scanmeet_attendance.index') }}" class="sm-room-export" x-text="t('Riwayat kehadiran','Attendance history')"></a>
+    {% if rows %}
+    <div class="sm-room-attendance-table">
+      <table>
+        <thead><tr>
+          <th scope="col" x-text="t('Peserta','Participant')"></th><th scope="col">Status</th>
+          <th scope="col" x-text="t('Masuk awal','First join')"></th><th scope="col" x-text="t('Keluar terakhir','Last leave')"></th>
+          <th scope="col" x-text="t('Menit terkonfirmasi','Verified minutes')"></th>
+          <th scope="col" x-text="t('Koneksi','Connections')"></th>
+        </tr></thead>
+        <tbody>
+          {% for row in rows %}<tr>
+            <th scope="row">{{ row.name }}</th>
+            <td>{% if row.status == 'Parsial' %}<span class="sm-room-chip" x-text="t('Parsial','Partial')"></span>
+              {% else %}<span class="sm-room-chip" x-text="t('Terkonfirmasi','Verified')"></span>{% endif %}</td>
+            <td>{{ display_stamp(row.first) }}</td>
+            <td>{% if row.last %}{{ display_stamp(row.last) }}{% else %}—{% endif %}</td>
+            <td>{{ row.minutes if row.minutes is not none else '—' }}</td><td>{{ row.connections }}</td>
+          </tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p x-text="t('Belum ada koneksi yang terkonfirmasi.','No confirmed media connections yet.')"></p>{% endif %}
+    <p x-text="t('Waktu tampil dalam WIB. Status parsial berarti sebagian data koneksi belum tercatat.','Times are in WIB. Partial means some connection data was not recorded.')"></p>
+  {% else %}
+    {% for item in rooms %}
+    <p><a class="sm-room-export" href="{{ url_for('scanmeet_attendance.detail', room_id=item.id) }}">{{ item.title }}</a></p>
+    {% else %}<p x-text="t('Belum ada rapat dalam riwayat Anda.','No meetings in your attendance history yet.')"></p>{% endfor %}
+  {% endif %}
+  </section>
+</div>
+{% endblock %}
