@@ -421,3 +421,33 @@ def test_board_layout_keeps_read_only_zoom_and_editor_controls_separate(browser)
     ))
     assert b'data-board-tool=' not in pupil.data
     assert b'data-board-publish class=' not in pupil.data
+
+
+def test_youtube_menu_is_host_or_cohost_only_and_has_no_stream_key_field(browser):
+    app, client, db, sign_in = enable_collaboration(browser, admitted=True)
+    sign_in(HOST)
+    host = client.get(ROOM_ACTIVITY)
+    assert host.status_code == 200
+    assert all(token in host.data for token in (
+        b'data-sm-youtube-settings', b'data-sm-youtube-open', b'YouTube Studio: webcam',
+        b'data-bitrate="4500"', b'data-bitrate="2200"', b'data-sm-youtube-copy-text',
+        b'rel="noopener noreferrer"',
+    ))
+    assert b'name="stream_key"' not in host.data
+    db.rows["scanmeet_class_rooms"][0]["status"] = "scheduled"
+    scheduled = client.get(ROOM_ACTIVITY)
+    assert b'data-sm-youtube-settings' in scheduled.data
+    assert b'data-sm-youtube-open' not in scheduled.data
+    db.rows["scanmeet_class_rooms"][0]["status"] = "active"
+    now = datetime.now(timezone.utc).isoformat()
+    db.rows["scanmeet_class_lobby"].append(dict(
+        room_id=ROOM, user_id=ADMIN, status="admitted", invited_at=now, cohost_granted_at=now,
+    ))
+    sign_in(ADMIN)
+    assert b'data-sm-youtube-settings' in client.get(ROOM_ACTIVITY).data
+    db.rows["scanmeet_class_lobby"][-1]["cohost_granted_at"] = None
+    assert b'data-sm-youtube-settings' not in client.get(ROOM_ACTIVITY).data
+    sign_in(PUPIL)
+    assert b'data-sm-youtube-settings' not in client.get(ROOM_ACTIVITY).data
+    sign_in(VISITOR)
+    assert client.get(ROOM_ACTIVITY).status_code == 404
