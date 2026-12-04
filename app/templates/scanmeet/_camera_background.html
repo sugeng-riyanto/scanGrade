@@ -1,0 +1,35 @@
+<details id="sm-camera-background" class="sm-camera-background" data-sm-background
+  data-vision="{{ url_for('static', filename='vendor/scanmeet-segmenter/0.10.21/vision_bundle.mjs') }}"
+  data-wasm="{{ url_for('static', filename='vendor/scanmeet-segmenter/0.10.21/wasm') }}"
+  data-model="{{ url_for('static', filename='vendor/scanmeet-segmenter/0.10.21/selfie_segmenter_landscape.tflite') }}">
+  <summary x-text="t('Atur latar kamera','Set camera background')"></summary>
+  <p class="sm-camera-note" x-text="t('Pratinjau hanya terlihat oleh Anda. Gambar dan video pilihan tidak diunggah.','Only you can see the preview. Selected images and video are not uploaded.')"></p>
+  <div class="sm-camera-fields">
+    <label><span x-text="t('Pilih latar','Background')"></span>
+      <select data-bg-selection>
+        <option value="off" x-text="t('Kamera normal','Original camera')"></option>
+        <option value="blur" x-text="t('Blur lembut','Soft blur')"></option>
+        <option value="office" x-text="t('Kantor profesional','Professional office')"></option>
+        <option value="cozy" x-text="t('Ruang hangat','Cozy room')"></option>
+        <option value="sage" x-text="t('Hijau sage','Sage green')"></option>
+        <option value="navy" x-text="t('Biru navy','Navy blue')"></option>
+        <option value="violet" x-text="t('Ungu studio','Studio violet')"></option>
+        <option value="motion" x-text="t('Studio bergerak','Animated studio')"></option>
+        <option value="file" x-text="t('Gambar atau video sendiri','My image or video')"></option>
+      </select>
+    </label>
+    <label data-bg-file-label hidden><span x-text="t('Gambar atau video, maks. 20 MB','Image or video, up to 20 MB')"></span>
+      <input type="file" data-bg-file accept="image/png,image/jpeg,image/webp,video/mp4,video/webm">
+    </label>
+    <label class="sm-camera-green"><input type="checkbox" data-bg-green>
+      <span x-text="t('Saya memakai kain hijau','Use a physical green screen')"></span>
+    </label>
+  </div>
+  <div class="sm-camera-actions">
+    <button type="button" data-bg-preview x-text="t('Pratinjau pribadi','Private preview')"></button>
+    <button type="button" data-bg-stop hidden x-text="t('Hentikan pratinjau','Stop preview')"></button>
+    <button type="button" data-bg-reset x-text="t('Kamera normal','Original camera')"></button>
+  </div>
+  <video data-bg-preview-video hidden muted playsinline autoplay :aria-label="t('Pratinjau kamera privat','Private camera preview')"></video>
+  <p data-bg-status class="sm-camera-note" role="status" aria-live="polite"></p>
+</details>

@@ -9,6 +9,7 @@
   };
   const status = lookup('call-status');
   const tracks = lookup('tracks');
+  const effects = window.ScanMeetBackground?.install(root);
   const localized = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
   const put = (id, en) => { status.textContent = localized(id, en); };
   if (!sdk) {
@@ -32,6 +33,7 @@
   };
   const syncButtons = () => {
     const me = room?.localParticipant;
+    effects?.setInUse(me?.isCameraEnabled);
     for (const [key, value] of [['camera', me?.isCameraEnabled], ['mic', me?.isMicrophoneEnabled],
       ['share', me?.isScreenShareEnabled]]) {
       controls[key]?.setAttribute('aria-pressed', String(Boolean(value)));
@@ -66,6 +68,7 @@
     localVideo.clear();
     room = null;
     visible(false);
+    effects?.stopPreview();
     syncButtons();
   };
 
@@ -140,6 +143,29 @@
     }
   };
 
+  async function cameraWithEffects(me, on) {
+    const source = sdk.Track.Source.Camera;
+    if (!on) {
+      const track = me.getTrackPublication(source)?.track;
+      if (track) return me.unpublishTrack(track, true);
+      return me.setCameraEnabled(false);
+    }
+    effects.stopPreview();
+    const processor = effects.processor();
+    if (!processor) return me.setCameraEnabled(true);
+    const track = await sdk.createLocalVideoTrack({resolution: {width:640,height:360,frameRate:15}});
+    try {
+      await track.setProcessor(processor);
+      if (processor.processedTrack?.readyState !== 'live' || room?.localParticipant !== me ||
+          leftPage || controls.audioOnly.checked) throw Error('Effects not ready, camera not published');
+      return await me.publishTrack(track, {source});
+    } catch (error) {
+      track.stop();
+      await processor.destroy();
+      throw error;
+    }
+  }
+
   function bindToggle(button, enabled, method) {
     button?.addEventListener('click', async () => {
       const participant = room?.localParticipant;
@@ -149,11 +175,16 @@
         return;
       }
       button.disabled = true;
+      const effectCamera = method === 'setCameraEnabled' && effects;
+      if (effectCamera) effects.setBusy(true);
       try {
-        await participant[method](!participant[enabled]);
-      } catch {
+        if (effectCamera) await cameraWithEffects(participant, !participant[enabled]);
+        else await participant[method](!participant[enabled]);
+      } catch (error) {
+        if (effectCamera) effects.issue(error);
         put('Perangkat atau izin tidak tersedia.', 'The device or permission is unavailable.');
       } finally {
+        if (effectCamera) effects.setBusy(false);
         button.disabled = false;
         syncButtons();
       }
@@ -165,7 +196,7 @@
     if (!controls.audioOnly.checked || !room) return;
     const me = room.localParticipant;
     const stops = [];
-    if (me.isCameraEnabled) stops.push(me.setCameraEnabled(false));
+    if (me.isCameraEnabled) stops.push(effects ? cameraWithEffects(me, false) : me.setCameraEnabled(false));
     if (me.isScreenShareEnabled) stops.push(me.setScreenShareEnabled(false));
     if ((await Promise.allSettled(stops)).some((result) => result.status === 'rejected')) {
       put('Video lokal belum berhenti. Periksa kontrol kamera atau layar.', 'Local video may still be on. Check the camera or share control.');

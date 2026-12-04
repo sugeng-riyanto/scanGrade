@@ -1,0 +1,61 @@
+<details class="card sm-whiteboard-card" id="sm-board-panel" data-sm-whiteboard
+  data-live="{{ url_for('scanmeet.rooms.whiteboard', room_id=room.id) }}"
+  data-publish="{{ url_for('scanmeet.rooms.publish_whiteboard', room_id=room.id) }}"
+  data-can-edit="{{ 'yes' if role in ['host','cohost'] else 'no' }}">
+  <summary x-text="t('Papan anotasi','Annotation board')"></summary>
+  <div class="sm-board-inner">
+    <p x-text="t('Papan ini dibagikan kepada peserta rapat, terpisah dari layar yang dipresentasikan.','This board is shared with attendees, separately from the presented screen.')"></p>
+    <input type="hidden" data-board-csrf value="{{ csrf_token() }}">
+    {% if role in ['host','cohost'] %}
+    <div class="sm-board-tools" role="group" :aria-label="t('Alat anotasi','Annotation tools')">
+      <button type="button" data-board-tool="pen" aria-pressed="true" x-text="t('Pensil','Pen')"></button>
+      <button type="button" data-board-tool="highlight" aria-pressed="false" x-text="t('Stabilo','Highlighter')"></button>
+      <button type="button" data-board-tool="text" aria-pressed="false" x-text="t('Teks','Text')"></button>
+      <button type="button" data-board-tool="line" aria-pressed="false" x-text="t('Garis','Line')"></button>
+      <button type="button" data-board-tool="arrow" aria-pressed="false" x-text="t('Panah','Arrow')"></button>
+      <button type="button" data-board-tool="box" aria-pressed="false" x-text="t('Kotak','Rectangle')"></button>
+      <button type="button" data-board-tool="ellipse" aria-pressed="false" x-text="t('Lingkaran','Ellipse')"></button>
+      <button type="button" data-board-tool="erase" aria-pressed="false" x-text="t('Hapus objek','Erase object')"></button>
+      <button type="button" data-board-undo disabled>Undo</button>
+      <button type="button" data-board-redo disabled>Redo</button>
+    </div>
+    <div class="sm-board-tools">
+      <label><span x-text="t('Warna','Color')"></span>
+        <select data-board-color>
+          <option value="#173762" x-text="t('Biru tua','Navy')"></option>
+          <option value="#1766be" x-text="t('Biru','Blue')"></option>
+          <option value="#117867" x-text="t('Hijau','Green')"></option>
+          <option value="#bd3048" x-text="t('Merah','Red')"></option>
+          <option value="#b65d07" x-text="t('Oranye','Orange')"></option>
+          <option value="#743ab8" x-text="t('Ungu','Purple')"></option>
+          <option value="#161d2b" x-text="t('Hitam','Black')"></option>
+        </select>
+      </label>
+      <label><span x-text="t('Ketebalan','Width')"></span>
+        <select data-board-width><option>2</option><option selected>4</option><option>7</option><option>12</option></select>
+      </label>
+      <label data-board-text-label hidden>
+        <span x-text="t('Isi teks, lalu ketuk papan','Enter text, then tap the board')"></span>
+        <input maxlength="120" type="text" data-board-text>
+      </label>
+    </div>
+    {% endif %}
+    <canvas data-board-surface width="1000" height="560" class="sm-board-surface"
+      :aria-label="t('Papan anotasi bersama','Shared annotation surface')"></canvas>
+    {% if role in ['host','cohost'] %}
+    <div class="sm-board-tools">
+      <button type="button" data-board-publish x-text="t('Bagikan versi ini','Share this version')"></button>
+      {% if collaboration_on %}
+      <button type="button" data-board-open-files x-text="t('Buka panel file','Open shared files')"></button>
+      {% endif %}
+      <label data-board-result-label hidden><span x-text="t('Tautan privat hasil','Private result link')"></span>
+        <input data-board-result readonly type="url">
+      </label>
+      <a data-board-result-open hidden href="{{ url_for('scanmeet.rooms.whiteboard_result', room_id=room.id) }}" x-text="t('Buka hasil','Open result')"></a>
+      <button type="button" data-board-copy hidden x-text="t('Salin tautan','Copy link')"></button>
+    </div>
+    <p x-text="t('Peserta yang diterima dapat membuka versi terakhir yang dibagikan selama 30 hari.','Admitted participants can view the last shared version for 30 days.')"></p>
+    {% endif %}
+    <p role="status" aria-live="polite" data-board-status></p>
+  </div>
+</details>

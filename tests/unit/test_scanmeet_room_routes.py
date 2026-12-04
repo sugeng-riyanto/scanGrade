@@ -35,7 +35,16 @@ class RoomQuery(Query):
         self.operation, self.payload = "upsert", dict(row)
         return self
 
+    def neq(self, key, value):
+        self.filters.append(lambda row: str(row.get(key)) != str(value))
+        return self
+
+    def insert(self, payload, *, returning=None):
+        return super().insert(payload)
+
     def execute(self):
+        if self.operation == "insert" and self.name == "scanmeet_room_activity":
+            self.payload = {"id": str(uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), **self.payload}
         if self.operation == "insert" and self.name == "scanmeet_class_rooms":
             self.payload = {"status": "scheduled", "approved_by": None, "expires_at": None,
                             "media_ready_at": None, "id": str(uuid4()), **self.payload}
@@ -219,3 +228,173 @@ def test_cohost_selections_use_authoritative_private_room_and_require_primary_ho
     sign_in(HOST)
     assert b"Manage co-hosts" in client.get(f"/scanmeet/rooms/{ROOM}").data
     assert client.post(path, data=data).status_code == 303
+
+
+ROOM_ACTIVITY = f"/scanmeet/rooms/{ROOM}"
+CSRF = {"X-CSRF-Token": "valid-test-csrf"}
+PDF = b"%PDF-1.4\n% synthetic fixture\n%%EOF\n"
+
+
+def enable_collaboration(browser, *, admitted=False):
+    app, client, db, sign_in = browser
+    now = datetime.now(timezone.utc)
+    app.config.update(SCANMEET_COLLAB_ENABLED=True, SCANMEET_CLASS_SFU_CONFIRMED=True,
+                      SCANMEET_CLASS_LIVEKIT_URL="wss://class.example.invalid",
+                      SCANMEET_CLASS_LIVEKIT_API_KEY="test-class-only",
+                      SCANMEET_CLASS_LIVEKIT_API_SECRET="test-secret-only")
+    db.rows["scanmeet_class_rooms"][0].update(status="active", expires_at=(now + timedelta(minutes=3)).isoformat(),
+                                             media_ready_at=now.isoformat(), media_health_at=now.isoformat())
+    db.rows["scanmeet_class_lobby"] = [dict(
+        room_id=ROOM, user_id=PUPIL, status="admitted" if admitted else "waiting",
+        invited_at=None, cohost_granted_at=None,
+    )]
+    return app, client, db, sign_in
+
+
+def test_private_room_chat_uses_current_membership_and_csrf(browser):
+    app, client, db, sign_in = enable_collaboration(browser)
+    sign_in(PUPIL)
+    assert client.get(f"{ROOM_ACTIVITY}/activity").status_code == 403
+    assert b"data-sm-collab" not in client.get(ROOM_ACTIVITY).data
+    db.rows["scanmeet_class_lobby"][0]["status"] = "admitted"
+    assert b"data-sm-collab" in client.get(ROOM_ACTIVITY).data
+    assert b"data-sm-file-form" not in client.get(ROOM_ACTIVITY).data
+    assert client.post(f"{ROOM_ACTIVITY}/messages", json={"message": "unchecked"}).status_code == 403
+    assert client.post(f"{ROOM_ACTIVITY}/messages", json={"message": "  "}, headers=CSRF).status_code == 400
+    plain = "<b>not HTML</b> \u4f60\u597d"
+    assert client.post(f"{ROOM_ACTIVITY}/messages", json={"message": plain}, headers=CSRF).status_code == 201
+    sign_in(HOST)
+    feed = client.get(f"{ROOM_ACTIVITY}/activity")
+    assert feed.status_code == 200 and feed.json["messages"][0]["message"] == plain
+    assert "no-store" in feed.headers["Cache-Control"]
+    assert "author_id" not in feed.json["messages"][0]
+    db.rows["scanmeet_class_lobby"][0]["status"] = "denied"
+    sign_in(PUPIL)
+    assert client.get(f"{ROOM_ACTIVITY}/activity").status_code == 403
+    sign_in(VISITOR)
+    assert client.get(f"{ROOM_ACTIVITY}/activity").status_code == 404
+    sign_in(HOST)
+    app.config["SCANMEET_COLLAB_ENABLED"] = False
+    assert client.get(f"{ROOM_ACTIVITY}/activity").status_code == 404
+
+
+def test_host_shares_file_privately_and_download_is_attachment(browser):
+    _app, client, db, sign_in = enable_collaboration(browser, admitted=True)
+    headers = dict(CSRF, **{"X-ScanMeet-File":"Materi%20rapat.pdf"})
+    sign_in(PUPIL)
+    assert client.post(f"{ROOM_ACTIVITY}/files", data=PDF, headers=headers,
+                       content_type="application/octet-stream").status_code == 403
+    sign_in(HOST)
+    assert b"data-sm-file-form" in client.get(ROOM_ACTIVITY).data
+    assert client.post(f"{ROOM_ACTIVITY}/files", data=b"Not a PDF", headers=headers,
+                       content_type="application/octet-stream").status_code == 400
+    assert client.post(f"{ROOM_ACTIVITY}/files", data=PDF, headers=headers,
+                       content_type="application/octet-stream").status_code == 201
+    sign_in(PUPIL)
+    shared, = client.get(f"{ROOM_ACTIVITY}/activity").json["files"]
+    assert shared["filename"] == "Materi rapat.pdf"
+    assert {"content", "author_id"} .isdisjoint(shared)
+    download = client.get(shared["url"])
+    assert download.data == PDF and download.mimetype == "application/octet-stream"
+    assert "attachment" in download.headers["Content-Disposition"]
+    assert download.headers["X-Content-Type-Options"] == "nosniff"
+    sign_in(VISITOR)
+    assert client.get(shared["url"]).status_code == 404
+    sign_in(HOST)
+    db.rows["scanmeet_class_rooms"][0]["expires_at"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    assert client.get(shared["url"]).status_code == 409
+
+
+def test_signed_attendance_receives_only_dedicated_media_and_protects_export(browser, monkeypatch):
+    import base64
+    import hashlib
+    import json
+
+    api = pytest.importorskip("livekit.api")
+    from app.routes import scanmeet_attendance
+    from app.services.live_policy import participant_identity
+
+    app, client, db, sign_in = enable_collaboration(browser, admitted=True)
+    app.config["SCANMEET_ATTENDANCE_ENABLED"] = True
+    app.register_blueprint(scanmeet_attendance.attendance_bp)
+    monkeypatch.setattr(scanmeet_attendance, "get_supabase", lambda: db)
+    current = datetime.now(timezone.utc)
+    db.rows["scanmeet_class_rooms"][0].update(started_at=(current-timedelta(minutes=10)).isoformat(), ended_at=None)
+    route = "/webhook/scanmeet-attendance"
+    report = f"/scanmeet/attendance/{ROOM}"
+    room = f"class-{ROOM}"
+    settings = {"LIVEKIT_API_SECRET": app.config["SCANMEET_CLASS_LIVEKIT_API_SECRET"]}
+    identity = participant_identity(settings, room, PUPIL)
+
+    def post(kind, sid, when, token_secret, who=identity):
+        payload = json.dumps({"room": {"name": room}, "event": kind, "id": str(uuid4()),
+                              "participant": {"sid": sid, "identity": who},
+                              "createdAt": str(int(when.timestamp()))})
+        proof = base64.b64encode(hashlib.sha256(payload.encode()).digest()).decode("ascii")
+        token = api.AccessToken(app.config["SCANMEET_CLASS_LIVEKIT_API_KEY"], token_secret
+                                ).with_sha256(proof).to_jwt()
+        return client.post(route, data=payload, content_type="application/webhook+json",
+                           headers={"Authorization": token})
+
+    assert post("participant_joined", "PA_1", current, "untrusted-other-project").status_code == 401
+    token_secret = settings["LIVEKIT_API_SECRET"]
+    assert post("participant_joined", "PA_unknown", current, token_secret, who="unmatched").status_code == 204
+    assert "scanmeet_room_attendance" not in db.rows
+    assert post("participant_joined", "PA_1", current-timedelta(minutes=5), token_secret).status_code == 204
+    assert post("participant_left", "PA_1", current, token_secret).status_code == 204
+    assert [v["user_id"] for v in db.rows["scanmeet_room_attendance"]] == [PUPIL, PUPIL]
+    sign_in(PUPIL)
+    assert client.get(report).status_code == 404
+    assert client.get(f"{report}/export/pdf").status_code == 404
+    sign_in(HOST)
+    assert b"Synthetic murid" in client.get(report).data
+    xlsx = client.get(f"{report}/export/xlsx")
+    assert xlsx.status_code == 200 and xlsx.data.startswith(b"PK")
+    assert "no-store" in xlsx.headers["Cache-Control"]
+    assert client.get(f"{report}/export/pdf").data.startswith(b"%PDF-")
+
+
+def test_whiteboard_permissions_revision_shared_version_and_pdf(browser):
+    app, client, db, sign_in = enable_collaboration(browser, admitted=True)
+    app.config["SCANMEET_BOARD_ENABLED"] = True
+    route = f"{ROOM_ACTIVITY}/whiteboard"
+    marks = [{"tool": "arrow", "color": "#1766be", "width": 4, "points": [[5, 12], [52, 85]]}]
+    sign_in(PUPIL)
+    assert client.get(route).json == {"revision": 0, "strokes": []}
+    assert client.post(route, json={"revision": 0, "strokes": marks}, headers=CSRF).status_code == 403
+    sign_in(VISITOR)
+    assert client.get(route).status_code == 404
+    sign_in(HOST)
+    assert client.post(route, json={"revision": 0, "strokes": marks}).status_code == 403
+    assert client.post(route, json={"revision": 0, "strokes": marks}, headers=CSRF).json == {"revision": 1}
+    assert client.post(route, json={"revision": 8, "strokes": marks}, headers=CSRF).status_code == 409
+    assert client.get(route + "?revision=1").json == {"unchanged": True}
+    link = client.post(route + "/publish", json={"revision": 1}, headers=CSRF).json["url"]
+    assert link == route + "/result"
+    # Later edits do not affect the last explicitly shared snapshot.
+    assert client.post(route, json={"revision": 1, "strokes": []}, headers=CSRF).json == {"revision": 2}
+    assert client.get(route).json["strokes"] == []
+    sign_in(PUPIL)
+    db.rows["scanmeet_class_rooms"][0]["status"] = "ended"
+    result = client.get(link)
+    assert result.status_code == 200 and b"arrow" in result.data
+    export = client.get(link + ".pdf")
+    assert export.data.startswith(b"%PDF-") and "attachment" in export.headers["Content-Disposition"]
+    assert "no-store" in export.headers["Cache-Control"]
+    db.rows["scanmeet_class_lobby"][0]["status"] = "denied"
+    assert client.get(link).status_code == 404
+    sign_in(VISITOR)
+    assert client.get(link + ".pdf").status_code == 404
+
+
+def test_backgrounds_flag_is_off_until_configured_and_only_in_room(browser):
+    app, client, _db, sign_in = enable_collaboration(browser, admitted=True)
+    sign_in(HOST)
+    assert b"data-sm-background" not in client.get(ROOM_ACTIVITY).data
+    app.config["SCANMEET_BACKGROUND_ENABLED"] = True
+    page = client.get(ROOM_ACTIVITY).data
+    assert b"data-sm-background" in page and b"data-bg-green" in page
+    for option in (b"blur", b"office", b"cozy", b"sage", b"navy", b"violet", b"motion", b"file"):
+        assert b'value="' + option + b'"' in page
+    sign_in(VISITOR)
+    assert client.get(ROOM_ACTIVITY).status_code == 404

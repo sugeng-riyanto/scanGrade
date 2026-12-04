@@ -109,3 +109,91 @@ still take the same school-row lock and cannot occupy that school's existing
 capped room simultaneously. No tenant is enrolled by migration. Use the class
 flag to terminate eligibility during incidents, and keep the worker available
 to drain existing provider rooms.
+
+## Room collaboration candidate
+
+After the ordinary room pilot, a separate disabled-by-default setting
+`SCANMEET_COLLAB_ENABLED` exposes in-room chat and temporary materials.
+Migration 087 must be rehearsed before the setting is enabled. All handlers
+reuse the current room admission checks; a shared URL cannot grant access.
+Only hosts and co-hosts post files, while admitted participants can download
+and chat. The pilot allows PDF, PNG and JPEG up to 4 MiB each, 8 files and
+250 messages in the room, with a shared per-author send cooldown. Uploads
+are offered as downloads, never embedded or previewed. File type checks are
+not malware scanning; hosts should share only trusted materials.
+
+The server stores data in a service-only table, not public links or browser
+storage. Closing a room clears both chats and files transactionally; expired
+rooms cannot be read while the existing room worker drains them. Do not use
+this as a file archive or collect real pupil data in pre-production tests.
+There is no effect on recording, Exam Live, plans, or public guest rooms.
+
+## Attendance candidate, separate from Exam Live
+
+Migration 088 adds a private event table. In isolated staging configure the
+**dedicated ordinary ScanMeet SFU** to send signed events to
+`/webhook/scanmeet-attendance`. Do not point the exam provider at it.
+`SCANMEET_ATTENDANCE_ENABLED` opens the signed handler and report routes.
+Prove valid media joins, leave/rejoin, duplicate delivery, expired event,
+missing leave, and wrong-project signature. Hosts and currently admitted,
+appointed co-hosts of the same school can see/print/download the tracker and
+its XLSX/PDF. A lobby visit is not attendance. Missing leave times stay blank;
+a partial row does not imply absence. Verify settings separately per process.
+
+Reports are visible for up to 30 days. After migration, enable
+`SCANMEET_ATTENDANCE_RETENTION_ENABLED` on the dedicated worker for bounded
+cleanup, including while new attendance capture is paused. Do not turn on
+capture without the simultaneously configured pruning worker and confirmed
+webhook delivery in staging. No participant data is sent to a spreadsheet or
+storage provider. Reports contain names and connection times, not recordings
+or IP addresses; distribute only to staff with an educational need.
+
+## Shared annotation board candidate
+
+Apply migration 089 in isolated staging and enable `SCANMEET_BOARD_ENABLED`
+for app workers plus `SCANMEET_BOARD_RETENTION_ENABLED` for cleanup on the
+dedicated application worker. Both flags default off. The independently
+rendered whiteboard does not draw on the screen-share stream or on uploaded
+documents. Host and current co-hosts can draw or edit; admitted participants
+observe. Strokes, text, arrows, outlines and solid paths are validated and
+bounded; concurrent stale writes are rejected rather than overwriting
+another editor. Open shared files from the board if collaboration is enabled.
+
+Sharing publishes an explicit copy for 30 days. The room result link points
+to the *last explicitly shared* copy, not in-progress edits. A regular edit
+does not change it. Every result/PDF access requires the current authenticated
+school and room rights; no anonymous access or bearer links. For devices,
+verify touch stylus behavior, external clipboard permission and dark-mode
+contrast in the actual web app, not just a Chrome viewport.
+
+## Local camera backgrounds candidate
+
+Backgrounds are disabled by default by `SCANMEET_BACKGROUND_ENABLED`. The
+client preserves a private preview, has a physical green screen, and can
+replace or soften the background with the pinned MediaPipe portrait model.
+It generates studio/office/cozy/solid art in the browser. A local PNG/JPEG/
+WebP image or MP4/WebM clip (20 MB, video up to 30 s/1080p) stays in a
+revocable browser object URL; neither the source file nor camera frames are
+uploaded for processing. While in the call, the normal media stream carries
+only the produced composite. Disable camera before changing a live effect.
+If processing cannot start, do not publish an unfiltered camera under an effect.
+
+Provision JS, WebAssembly, and model assets from the pinned sources into the
+same-origin static directory. No CDN/asset requests are made outside the
+ScanGrade origin at runtime. This prep is explicit; it is not run from the app.
+
+```sh
+npm --prefix deploy/scanmeet-background ci
+curl -fLsS 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/1/selfie_segmenter_landscape.tflite' -o /tmp/selfie_segmenter_landscape.tflite
+python deploy/scanmeet-background-assets.py \
+  --npm-package deploy/scanmeet-background/node_modules/@mediapipe/tasks-vision \
+  --model /tmp/selfie_segmenter_landscape.tflite
+python deploy/scanmeet-background-assets.py --check
+```
+
+Follow [Google MediaPipe model documentation](https://developers.google.com/edge/mediapipe/solutions/vision/image_segmenter)
+and preserve the applicable MediaPipe package/model licensing and notices for
+any distributed assets. The feature has no cloud segmentation or face ID.
+Before enabling: verify static MIME and policy, real camera, private preview,
+slow/unsupported browser behavior, remote received content, audio-only and
+camera-off behavior, and HTML/WebM/MP4 support on planned pilot devices.
