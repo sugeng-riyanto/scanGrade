@@ -46,16 +46,46 @@
     <h2 class="sm-room-video-title" x-text="t('Video rapat','Meeting video')"></h2>
     <p class="mt-2 text-surface-600" role="status" data-sm-call-status></p>
     <p class="mt-2 text-surface-600" x-text="t('Kamera dan mikrofon mati saat masuk.','Your camera and microphone are off on entry.')"></p>
+    <div class="sm-room-view" data-sm-view>
+    <div class="sm-room-view-tools" data-sm-view-tools hidden role="group" :aria-label="t('Tampilan pribadi','Personal view')">
+      <label><span x-text="t('Tampilan saya','My view')"></span>
+        <select data-sm-view-mode>
+          <option value="auto" x-text="t('Otomatis','Auto')"></option>
+          <option value="gallery" x-text="t('Galeri','Gallery')"></option>
+          <option value="split" x-text="t('Materi + pembicara','Content + speaker')"></option>
+          <option value="share" x-text="t('Materi saja','Shared screen only')"></option>
+        </select>
+      </label>
+      <label><span x-text="t('Video peserta','Participant video')"></span>
+        <select data-sm-camera-fit>
+          <option value="contain" x-text="t('Tampilkan utuh','Fit')"></option>
+          <option value="cover" x-text="t('Penuhi bingkai','Fill')"></option>
+        </select>
+      </label>
+      <button type="button" data-sm-view-full hidden></button>
+      <button type="button" data-sm-view-unpin hidden x-text="t('Lepas sematan','Unpin participant')"></button>
+      <p data-sm-view-status role="status" aria-live="polite"></p>
+    </div>
+    <div class="sm-room-view-panels">
     <section class="sm-room-focus" data-sm-share-focus hidden :aria-label="t('Layar yang dibagikan','Shared screen')">
       <h3 data-sm-share-caption></h3>
       <div class="sm-room-focus-media" data-sm-share-media></div>
     </section>
+    <section class="sm-room-focus sm-room-speaker" data-sm-speaker hidden :aria-label="t('Pembicara','Speaker')">
+      <h3 data-sm-speaker-caption dir="auto"></h3>
+      <div class="sm-room-speaker-media" data-sm-speaker-media>
+        <span data-sm-speaker-placeholder x-text="t('Kamera tidak tersedia','Camera unavailable')"></span>
+      </div>
+    </section>
+    </div>
+    <p class="sm-room-stage-empty" data-sm-view-no-share hidden x-text="t('Belum ada layar yang dibagikan. Pilih Galeri untuk melihat peserta.','No screen is being shared. Choose Gallery to see participants.')"></p>
     <ul id="sm-room-gallery" class="sm-room-stage" data-sm-tracks hidden :aria-label="t('Galeri peserta','Participant gallery')"></ul>
     <p class="sm-room-stage-empty" data-sm-gallery-empty x-text="t('Video peserta akan tampil di sini. Anda bisa tetap bergabung tanpa kamera.','Participant video appears here. You can join with your camera off.')"></p>
     <div class="sm-room-gallery-nav" data-sm-gallery-nav hidden role="group" :aria-label="t('Halaman galeri','Gallery pages')">
       <button type="button" data-sm-gallery-prev aria-controls="sm-room-gallery" x-text="t('Sebelumnya','Previous')"></button>
       <p class="sm-room-gallery-count" data-sm-gallery-count role="status" aria-live="polite" aria-atomic="true"></p>
       <button type="button" data-sm-gallery-next aria-controls="sm-room-gallery" x-text="t('Berikutnya','Next')"></button>
+    </div>
     </div>
     <div data-sm-audio-tracks hidden></div>
     {% if media_moderation_on and role in ['host','cohost'] %}

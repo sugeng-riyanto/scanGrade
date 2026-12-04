@@ -16,6 +16,27 @@
     next: lookup('gallery-next'), count: lookup('gallery-count'), audio: lookup('audio-tracks'),
     focus: lookup('share-focus'), caption: lookup('share-caption'), share: lookup('share-media'),
   };
+  const view = {
+    root: lookup('view'), tools: lookup('view-tools'), mode: lookup('view-mode'), fit: lookup('camera-fit'),
+    fullscreen: lookup('view-full'), unpin: lookup('view-unpin'), status: lookup('view-status'),
+    speaker: lookup('speaker'), speakerCaption: lookup('speaker-caption'), speakerMedia: lookup('speaker-media'),
+    noShare: lookup('view-no-share'),
+  };
+  let pinned = null, speaker = null, mode = 'auto', expanded = false, fullscreenPending = false;
+  const fullscreenActive = () => Boolean(view.root && document.fullscreenElement === view.root);
+  const syncFullscreen = () => {
+    if (!view.fullscreen) return;
+    const on = expanded || fullscreenActive();
+    view.fullscreen.hidden = !focusedShare;
+    view.fullscreen.setAttribute('aria-pressed', String(on));
+    view.fullscreen.textContent = on ? localized('Keluar layar penuh', 'Exit full screen') :
+      localized('Besarkan materi', 'Enlarge shared screen');
+  };
+  const closeExpanded = () => {
+    expanded = false;
+    if (view.root) delete view.root.dataset.expanded;
+    if (fullscreenActive()) document.exitFullscreen?.().catch(() => {});
+  };
   const effects = window.ScanMeetBackground?.install(root);
   const localized = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
   const put = (id, en) => { status.textContent = localized(id, en); };
@@ -77,6 +98,7 @@
   let page = 0;
   let pageCount = 1;
   let pageSize = 0;
+  let pageAnchor = null;
   let queuedRoom;
   const desktop = window.matchMedia?.('(min-width: 64rem)');
   const tablet = window.matchMedia?.('(min-width: 48rem)');
@@ -120,13 +142,13 @@
     (publication.kind === sdk.Track.Kind.Audio || (!controls.audioOnly.checked &&
       publication.kind === sdk.Track.Kind.Video && (isShare(publication)
         ? focusedShare?.publication === publication
-        : isCamera(publication) && visibleParticipants.has(participant))));
+        : isCamera(publication) && (speaker === participant || visibleParticipants.has(participant)))));
   const destination = (publication, participant) => {
     if (!wanted(publication, participant)) return null;
     if (publication.kind === sdk.Track.Kind.Audio) return gallery.audio || root;
     if (publication.isMuted === true) return null;
     if (isShare(publication)) return gallery.share || tracks;
-    return tiles.get(participant)?.tile;
+    return speaker === participant ? view.speakerMedia : tiles.get(participant)?.tile;
   };
   const attach = (track, publication, participant) => {
     const place = destination(publication, participant);
@@ -217,7 +239,7 @@
   }
   const rebuildPage = (onPage) => {
     for (const [participant, tile] of tiles) {
-      if (!visibleParticipants.has(participant)) { tile.tile.remove(); tiles.delete(participant); }
+      if (!onPage.includes(participant)) { tile.tile.remove(); tiles.delete(participant); }
     }
     onPage.forEach((participant, index) => {
       let row = tiles.get(participant);
@@ -232,6 +254,19 @@
         name.dir = 'auto';
         tile.append(mark, name);
         row = {tile, name, mark};
+        if (view.mode) {
+          const pin = document.createElement('button');
+          pin.type = 'button';
+          pin.className = 'sm-room-tile-menu sm-room-tile-pin';
+          pin.textContent = '⌖';
+          pin.addEventListener('click', () => {
+            const next = pinned === participant ? null : participant;
+            setPin(next);
+            if (next) view.unpin?.focus();
+          });
+          tile.append(pin);
+          row.pin = pin;
+        }
         if (canModerate(participant)) {
           const menu = document.createElement('button');
           menu.type = 'button';
@@ -248,6 +283,14 @@
       const label = labelFor(participant);
       if (row.name.textContent !== label) row.name.textContent = label;
       if (row.name.title !== label) row.name.title = label;
+      if (row.pin) {
+        const active = pinned === participant;
+        const pinLabel = (active ? localized('Lepas sematan ', 'Unpin ') : localized('Sematkan ', 'Pin ')) + label;
+        row.pin.setAttribute('aria-label', pinLabel);
+        row.pin.setAttribute('aria-pressed', String(active));
+        row.pin.title = pinLabel;
+        row.pin.hidden = controls.audioOnly.checked;
+      }
       if (row.menu) {
         const controlLabel = localized('Kontrol media untuk ', 'Media controls for ') + label;
         if (row.menu.title !== controlLabel) row.menu.title = controlLabel;
@@ -269,28 +312,56 @@
     const ordered = [...participants].filter((participant) => present.has(participant));
     const carried = new Set(ordered);
     present.forEach((participant) => { if (!carried.has(participant)) ordered.push(participant); });
-    const oldFirst = [...visibleParticipants][0];
+    const oldFirst = pageAnchor;
     const newSize = desktop?.matches ? 16 : tablet?.matches ? 9 : 4;
     if (pageSize && pageSize !== newSize && ordered.includes(oldFirst)) page = Math.floor(ordered.indexOf(oldFirst) / newSize);
     pageSize = newSize;
     pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
     page = Math.min(Math.max(0, page), pageCount - 1);
     const onPage = ordered.slice(page * pageSize, (page + 1) * pageSize);
+    pageAnchor = onPage[0];
     participants = new Set(ordered);
-    visibleParticipants = new Set(onPage);
     const remotePublications = remotes.flatMap((participant) =>
       [...participant.trackPublications.values()].map((publication) => ({publication, participant})));
     const localPublications = [...localVideo.values()].map((publication) => ({publication, participant: room.localParticipant}));
     const shares = [...localPublications, ...remotePublications].filter(({publication}) =>
       isShare(publication) && publication.kind === sdk.Track.Kind.Video && publication.isMuted !== true);
     // Keep a currently focused share through page switches and competing shares.
-    focusedShare = controls.audioOnly.checked ? null :
+    focusedShare = controls.audioOnly.checked || mode === 'gallery' ? null :
       (shares.find(({publication}) => publication === focusedShare?.publication) || shares[0] || null);
-    rebuildPage(onPage);
+    if (pinned && !present.has(pinned)) {
+      pinned = null;
+      if (view.status) view.status.textContent = localized('Peserta yang disematkan telah keluar.', 'The pinned participant left.');
+    }
+    const audioOnly = controls.audioOnly.checked;
+    if (!focusedShare && (expanded || fullscreenActive())) closeExpanded();
+    const shareOnly = !audioOnly && (mode === 'share' || expanded || fullscreenActive());
+    const split = !audioOnly && mode === 'split' && !shareOnly;
+    const showGallery = !shareOnly && !split;
+    speaker = !audioOnly && !shareOnly ? pinned || (split ?
+      room.activeSpeakers?.find(p => present.has(p) && p !== room.localParticipant) ||
+      focusedShare?.participant ||
+      remotePublications.find(({publication}) => isCamera(publication) && publication.isMuted !== true)?.participant ||
+      room.localParticipant : null) : null;
+    visibleParticipants = new Set(showGallery ? onPage : []);
+    if (speaker && !visibleParticipants.has(speaker) && visibleParticipants.size >= pageSize) {
+      // The pin gets a camera slot; the displaced tile still has its name and audio.
+      visibleParticipants.delete(onPage.at(-1));
+    }
+    if (view.root) view.root.dataset.layout = split ? 'split' : shareOnly ? 'share' : 'gallery';
+    if (view.tools) view.tools.hidden = false;
+    if (view.noShare) view.noShare.hidden = !shareOnly || Boolean(focusedShare);
+    if (view.unpin) view.unpin.hidden = !pinned;
+    if (view.speaker) view.speaker.hidden = !speaker;
+    if (view.speakerCaption && speaker) view.speakerCaption.textContent = (pinned
+      ? localized('Disematkan: ', 'Pinned: ') : localized('Pembicara: ', 'Speaker: ')) + labelFor(speaker);
+    syncFullscreen();
+    rebuildPage(showGallery ? onPage : []);
+    if (gallery.empty) gallery.empty.hidden = !showGallery || !!onPage.length;
     if (gallery.focus) gallery.focus.hidden = !focusedShare;
     if (gallery.caption && focusedShare) gallery.caption.textContent =
       localized('Layar dibagikan oleh ', 'Screen shared by ') + labelFor(focusedShare.participant);
-    if (gallery.nav) gallery.nav.hidden = !onPage.length;
+    if (gallery.nav) gallery.nav.hidden = !showGallery || !onPage.length;
     if (gallery.prev) gallery.prev.disabled = page === 0;
     if (gallery.next) gallery.next.disabled = page === pageCount - 1;
     if (gallery.count) {
@@ -331,8 +402,18 @@
     tracks.hidden = true;
     participants.clear();
     visibleParticipants.clear();
-    focusedShare = null;
+    focusedShare = pinned = speaker = null;
+    closeExpanded();
+    mode = 'auto';
+    if (view.mode) view.mode.value = mode;
+    if (view.fit) view.fit.value = 'contain';
+    if (view.root) delete view.root.dataset.fit;
+    if (view.tools) view.tools.hidden = true;
+    if (view.speaker) view.speaker.hidden = true;
+    if (view.noShare) view.noShare.hidden = true;
+    if (view.status) view.status.textContent = '';
     page = pageSize = 0;
+    pageAnchor = null;
     pageCount = 1;
     joined = false;
     moderationRequest?.abort();
@@ -373,6 +454,11 @@
         'TrackPublished', 'TrackUnpublished', 'TrackMuted', 'TrackUnmuted']) {
         if (sdk.RoomEvent[event]) candidate.on(sdk.RoomEvent[event], () => queueGallery(candidate));
       }
+      if (sdk.RoomEvent.ActiveSpeakersChanged) candidate.on(sdk.RoomEvent.ActiveSpeakersChanged, () => {
+        if (mode === 'split' && !pinned && !expanded && !fullscreenActive() && !controls.audioOnly.checked) {
+          queueGallery(candidate);
+        }
+      });
       candidate.on(sdk.RoomEvent.AudioPlaybackStatusChanged, () => {
         if (room === candidate && controls.sound) controls.sound.hidden = candidate.canPlaybackAudio !== false;
       });
@@ -514,6 +600,52 @@
   });
   moderation.mic?.addEventListener('click', () => moderateMedia('mute_microphone', moderation.mic));
   moderation.camera?.addEventListener('click', () => moderateMedia('stop_camera', moderation.camera));
+  function setPin(participant) {
+    if (participant && !participants.has(participant)) return;
+    pinned = participant;
+    if (view.status) view.status.textContent = participant ?
+      localized('Disematkan hanya di tampilan Anda.', 'Pinned only in your view.') :
+      localized('Sematan dilepas.', 'Participant unpinned.');
+    refreshSubscriptions();
+  }
+  view.unpin?.addEventListener('click', () => { setPin(null); view.mode?.focus(); });
+  view.mode?.addEventListener('change', () => {
+    if (!['auto', 'gallery', 'split', 'share'].includes(view.mode.value)) return;
+    closeExpanded();
+    mode = view.mode.value;
+    refreshSubscriptions();
+  });
+  view.fit?.addEventListener('change', () => { view.root.dataset.fit = view.fit.value === 'cover' ? 'cover' : 'contain'; });
+  view.fullscreen?.addEventListener('click', async () => {
+    if (!joined || !focusedShare || fullscreenPending) return;
+    if (expanded || fullscreenActive()) { closeExpanded(); refreshSubscriptions(); return; }
+    const candidate = room;
+    fullscreenPending = true;
+    try {
+      if (!view.root.requestFullscreen) throw Error('Fullscreen unavailable');
+      await view.root.requestFullscreen();
+    } catch {
+      if (joined && room === candidate && focusedShare) {
+        expanded = true;
+        view.root.dataset.expanded = 'true';
+        view.root.scrollIntoView?.({block: 'start'});
+      }
+    } finally {
+      fullscreenPending = false;
+      if (!joined || room !== candidate || !focusedShare) closeExpanded();
+      refreshSubscriptions();
+    }
+  });
+  if (view.root) {
+    document.addEventListener('fullscreenchange', refreshSubscriptions);
+    view.root.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && expanded) {
+        closeExpanded();
+        refreshSubscriptions();
+        view.fullscreen?.focus();
+      }
+    });
+  }
   gallery.prev?.addEventListener('click', () => { if (page > 0) { page--; refreshSubscriptions(); } });
   gallery.next?.addEventListener('click', () => { if (page < pageCount - 1) { page++; refreshSubscriptions(); } });
   for (const breakpoint of [desktop, tablet]) breakpoint?.addEventListener?.('change', () => queueGallery(room));

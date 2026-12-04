@@ -8,8 +8,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("moderation", [False, True], ids=["participant", "host-controls"])
-def test_scanmeet_gallery_pages_and_on_page_video_subscriptions(moderation):
+@pytest.mark.parametrize("moderation, personal", [(False, False), (True, False), (True, True)],
+                         ids=["participant", "host-controls", "personal-layout"])
+def test_scanmeet_gallery_pages_and_on_page_video_subscriptions(moderation, personal):
     node = shutil.which("node")
     if not node or not (ROOT / "node_modules/jsdom").exists():
         pytest.skip("Node and existing JSDOM dev dependency required")
@@ -18,6 +19,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {JSDOM} = require('jsdom');
 const showControls = process.argv[1] === '1';
+const personal = process.argv[2] === '1';
+const view = '<div data-sm-view><div data-sm-view-tools hidden><select data-sm-view-mode>'
+ + '<option value="auto">Auto</option><option value="gallery">Gallery</option><option value="split">Split</option><option value="share">Share</option></select>'
+ + '<select data-sm-camera-fit><option value="contain">Fit</option><option value="cover">Fill</option></select>'
+ + '<button data-sm-view-full hidden></button><button data-sm-view-unpin hidden></button><p data-sm-view-status></p></div>'
+ + '<section data-sm-speaker hidden><h3 data-sm-speaker-caption></h3><div data-sm-speaker-media></div></section>'
+ + '<p data-sm-view-no-share hidden></p>';
 const moderationRoute = '/scanmeet/rooms/test/moderate-media';
 const menu = '<dialog id="sm-room-media-menu" data-sm-media-menu><h3 data-sm-media-name></h3>'
  + '<button data-sm-media-microphone></button><button data-sm-media-camera></button>'
@@ -27,10 +35,10 @@ const dom = new JSDOM(`<html lang="en">
 <section data-sm-call ${showControls ? 'data-moderate-media="'+moderationRoute+'"' : ''} data-ticket="/scanmeet/test/ticket" data-sdk="/static/vendor/livekit/pinned.js">
   <button data-sm-join></button><button data-sm-leave hidden></button>
   <input type="checkbox" data-sm-audio-only><input data-sm-call-csrf value="synthetic">
-  <p data-sm-call-status></p><section data-sm-share-focus hidden><h3 data-sm-share-caption></h3>
+  <p data-sm-call-status></p>${personal ? view : ''}<section data-sm-share-focus hidden><h3 data-sm-share-caption></h3>
   <div data-sm-share-media></div></section><ul data-sm-tracks hidden></ul><p data-sm-gallery-empty></p>
   <div data-sm-gallery-nav hidden><button data-sm-gallery-prev></button><p data-sm-gallery-count></p>
-  <button data-sm-gallery-next></button></div><div data-sm-audio-tracks hidden></div>
+  <button data-sm-gallery-next></button></div>${personal ? '</div>' : ''}<div data-sm-audio-tracks hidden></div>
 ${showControls ? menu : ''}</section></html>`,{runScripts:'outside-only',url:'https://scanmeet.invalid/'});
 const w = dom.window;
 w.HTMLDialogElement.prototype.showModal = function(){this.open=true;};
@@ -60,7 +68,7 @@ let active, sdkLoads=0, tickets=0, maxWantedCameras=0;
 const history = [];
 const events = Object.fromEntries([
  'ParticipantConnected','ParticipantDisconnected','ParticipantNameChanged','TrackPublished','TrackUnpublished','TrackMuted','TrackUnmuted',
- 'TrackSubscribed','TrackUnsubscribed','LocalTrackPublished','LocalTrackUnpublished','Reconnecting','Reconnected','Disconnected','AudioPlaybackStatusChanged'
+ 'TrackSubscribed','TrackUnsubscribed','ActiveSpeakersChanged','LocalTrackPublished','LocalTrackUnpublished','Reconnecting','Reconnected','Disconnected','AudioPlaybackStatusChanged'
 ].map(event=>[event,event]));
 const remotes = new Map();
 function person(n,name='Participant '+n) {
@@ -69,7 +77,7 @@ function person(n,name='Participant '+n) {
   return value;
 }
 function measure() {
-  const count = [...remotes.values()].filter(p=>p.trackPublications.get('camera')?.isDesired).length;
+  const count = [...active.remoteParticipants.values()].filter(p=>p.trackPublications.get('camera')?.isDesired).length;
   maxWantedCameras=Math.max(maxWantedCameras,count);
 }
 function add(participant,kind,source) {
@@ -134,10 +142,10 @@ w.eval(fs.readFileSync('app/static/js/scanmeet-call.js','utf8'));
  assert.equal(controls.prev.disabled,true);assert.equal(controls.next.disabled,false);
  assert.deepEqual(names(),['You','<b>Participant 1</b>','Participant 2','Participant 3']);
  assert.equal($('tracks').querySelector('b'),null);
- const menuButtons = [...$('tracks').querySelectorAll('.sm-room-tile-menu')];
+ const menuButtons = [...$('tracks').querySelectorAll('.sm-room-tile-menu:not(.sm-room-tile-pin)')];
  assert.equal(menuButtons.length,showControls?3:0);
  if(showControls) {
-   assert.equal($('tracks').firstElementChild.querySelector('button'),null);
+   assert.equal($('tracks').firstElementChild.querySelector('button:not(.sm-room-tile-pin)'),null);
    const first = menuButtons[0];
    assert.match(first.getAttribute('aria-label'),/^Media controls for /);
    first.click();assert.equal($('media-menu').open,true);
@@ -207,6 +215,57 @@ w.eval(fs.readFileSync('app/static/js/scanmeet-call.js','utf8'));
  assert.equal(firstShare.isDesired,false);assert.equal(secondShare.isDesired,true);
  assert.equal($('share-media').querySelector('video').dataset.owner,'opaque-28');
 
+ if (personal) {
+   const switchTo = (name) => { $('view-mode').value=name; $('view-mode').dispatchEvent(new w.Event('change')); };
+   const speakerVideo = () => $('speaker-media').querySelector('video');
+   assert.equal($('view-tools').hidden,false);
+   switchTo('gallery');
+   assert.equal(controls.focus.hidden,true);assert.equal(secondShare.isDesired,false);
+   $('tracks').querySelector('.sm-room-tile-pin').click();
+   assert.equal(speakerVideo().dataset.owner,'opaque-16');
+   assert.equal($('speaker-caption').textContent,'Pinned: Participant 16');
+   controls.prev.click();
+   assert.equal(speakerVideo().dataset.owner,'opaque-16');
+   assert.equal(mediaVideo(),14);assert.equal(audioCount(),32);
+   switchTo('split');
+   assert.equal($('tracks').hidden,true);assert.equal($('gallery-nav').hidden,true);
+   assert.equal(speakerVideo().dataset.owner,'opaque-16');assert.equal(secondShare.isDesired,true);
+   assert.equal([...active.remoteParticipants.values()].filter(p=>p.trackPublications.get('camera')?.isDesired).length,1);
+   $('camera-fit').value='cover';$('camera-fit').dispatchEvent(new w.Event('change'));
+   assert.equal($('view').dataset.fit,'cover');
+   active.activeSpeakers=[remotes.get('p28')];active.emit('ActiveSpeakersChanged');await wait();
+   assert.equal(speakerVideo().dataset.owner,'opaque-16');
+   active.remoteParticipants.delete('p16');active.emit('ParticipantDisconnected');await wait();
+   assert.equal(speakerVideo().dataset.owner,'opaque-28');assert.equal($('view-unpin').hidden,true);
+   assert.match($('view-status').textContent,/left/);
+   assert.equal(audioCount(),31);
+   switchTo('share');assert.equal(speakerVideo(),null);
+   secondShare.isMuted=true;active.emit('TrackMuted');await wait();
+   assert.equal($('view-no-share').hidden,false);
+   secondShare.isMuted=false;active.emit('TrackUnmuted');await wait();
+   switchTo('split');
+   // Browser-native API is used only on a click; the gallery restores through fullscreenchange.
+   let nativeRequests=0;
+   let fullscreenElement=null;
+   Object.defineProperty(w.document,'fullscreenElement',{get:()=>fullscreenElement});
+   $('view').requestFullscreen=async()=>{nativeRequests++;fullscreenElement=$('view');w.document.dispatchEvent(new w.Event('fullscreenchange'));};
+   w.document.exitFullscreen=async()=>{fullscreenElement=null;w.document.dispatchEvent(new w.Event('fullscreenchange'));};
+   assert.equal(nativeRequests,0);
+   $('view-full').click();await wait();assert.equal(nativeRequests,1);
+   assert.equal($('view').dataset.layout,'share');assert.equal($('view-full').getAttribute('aria-pressed'),'true');
+   $('view-full').click();await wait();assert.equal($('view').dataset.layout,'split');
+   $('view').requestFullscreen=async()=>{throw new Error('denied');};
+   $('view-full').click();await wait();assert.equal($('view').dataset.expanded,'true');
+   $('view-full').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   assert.equal($('view').dataset.expanded,undefined);assert.equal($('view').dataset.layout,'split');
+   $('view-full').click();await wait();assert.equal($('view').dataset.expanded,'true');
+   controls.soundOnly.checked=true;controls.soundOnly.dispatchEvent(new w.Event('change'));
+   assert.equal($('view').dataset.expanded,undefined);assert.equal(secondShare.isDesired,false);
+   assert.equal(speakerVideo(),null);assert.equal(audioCount(),31);
+   assert.equal(maxWantedCameras,16);assert.equal(tickets,2);assert.equal(moderationCalls.length,3);
+   $('leave').click();await wait();assert.equal($('view-tools').hidden,true);
+   w.close();return;
+ }
  w.document.documentElement.lang='id';await wait();
  assert.equal(controls.counter.textContent,'Halaman 2/2 · 17–32 dari 32');
  assert.match($('share-caption').textContent,/^Layar dibagikan oleh/);
@@ -219,5 +278,5 @@ w.eval(fs.readFileSync('app/static/js/scanmeet-call.js','utf8'));
  w.close();
 })().catch(error=>{console.error(error);process.exitCode=1;w.close();});
 """
-    result = subprocess.run([node, "-e", script, "1" if moderation else "0"], cwd=ROOT, capture_output=True, text=True, timeout=20)
+    result = subprocess.run([node, "-e", script, "1" if moderation else "0", "1" if personal else "0"], cwd=ROOT, capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
