@@ -73,6 +73,7 @@ def test_review_page_renders_import_and_publication_controls(app):
             ready_ids={paper["id"]},
         )
     assert 'id="essay-import"' in html
+    assert 'x-text="t(&#34;Foto untuk soal ini&#34;, &#34;Photos for this question&#34;)"' in html
     assert 'data-score="50.0"' in html
     assert 'value="0" class="tap-44' in html
     assert "Teks jawaban" in html and "Sekolah" in html
@@ -491,3 +492,264 @@ def test_transcript_edit_requires_exact_scoped_photo_and_revision(app, monkeypat
     assert any(name == "teacher_feedback" for name, _ in db.filters)
     db.applied = False
     assert edit()[1] == 409
+
+
+def test_whole_pupil_packet_is_exported_once_and_bound_to_order_and_pupil(tmp_path, monkeypatch):
+    from app.services import paper_answer_images as photos
+
+    pages = [{"path": f"private/{i}.png", "transcript": f"Halaman {i}"} for i in (1, 2, 3)]
+    first = dict(PAPER, answers={"_paper_submission": True},
+                 teacher_feedback={"paper_images": {"-1": pages}})
+    second = dict(first, id="attempt-b",
+                  teacher_feedback={"paper_images": {"-1": [{"path": "private/b.png"}]}})
+    exam = dict(EXAM, answer_key={"0": "Bukti teks", "1": "A"})
+    seen = []
+
+    def attach(_, _exam, pupil, index, packet):
+        assert index == photos.PAPER_PACKET
+        seen.append(pupil)
+        for number, photo in enumerate(packet, 1):
+            yield f"paper-{number}.png", photo["path"].encode()
+
+    monkeypatch.setattr(photos, "attachments", attach)
+    pdf = tmp_path / "source.pdf"
+    import fitz
+    with fitz.open() as document:
+        document.new_page()
+        document.save(pdf)
+    rows = exchange.answer_rows(exam, [first, second], "class-a", b"secret", [0, 1], full=True)
+    with exchange.export_package(exam, [0, 1], rows, "# Soal", pdf, full=True, storage=object()) as package:
+        with ZipFile(package) as zipped:
+            assert zipped.read("Soal_Asli.pdf") == pdf.read_bytes()
+            assert b"Poin penuh jika alasan disertai bukti." in zipped.read("Kunci_Jawaban.md")
+            assert b"### Jawaban 2\n\nA" in zipped.read("Kunci_Jawaban.md")
+            assert len([n for n in zipped.namelist() if n.endswith(".png")]) == 4
+            book = load_workbook(BytesIO(zipped.read("Template_Koreksi.xlsx")))
+    assert sorted(seen) == ["attempt-a", "attempt-b"]
+    references = {}
+    for key, question, _answer, _maximum, attachments, alias, score in list(book["Jawaban"].values)[1:]:
+        refs = attachments.splitlines()
+        pupil = rows[key][0]["id"]
+        references.setdefault(pupil, []).append(refs)
+        assert all(ref.startswith(f"Lembar_Peserta/{alias}/") for ref in refs)
+        assert question in (1, 2) and score is None
+    assert references["attempt-a"][0] == references["attempt-a"][1]
+    assert len(references["attempt-a"][0]) == 4  # 3 pages and one OCR document
+    assert len(references["attempt-b"][0]) == 2
+    assert not set(references["attempt-a"][0]) & set(references["attempt-b"][0])
+    row = book["Saran_AI"][2]
+    for i, value in {2: 1, 3: "Kurang bukti spesifik", 4: "Tambahkan kutipan", 5: "TIDAK"}.items():
+        row[i].value = value
+    xlsx = BytesIO()
+    book.save(xlsx)
+    imported, issues = exchange.read_import(xlsx.getvalue(), rows, "teacher", exam=exam)
+    assert not issues and len(imported) == 1 and imported[0]["anomaly"] == "Kurang bukti spesifik"
+    reordering = dict(first, teacher_feedback={"paper_images": {"-1": pages[::-1]}})
+    ink_change = dict(first, teacher_feedback={"paper_images": {"-1": [
+        dict(pages[0], teacher_ink=[[[1, 2], [200, 500]]]), *pages[1:]]}})
+    before = exchange.answer_rows(exam, [first], "class-a", b"secret", [0, 1], full=True)
+    moved = exchange.answer_rows(exam, [reordering], "class-a", b"secret", [0, 1], full=True)
+    annotated = exchange.answer_rows(exam, [ink_change], "class-a", b"secret", [0, 1], full=True)
+    assert before.keys() == annotated.keys()
+    assert not set(before).intersection(moved)
+
+
+def test_packet_photo_crud_and_autosave_keep_grade_and_verified_revision(app, monkeypatch):
+    import inspect
+    import json
+    from types import SimpleNamespace
+
+    from flask import g
+    from app.routes import teacher
+    from app.services import paper_answer_images as photos
+
+    pages = [{"path": path} for path in ("page1.png", "page2.png", "page3.png")]
+    pupil = dict(PAPER, status="submitted", is_published=False, final_score=None,
+                 teacher_feedback={"paper_images": {"-1": pages}, "scores": {"0": 0}})
+    removed = []
+
+    class DB:
+        def table(self, _):
+            return self
+        def update(self, changes):
+            self.changes = changes
+            return self
+        def eq(self, *_):
+            return self
+        def execute(self):
+            pupil.update(self.changes)
+            return SimpleNamespace(data=[pupil])
+
+    monkeypatch.setattr(teacher, "get_supabase", DB)
+    monkeypatch.setattr(teacher, "_essay_exchange_scope", lambda *_: (
+        EXAM, [], {"id": "class-a"}, [pupil], None))
+    monkeypatch.setattr(photos, "discard", lambda _, old: removed.extend(old))
+    monkeypatch.setattr(photos, "store", lambda *args: [{"path": "new.png"}])
+
+    def request(route, **data):
+        with app.test_request_context(method="POST", data={
+            "class_id": "class-a", "submission_id": pupil["id"], "question": "", **data,
+        }):
+            g.user_id = "teacher"
+            return app.make_response(inspect.unwrap(route)(EXAM["id"]))
+
+    revision = exchange.grading_revision(pupil["teacher_feedback"])
+    fields = {"photo_ink": json.dumps({"path": pages[1]["path"], "strokes": [[[0, 4], [600, 700]]]}),
+              "autosave": "1", "ink_only": "1", "revision": revision}
+    assert request(teacher.essay_review_mark, **fields).json["saved"]
+    assert pupil["teacher_feedback"]["scores"] == {"0": 0}
+    assert pupil["status"] == "submitted" and pupil["final_score"] is None and not pupil["is_published"]
+    assert request(teacher.essay_review_mark, **fields).status_code == 409
+    before = photos.records(pupil["teacher_feedback"], -1)[1]
+    assert before["teacher_ink"] == [[[0, 4], [600, 700]]]
+    page = {"photo_ref": before["path"], "photo_revision": photos.revision(before)}
+    assert request(teacher.essay_review_photos, photo_action="move_up", **page).status_code == 302
+    assert photos.records(pupil["teacher_feedback"], -1)[0]["teacher_ink"] == before["teacher_ink"]
+    assert request(teacher.essay_review_photos, photo_action="replace", photos=(BytesIO(b"test"), "new.png"),
+                   **page).status_code == 302
+    assert removed == [before]
+    assert photos.records(pupil["teacher_feedback"], -1)[0] == {"path": "new.png"}
+    assert request(teacher.essay_review_photos, photo_action="remove", **page).status_code == 404
+    assert request(teacher.essay_review_photos, photo_action="remove", photo_ref="new.png",
+                   photo_revision=photos.revision({"path": "new.png"})).status_code == 302
+    assert [p["path"] for p in photos.records(pupil["teacher_feedback"], -1)] == ["page1.png", "page3.png"]
+
+
+def test_photo_ink_rejects_wrong_page_and_unbounded_coordinates():
+    import pytest
+    import json
+    from app.services import paper_answer_images as photos
+    for candidate in (
+        {"path": "other.png", "strokes": []},
+        {"path": "page.png", "strokes": [[[1001, 2]]]},
+        {"path": "page.png", "strokes": [[[True, 2]]]},
+        {"path": "page.png", "strokes": [[[5, 2]]] * 61},
+    ):
+        with pytest.raises(ValueError):
+            photos.apply_teacher_ink([{"path": "page.png"}], [json.dumps(candidate)])
+
+
+def test_ai_autofill_separates_validated_fields_from_discrepancy():
+    assert exchange.editable_ai_fields({
+        "status": "done", "alasan": "Progress\nPerjelas alasan.",
+        "anomaly": "Bukti belum ada\nJawaban acuan · Rujukan\nRemedial · PERTIMBANGKAN\nTarget latihan · Tulis bukti\nPeriksa satuan",
+    }) == {"comment": "Perjelas alasan.", "category": "Progress",
+           "remedial": "PERTIMBANGKAN", "practice": "Tulis bukti\nPeriksa satuan"}
+    assert exchange.editable_ai_fields({"status": "failed", "error_message": "Perlu tinjau."}) == {}
+
+
+def test_student_paragraph_and_canvas_export_use_same_scoped_database_answer():
+    import json
+    from base64 import b64encode
+    from PIL import Image
+    raw = BytesIO()
+    Image.new("RGB", (12, 8), "red").save(raw, format="PNG")
+    png = "data:image/png;base64," + b64encode(raw.getvalue()).decode()
+    entry = {"type": "essay", "text": "Mandarin: 水\n\nArabic: العربية",
+             "paragraphs": [{"text": "Mandarin: 水"}, {"text": "Arabic: العربية"}],
+             "pages": {"2": {"canvas": png, "textBoxes": [{"text": "Gaya", "x_pct": 0.3, "y_pct": 0.4}]}},
+             }
+    row = dict(PAPER, answers={"0": entry})
+    exam = dict(EXAM, answer_key={"1": "A"})
+    rows = exchange.answer_rows(exam, [row], "class-a", b"secret", [0], full=True)
+    key = next(iter(rows))
+    with exchange.export_package(exam, [0], rows, "# Soal", full=True) as package, ZipFile(package) as zip_file:
+        assert zip_file.read(f"Jawaban/{key}/2.png") == raw.getvalue()
+        manifest = json.loads(zip_file.read(f"Jawaban/{key}/jawaban-lengkap.json"))
+        workbook = load_workbook(BytesIO(zip_file.read("Template_Koreksi.xlsx")))
+    assert manifest["answer_text"] == workbook["Jawaban"]["C2"].value == "Mandarin: 水\n\nArabic: العربية\n\nGaya"
+    assert manifest["canvas_files"] == {"2": f"Jawaban/{key}/2.png"}
+    assert manifest["pages_zero_based"] == {"2": [{"text": "Gaya", "x_pct": 0.3, "y_pct": 0.4}]}
+    assert "jawaban-lengkap.json" in workbook["Jawaban"]["E2"].value
+
+
+def test_adding_paper_keeps_whole_pupil_view(app, monkeypatch):
+    """Choosing a pupil in photo mode must not jump into question-zero mode."""
+    import inspect
+    from types import SimpleNamespace
+    from app.routes import teacher
+
+    class Result:
+        def table(self, _):
+            return self
+
+        def upsert(self, payload, **_):
+            assert payload["answers"] == {"_paper_submission": True}
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[{"id": "new-paper"}])
+
+    monkeypatch.setattr(teacher, "get_supabase", Result)
+    monkeypatch.setattr(teacher, "_essay_exchange_scope", lambda *_: (
+        EXAM, [], {"id": "class-a", "pupils": ["pupil"]}, [], None))
+    endpoint = inspect.unwrap(teacher.essay_review_add_paper)
+    with app.test_request_context(method="POST", data={
+        "class_id": "class-a", "student_id": "pupil", "question": "",
+    }):
+        reply = endpoint(EXAM["id"])
+    assert reply.status_code == 302
+    assert reply.location.endswith("#paper-new-paper") and "question=0" not in reply.location
+
+
+def test_photo_storage_failure_gives_safe_actionable_error(monkeypatch):
+    from types import SimpleNamespace
+    from PIL import Image
+    from werkzeug.datastructures import FileStorage
+    import pytest
+    from app.services import paper_answer_images as photos
+
+    def offline(_):
+        raise OSError("internal storage address")
+
+    monkeypatch.setattr(photos.exam_media, "ensure_bucket", offline)
+    monkeypatch.setattr(photos, "_available_languages", lambda: set())
+    raw = BytesIO()
+    Image.new("RGB", (20, 20)).save(raw, "PNG")
+    with pytest.raises(ValueError, match="Foto belum tersimpan") as exc:
+        photos.store(SimpleNamespace(), EXAM, PAPER["id"], -1,
+                     [FileStorage(BytesIO(raw.getvalue()), filename="photo.png")])
+    assert "internal storage address" not in str(exc.value)
+
+
+def test_zip_transfer_disposes_each_spool_and_exports_again(app, monkeypatch):
+    import inspect
+    from tempfile import SpooledTemporaryFile
+
+    from app.routes import teacher
+
+    monkeypatch.setattr(teacher, "get_supabase", object)
+    monkeypatch.setattr(teacher, "_essay_exchange_scope", lambda *_: (
+        EXAM, [], {"id": "class-a"}, [], None))
+    monkeypatch.setattr(exchange, "MAX_INLINE_DOWNLOAD", 2)
+    spools = []
+
+    def package(*_, **__):
+        file = SpooledTemporaryFile(max_size=1)
+        file.write(b"abc")
+        file.seek(0)
+        spools.append(file)
+        return file
+
+    monkeypatch.setattr(exchange, "export_package", package)
+    route = inspect.unwrap(teacher.essay_review_package)
+    with app.test_request_context(query_string={"class_id": "class-a", "inline_transfer": "1"}):
+        denied = app.make_response(route("exam-a"))
+        assert denied.status_code == 413 and spools[0].closed
+    for _ in range(2):
+        with app.test_request_context(query_string={"class_id": "class-a"}):
+            response = app.make_response(route("exam-a"))
+            assert response.content_length == 3
+            assert response.cache_control.no_store
+            iterator, _, _ = response.get_wsgi_response({"REQUEST_METHOD": "GET"})
+            try:
+                assert b"".join(iterator) == b"abc"
+            finally:
+                iterator.close()
+            assert spools[-1].closed
+    with app.test_request_context(query_string={"class_id": "class-a"}):
+        response = app.make_response(route("exam-a"))
+        iterator, _, _ = response.get_wsgi_response({"REQUEST_METHOD": "GET"})
+        iterator.close()  # client disconnected before any iteration
+        assert spools[-1].closed
+    assert len(spools) == 4

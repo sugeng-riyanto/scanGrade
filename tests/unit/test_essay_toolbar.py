@@ -475,7 +475,7 @@ class TestTheRenderedToolbar:
     def test_each_palette_is_a_native_disclosure(self, page):
         """A `<details>` is open/closed with no JavaScript state to duplicate, and it
         is still a disclosure for a keyboard and a screen reader."""
-        assert page.count('<details class="sg-tool-pop">') == 2 * 4
+        assert page.count('<details class="sg-tool-pop" :name=') == 2 * 4
         assert page.count("<summary") >= 8
         # The panels are positioned against the toolbar, not the button: a popover
         # anchored to the button overflows the screen on a phone when the button is

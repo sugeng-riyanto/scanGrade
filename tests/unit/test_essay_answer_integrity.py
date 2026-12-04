@@ -614,8 +614,13 @@ class TestTheWiring:
     def test_a_fresh_essay_has_a_paragraph_before_the_first_key(self):
         src = TAKE.read_text(encoding="utf-8")
         assert "seedParagraphs()" in src
-        assert "                this.seedParagraphs();" in src
         assert "if (!this.paragraphs[qIdx] || !this.paragraphs[qIdx].length)" in src
+
+    def test_draft_hydrates_before_the_keyed_editors_and_canvas_mount(self):
+        src = TAKE.read_text(encoding="utf-8")
+        setup = src[src.index("// Generate shuffled option array"):src.index("// Navigate to first page")]
+        assert (setup.index("this.seedParagraphs();") < setup.index("this.loadDraft();")
+                < setup.index("this.$nextTick(") < setup.index("this.initEcCanvas(v);"))
 
     def test_the_lists_have_markers_again(self):
         """Tailwind's preflight is why the list was invisible in the DOM."""
@@ -702,7 +707,8 @@ class TestTheEditorIsTheOneTheHandlersGet:
 
     def test_the_paragraph_hands_the_handler_an_element(self, page):
         assert page.count(":data-para=\"i + ':' + para.id\"") == 2
-        assert page.count('@input="onParagraphInput(i, pIdx, $event.target)"') == 2
+        assert page.count('@input="if (!$event.isComposing) onParagraphInput(i, pIdx, $event.target)"') == 2
+        assert page.count('@compositionend="onParagraphInput(i, pIdx, $event.target)"') == 2
         assert page.count('@focus="focusPara(i, pIdx, $event.target)"') == 2
 
     def test_the_box_hands_the_handler_an_element(self, page):

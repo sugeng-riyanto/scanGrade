@@ -7,7 +7,7 @@ import uuid
 import time
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, g, render_template, redirect, send_file, current_app
-from app.utils.auth import login_required, get_supabase
+from app.utils.auth import login_required, get_supabase, subscription_write_required
 from app.utils.helpers import row_or_none
 from app.utils.exam_access import (
     exam_sitting_allowed, managed_exam, can_manage_exam,
@@ -231,57 +231,41 @@ def _release_lock(handle, key):
     except Exception:
         pass
 
-def _check_rate_limit(row, server_now, min_interval=5):
-    """May this sync write now? Answered by the row's own last write time.
-
-    This guard has kept state in two wrong places already. It was a dict in the
-    worker's memory — invisible with one process, wrong with the three gevent
-    workers this box runs, where each counted its own clock so the same student
-    could sync three times as often as the limit says. It then became a Redis claim
-    (`rate_limiter.claim`, one atomic ``SET NX EX``) with a per-process dict behind
-    it as the fallback — still two mechanisms for one number, and the fallback was
-    the same defect off the happy path.
-
-    It keeps no state at all now, because it is derived from the only thing that
-    already knows when this paper was last written: ``submissions.updated_at``, read
-    by the very query this endpoint makes anyway to merge into ``answers``. The row
-    lives in the shared database, so every worker reads one number by construction:
-    there is no table to forget and no cache to be unreachable. It also stops a
-    write rather than the read — the write is the part that amplifies, since each
-    one rewrites the JSONB column.
-
-    It **fails open**, in every direction: no row, no stamp, a stamp this code
-    cannot read, or a stamp ahead of this process's clock all mean "allow". A
-    fair-use guard that a cache outage, a schema drift or a clock skew could turn
-    into a refused save would be worse than the writes it exists to trim, and the
-    one clock it compares to is this request's own.
-    """
-    stamp = exam_window.parse_dt((row or {}).get("updated_at"))
-    if stamp is None:
-        return True
-    age = server_now - int(stamp.timestamp())
-    # A stamp in the future is skew, not evidence; only a *past* write inside the
-    # window is what this guard refuses.
-    return not (0 <= age < min_interval)
-
-
-#: Where a sitting's own order lives, inside `answers`. Reserved exactly as
-#: `_device_info`, `_flags` and `_timestamps` are: a paper is marked by question
-#: index, so a key that is not one is ignored everywhere the answers are read.
+# Internal answer metadata. Neither key represents a question or a pupil edit.
 DRAFT_REV_KEY = "_rev"
+DRAFT_SAVED_AT_KEY = "_draft_saved_at"
 
 
-def _stored_revision(row) -> int:
-    """The order the stored answers carry, or 0 when they carry none."""
+def _stored_draft_answers(row) -> dict:
     answers = (row or {}).get("answers")
     if isinstance(answers, str):
         try:
             answers = json.loads(answers)
         except (json.JSONDecodeError, TypeError):
-            answers = None
+            return {}
+    return answers if isinstance(answers, dict) else {}
+
+
+def _check_rate_limit(row, server_now, min_interval=5):
+    """Only successful answer writes restart this per-sitting limit.
+
+    Heartbeats and other status updates also move submissions.updated_at.
+    Instead use a server-only stamp stored atomically with the answers, in the
+    row all workers already read. No new query or schema change. An old draft
+    without this metadata gets one unthrottled write and is stamped from then on.
+    """
+    stamp = exam_window.parse_dt(_stored_draft_answers(row).get(DRAFT_SAVED_AT_KEY))
+    if stamp is None:
+        return True
+    age = server_now - int(stamp.timestamp())
+    return not (0 <= age < min_interval)
+
+
+def _stored_revision(row) -> int:
+    """The order the stored answers carry, or 0 when they carry none."""
     try:
-        return int((answers or {}).get(DRAFT_REV_KEY) or 0)
-    except (TypeError, ValueError, AttributeError):
+        return int(_stored_draft_answers(row).get(DRAFT_REV_KEY) or 0)
+    except (TypeError, ValueError):
         return 0
 
 
@@ -1179,13 +1163,13 @@ def _get_exam_cached(exam_id, supabase):
 def student_sync_draft():
     """Sync student draft — lightweight MCQ/text every 20s, canvas every 60s."""
     data = request.get_json(silent=True)
-    if not data:
-        return jsonify({"saved": True, "at": int(time.time())})
+    if not isinstance(data, dict):
+        return jsonify({"saved": False, "error": "invalid_draft"}), 400
     exam_id = data.get("exam_id")
     answers = data.get("answers", {})
     is_light = data.get("light", True)
-    if not exam_id:
-        return jsonify({"saved": True, "at": int(time.time())})
+    if not exam_id or not isinstance(answers, dict):
+        return jsonify({"saved": False, "error": "invalid_draft"}), 400
     # The throttle is decided further down, from the row this sync writes — the row
     # read it needs is one the merge below was going to make anyway. See
     # `_check_rate_limit`.
@@ -1211,11 +1195,11 @@ def student_sync_draft():
         allowed, _why = exam_sitting_allowed(_sb, _exam_check or {}, exam_id, g.user_id)
         if not allowed:
             current_app.logger.warning("sync-draft denied: exam %s user %s", exam_id, g.user_id)
-            return jsonify({"saved": True, "at": int(time.time()), "denied": True})
+            return jsonify({"saved": False, "at": int(time.time()), "denied": True})
     lock_key = f"sync:{g.user_id}:{exam_id}"
     rlock = _redis_lock(lock_key)
     if not rlock:
-        return jsonify({"saved": True, "at": int(time.time()), "busy": True})
+        return jsonify({"saved": False, "at": int(time.time()), "busy": True})
     server_now = int(time.time())
     # The stamp this sync writes into the row, from the same instant the next
     # request will be judged against — one clock, not two.
@@ -1256,14 +1240,14 @@ def student_sync_draft():
             current_app.logger.info(
                 "sync-draft dropped %d out-of-shape answer(s) for exam %s user %s: %s",
                 len(_dropped), exam_id, g.user_id, _dropped[:5])
-        existing = supabase.table("submissions").select("id,status,answers,started_at,updated_at").eq("exam_id", exam_id).eq("student_id", g.user_id).limit(1).execute().data
+        existing = supabase.table("submissions").select("id,status,answers,started_at").eq("exam_id", exam_id).eq("student_id", g.user_id).limit(1).execute().data
         if existing:
             sub = existing[0]
             if sub.get("status") in ("submitted", "graded", "published"):
                 current_app.logger.warning("sync-draft blocked: submission %s already %s", sub["id"], sub.get("status"))
-                return jsonify({"saved": True, "at": int(time.time()), "note": "already_submitted"})
+                return jsonify({"saved": False, "at": int(time.time()), "note": "already_submitted"})
             if not _check_rate_limit(sub, server_now, min_interval=10 if not is_light else 3):
-                return jsonify({"saved": True, "at": server_now, "throttled": True})
+                return jsonify({"saved": False, "at": server_now, "throttled": True})
             # ── The deadline, before anything is written ─────────────────────────
             # The server's clock decides, counted from the *stored* start and the
             # exam's own window — never from what the client claims. Past the
@@ -1323,15 +1307,12 @@ def student_sync_draft():
                                 answers[qk]["pages"][str(pk)]["canvas"] = canvasUrl
                     except Exception:
                         pass
-            # `updated_at` is written here as well as by the database's own trigger
-            # (`supabase/schema.sql`), so the stamp the next sync is judged by keeps
-            # moving even on a box where that trigger is missing. Where it exists it
-            # wins, with the database's `NOW()` — which only makes it more truthful.
             # The order this write leaves behind. The next sync must carry it (or
             # a later one), so an older payload replayed afterwards is refused.
             stored_rev = _next_revision(sub, incoming_rev)
             if isinstance(answers, dict):
                 answers[DRAFT_REV_KEY] = stored_rev
+                answers[DRAFT_SAVED_AT_KEY] = server_iso
             # No returned row is consumed. In particular, do not download the
             # merged PNG canvases again in the database's write response.
             supabase.table("submissions").update({
@@ -1389,6 +1370,7 @@ def student_sync_draft():
                     "recorded_at": int(time.time()),
                 }
                 answers[DRAFT_REV_KEY] = stored_rev
+                answers[DRAFT_SAVED_AT_KEY] = server_iso
             supabase.table("submissions").insert({
                 "exam_id": exam_id,
                 "student_id": g.user_id,
@@ -1409,6 +1391,8 @@ def student_sync_draft():
                 server_time_left = _left
     except Exception as e:
         current_app.logger.warning("sync-draft failed for exam %s user %s: %s", exam_id, g.user_id, str(e))
+        return jsonify({"saved": False, "at": server_now, "retryable": True,
+                        "error": "draft_write_failed"}), 503
     finally:
         _release_lock(rlock, lock_key)
     resp = {"saved": True, "at": server_now}
@@ -1420,37 +1404,76 @@ def student_sync_draft():
 
 
 @api_bp.route("/grade/auto-save/<submission_id>", methods=["POST"])
-@login_required
+@subscription_write_required
 @open_year_required("submission_id")
 def grade_auto_save(submission_id):
     """Auto-save teacher's in-progress grading."""
     data = request.get_json()
-    if not data:
-        return jsonify({"error": "No data"}), 400
+    if not isinstance(data, dict) or not isinstance(data.get("teacher_feedback"), dict):
+        return jsonify({"error": "Data koreksi tidak valid."}), 400
     supabase = get_supabase()
     # Verify ownership: submission must belong to an exam the user owns or is in their school
     role = g.get("user_role")
     if role not in ("guru", "admin_sekolah", "super_admin"):
         return jsonify({"error": "Forbidden"}), 403
-    sub_data = supabase.table("submissions").select("id, exam_id, answers, teacher_feedback").eq("id", submission_id).single().execute().data
+    sub_data = row_or_none(supabase.table("submissions")
+                           .select("id, exam_id, answers, teacher_feedback, status, is_published, penalty, student_id")
+                           .eq("id", submission_id).maybe_single().execute())
     if not sub_data:
         return jsonify({"error": "Submission tidak ditemukan"}), 404
     exam = supabase.table("exams").select("teacher_id, school_id").eq("id", sub_data["exam_id"]).single().execute().data
     if not exam:
         return jsonify({"error": "Exam tidak ditemukan"}), 404
-    if role == "guru" and exam.get("teacher_id") != g.user_id:
+    if not can_manage_exam(g.user_id, role, g.get("user_school_id"), exam):
         return jsonify({"error": "Forbidden"}), 403
-    if role == "admin_sekolah" and str(exam.get("school_id")) != str(g.get("user_school_id")):
-        return jsonify({"error": "Forbidden"}), 403
-    # Save teacher_feedback draft into submission
-    from app.services.essay_exchange import preserve_teacher_metadata
+    from app.services import essay_exchange, exam_scoring, grading_assist
+    from app.utils.kv_cache import cache_delete
 
-    feedback = preserve_teacher_metadata(sub_data, data.get("teacher_feedback"))
-    supabase.table("submissions") \
-        .update({"teacher_feedback": feedback}) \
-        .eq("id", submission_id) \
-        .execute()
-    return jsonify({"saved": True, "at": int(time.time())})
+    prior = sub_data.get("teacher_feedback")
+    revision = data.get("revision")
+    if sub_data.get("is_published") or sub_data["status"] not in ("submitted", "graded", "auto_graded"):
+        return jsonify(error="Simpan otomatis hanya tersedia sebelum hasil diterbitkan."), 409
+    if revision is not None and revision != essay_exchange.grading_revision(prior):
+        return jsonify(error="Koreksi berubah di tab lain. Periksa sebelum memuat ulang."), 409
+    feedback = essay_exchange.preserve_teacher_metadata(sub_data, data["teacher_feedback"])
+    if revision is not None:
+        scores = feedback.get("scores")
+        if not isinstance(scores, dict) or any(
+            type(mark) not in (float, int) or not 0 <= mark <= 100 for mark in scores.values()
+        ):
+            return jsonify(error="Nilai harus antara 0 dan 100 persen."), 422
+        loaded = exam_scoring.load_parts(supabase, sub_data["exam_id"])
+        if not loaded:
+            return jsonify(error="Skema nilai tidak tersedia; draf belum disimpan."), 503
+        _, parts = loaded
+        final, objective = exam_scoring.rescore({**sub_data, "teacher_feedback": feedback}, parts=parts)
+        changes = {"teacher_feedback": feedback, "final_score": final, "score": objective}
+    else:
+        # A tab from before this release still sends the old draft-only payload.
+        changes = {"teacher_feedback": feedback}
+    update = (supabase.table("submissions").update(changes)
+              .eq("id", submission_id).eq("status", sub_data["status"]))
+    update = (update.is_("penalty", "null") if sub_data.get("penalty") is None
+              else update.eq("penalty", sub_data["penalty"]))
+    update = (update.is_("is_published", "null") if sub_data.get("is_published") is None
+              else update.eq("is_published", sub_data["is_published"]))
+    update = (update.is_("teacher_feedback", "null") if prior is None
+              else update.eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
+    if not update.execute().data:
+        return jsonify(error="Koreksi berubah di tab lain. Periksa sebelum memuat ulang."), 409
+    if revision is not None:
+        if sub_data.get("student_id"):
+            cache_delete(f"dash:{sub_data['student_id']}")
+        old_scores = essay_exchange.mapping(essay_exchange.mapping(prior).get("scores"))
+        new_scores = feedback.get("scores", {})
+        for key in old_scores.keys() | new_scores.keys():
+            if old_scores.get(key) != new_scores.get(key):
+                try:
+                    grading_assist.record_score_change(
+                        supabase, submission_id, key, g.user_id, old_scores.get(key), new_scores.get(key))
+                except Exception:
+                    logger.exception("Could not audit autosaved grade")
+    return jsonify(saved=True, at=int(time.time()), revision=essay_exchange.grading_revision(feedback))
 
 
 @api_bp.route("/grade/batch", methods=["POST"])

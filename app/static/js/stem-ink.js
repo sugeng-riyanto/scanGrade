@@ -90,6 +90,9 @@
     function component() {
         return {
             mode: 'math',
+            structure: 'line',
+            second: '',
+            guessSecond: '',
             cells: Array.from({length: 12}, () => []),
             pointer: null,
             history: [],
@@ -97,12 +100,23 @@
             manual: false,
             draft: '',
             guess: '',
-            get unknown() { return this.draft.includes('□'); },
+            get splitInk() { return this.structure === 'fraction' || this.structure === 'power' || this.structure === 'subscript'; },
+            get unknown() { return this.draft.includes('□') || (this.splitInk && this.second.includes('□')); },
+            get notation() {
+                const a = this.draft.trim(), b = this.second.trim();
+                if (!a || this.unknown || (this.splitInk && !b)) return '';
+                if (this.structure === 'fraction') return '(' + a + ') / (' + b + ')';
+                if (this.structure === 'power') return '(' + a + ')^(' + b + ')';
+                if (this.structure === 'subscript') return '(' + a + ')_(' + b + ')';
+                if (this.structure === 'root') return '√(' + a + ')';
+                return a;
+            },
             guessLine(index) {
                 if (index === undefined) this.symbols = this.cells.map(recognize);
                 else this.symbols[index] = recognize(this.cells[index]);
-                this.guess = this.symbols.join('');
-                if (!this.manual) this.draft = this.guess;
+                this.guess = (this.splitInk ? this.symbols.slice(0, 6) : this.symbols).join('');
+                this.guessSecond = this.splitInk ? this.symbols.slice(6).join('') : '';
+                if (!this.manual) this.useGuess();
             },
             undoInk() {
                 if (this.pointer !== null || !this.history.length) return;
@@ -114,7 +128,7 @@
                 this.cells[index].forEach(stroke => this.drawInk(ctx, canvas, stroke));
                 this.guessLine(index);
             },
-            useGuess() { this.manual = false; this.draft = this.guess; },
+            useGuess() { this.manual = false; this.draft = this.guess; this.second = this.guessSecond; },
             addKey(key) { this.manual = true; this.draft = (this.draft + key).slice(0, 240); },
             wipe() {
                 this.pointer = null;
@@ -123,7 +137,9 @@
                 this.history = [];
                 this.symbols = Array(12).fill('');
                 this.guess = '';
+                this.guessSecond = '';
                 this.draft = '';
+                this.second = '';
                 this.$root.querySelectorAll('canvas').forEach(canvas => canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height));
             },
             inkPoint(event) {

@@ -10,6 +10,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.services import exam_media
 
+PAPER_PACKET = -1  # Whole-pupil packet; not an exam question index.
 MAX_IMAGES = 6
 MAX_BYTES = 4 * 1024 * 1024
 MAX_PIXELS = 20_000_000
@@ -69,8 +70,35 @@ def effective_transcript(image):
 
 def revision(image):
     # A stale browser form may not replace another teacher's correction.
-    serialized = json.dumps(image, ensure_ascii=False, sort_keys=True)
+    serialized = json.dumps({k: v for k, v in image.items() if k != "teacher_ink"},
+                            ensure_ascii=False, sort_keys=True)
     return sha256(serialized.encode("utf-8")).hexdigest()
+
+
+def apply_teacher_ink(photos, patches):
+    """Only bounded vector ink for existing immutable scoped photo references."""
+    if len(patches) > MAX_IMAGES or any(len(raw) > 110_000 for raw in patches):
+        raise ValueError("Anotasi foto terlalu besar.")
+    changes = {}
+    owned = {photo.get("path") for photo in photos}
+    for raw in patches:
+        patch = json.loads(raw)
+        if not isinstance(patch, dict) or not isinstance(patch.get("path"), str):
+            raise ValueError("Anotasi foto tidak valid.")
+        path, strokes = patch["path"], patch.get("strokes")
+        if (path not in owned or path in changes or not isinstance(strokes, list)
+                or len(strokes) > 60):
+            raise ValueError("Foto atau jumlah coretan tidak valid.")
+        for stroke in strokes:
+            if not isinstance(stroke, list) or not 1 <= len(stroke) <= 96:
+                raise ValueError("Coretan foto tidak valid.")
+            for point in stroke:
+                if (not isinstance(point, list) or len(point) != 2
+                        or any(type(n) is not int or not 0 <= n <= 1000 for n in point)):
+                    raise ValueError("Koordinat anotasi tidak valid.")
+        changes[path] = strokes
+    return [dict(photo, teacher_ink=changes[photo["path"]])
+            if photo.get("path") in changes else photo for photo in photos]
 
 
 def transcript_markdown(photos):
@@ -123,19 +151,21 @@ def store(supabase, exam, submission_id, index, files, choice="subject"):
     for file in files:
         raw, extension, content_type, image = _read(file)
         prepared.append((raw, extension, content_type, _ocr(image, languages, language)))
-    exam_media.ensure_bucket(supabase)
-    bucket = supabase.storage.from_(exam_media.MEDIA_BUCKET)
     prefix = _prefix(exam["id"], submission_id, index)
     saved = []
     try:
+        exam_media.ensure_bucket(supabase)
+        bucket = supabase.storage.from_(exam_media.MEDIA_BUCKET)
         for raw, extension, content_type, (transcript, status) in prepared:
             path = prefix + uuid4().hex + "." + extension
             bucket.upload(path, raw, {"content-type": content_type})
             saved.append({"path": path, "transcript": transcript, "ocr_language": language,
                           "ocr_status": status})
-    except Exception:
+    except Exception as exc:
+        import logging
         discard(supabase, saved)
-        raise
+        logging.getLogger(__name__).warning("Could not save photo to private paper storage", exc_info=True)
+        raise ValueError("Penyimpanan foto sedang tidak tersedia. Foto belum tersimpan; coba lagi.") from exc
     return saved
 
 
