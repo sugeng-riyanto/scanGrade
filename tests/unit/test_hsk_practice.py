@@ -33,7 +33,13 @@ for (let level = 0; level <= 5; level++) {
 assert.equal(hsk.normalize("NǏ hǎo"), "nihao");
 assert.equal(hsk.normalize("NÜ3"), "nv");
 assert.equal(hsk.normalize("lu:4"), "lv");
-const rows = hsk.parseTsv('\uFEFF' + fs.readFileSync('app/static/examples/hsk-practice.tsv', 'utf8').replace(/\n/g, '\r\n'));
+// Windows Git may already have checked out the sample with CRLF. Canonicalize
+// before producing either fixture so we actually test LF and CRLF, not CRCRLF.
+const sample = fs.readFileSync('app/static/examples/hsk-practice.tsv', 'utf8');
+const lf = sample.replace(/\r?\n/g, '\n');
+const rows = hsk.parseTsv(lf);
+assert.deepEqual(hsk.parseTsv('\uFEFF' + lf.replace(/\n/g, '\r\n')), rows);
+assert.deepEqual(hsk.parseTsv(sample), rows);
 assert.equal(rows.length, 6);
 assert.equal(hsk.lookup(rows, 1, 'NIHAO')[0].word, '你好');
 assert.equal(hsk.lookup(rows, 1, 'HALO')[0].word, '你好');
