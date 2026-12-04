@@ -2254,8 +2254,11 @@ def exam_detail(exam_id):
         if changed_classes or (not autosave and request.form.get("target_present")):
             roster_locked = (beginning is None or beginning <= datetime.now(timezone.utc)
                              or exam_management.has_sittings(supabase, exam_id))
-        if roster_locked and changed_classes and "class_ids" in request.form:
-            return _exam_save_refused(autosave, "Kelas peserta tidak dapat diubah setelah ujian dimulai.")
+        if roster_locked and changed_classes:
+            if "class_ids" in request.form or request.form.get("target_present"):
+                return _exam_save_refused(autosave, "Kelas peserta tidak dapat diubah setelah ujian dimulai.")
+            # An unrelated form can omit all class boxes. Preserve rather than clear.
+            data["class_ids"] = old_classes
     pending_publication = (publication if request.form.get("target_present")
                            and publication["is_published"] and not exam_row.get("is_published") else None)
     if pending_publication:
