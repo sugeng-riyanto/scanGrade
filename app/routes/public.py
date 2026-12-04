@@ -42,6 +42,11 @@ def loaderio_verify():
     return "loaderio-51ecf273210e88abe9f24d4eb2dba2a8", 200, {"Content-Type": "text/plain"}
 
 
+@public_bp.get("/latihan/mandarin")
+def mandarin_practice():
+    return render_template("hsk_practice.html")
+
+
 @public_bp.route("/pricing")
 def pricing():
     try:
