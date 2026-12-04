@@ -1,6 +1,7 @@
 """Private ScanMeet scheduling and lobby, isolated from Live Exam."""
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+from hmac import compare_digest
 from io import BytesIO
 import os
 from urllib.parse import unquote
@@ -12,6 +13,8 @@ from postgrest.exceptions import APIError
 from app.services import scanmeet_class_policy as policy
 from app.services import scanmeet_collaboration as collab
 from app.services import scanmeet_board as board
+from app.services import scanmeet_class_moderation as moderation
+from app.services.live_policy import participant_identity
 from app.utils.exam_window import parse_dt
 from app.services.scanmeet_class_media import issue_class_ticket, ready_for_admission
 from app.services.scanmeet_class_sfu import confirmed, dedicated_config
@@ -44,6 +47,12 @@ def board_enabled():
 
 def background_enabled():
     value = current_app.config.get("SCANMEET_BACKGROUND_ENABLED", os.environ.get("SCANMEET_BACKGROUND_ENABLED"))
+    return str(value).lower() in {"true", "yes", "on", "1"}
+
+
+def media_moderation_enabled():
+    value = current_app.config.get("SCANMEET_MEDIA_MODERATION_ENABLED",
+                                   os.environ.get("SCANMEET_MEDIA_MODERATION_ENABLED"))
     return str(value).lower() in {"true", "yes", "on", "1"}
 
 
@@ -248,6 +257,8 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
                            collaboration_on=can_connect and collaboration_enabled(),
                            board_on=can_connect and board_enabled(),
                            background_on=can_connect and background_enabled(),
+                           media_moderation_on=(can_connect and media_moderation_enabled()
+                               and actor.school_id == room["school_id"] and admission in {"host", "cohost"}),
                            upload_limit=collab.MAX_BYTES)
 
 
@@ -413,6 +424,60 @@ def _room_json(value, status=200):
     response.status_code = status
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@rooms_bp.post("/<uuid:room_id>/moderate-media")
+@_entry(detail=True)
+@csrf_required
+def moderate_media(db, actor, room, admission, lobby, manage, room_id):
+    if not media_moderation_enabled():
+        return _room_json({"error": "media_moderation_disabled"}, 404)
+    if actor.school_id != room["school_id"] or admission not in {"host", "cohost"}:
+        return _room_json({"error": "media_moderation_forbidden"}, 403)
+    if not ready_for_admission(room):
+        return _room_json({"error": "room_not_active"}, 409)
+    if request.content_length is None or request.content_length > 1024:
+        return _room_json({"error": "invalid_media_moderation"}, 413)
+    value = request.get_json(silent=True)
+    if not isinstance(value, dict) or set(value) != {"identity", "action"}:
+        return _room_json({"error": "invalid_media_moderation"}, 400)
+    identity, action = value["identity"], value["action"]
+    if (not isinstance(identity, str) or not moderation.IDENTITY.fullmatch(identity)
+            or not isinstance(action, str) or action not in moderation.ACTIONS):
+        return _room_json({"error": "invalid_media_moderation"}, 400)
+
+    settings = _media_configuration()
+    if settings is None:
+        return _room_json({"error": "media_unavailable"}, 503)
+    room_name = f"class-{room_id}"
+    try:
+        # Resolve the opaque media identity only against current admissions in
+        # this room. Never convert a browser-supplied UUID or track into authority.
+        admitted = _rows(db.table("scanmeet_class_lobby").select(LOBBY_FIELDS)
+                         .eq("room_id", str(room_id)).eq("status", "admitted")
+                         .order("user_id").limit(200))
+        target_lobby = next((row for row in admitted
+                             if compare_digest(identity, participant_identity(
+                                 settings, room_name, row["user_id"]))), None)
+        if (not target_lobby or target_lobby["user_id"] in {room["host_id"], actor.id}
+                or target_lobby["cohost_granted_at"]):
+            return _room_json({"error": "media_target_forbidden"}, 403)
+        target = _actor(db, target_lobby["user_id"])
+        if (target.school_id != room["school_id"]
+                or _role(db, room, target, _assignments(db, target), target_lobby) != "participant"):
+            return _room_json({"error": "media_target_forbidden"}, 403)
+        changed = moderation.ClassMediaModerator(current_app.config).mute_source(room_name, identity, action)
+    except APIError:
+        return _room_json({"error": "media_unavailable"}, 503)
+    except Exception as exc:
+        # Provider errors may carry user identifiers or transport details. Do
+        # not include request IDs, credentials, or raw upstream messages here.
+        from werkzeug.exceptions import HTTPException
+        if isinstance(exc, HTTPException):
+            raise
+        current_app.logger.warning("ScanMeet media moderation unavailable (%s)", type(exc).__name__)
+        return _room_json({"error": "media_unavailable"}, 503)
+    return _room_json({"status": "muted" if changed else "already_off"})
 
 
 def _publish_room_activity(db, actor, room_id, payload):
