@@ -1,1 +1,324 @@
-IiIiV2hhdCBhIHF1ZXN0aW9uIGlzIHdvcnRoLCBhbmQgdGhlIGFuc3dlciBhbiBlc3NheSBpcyBjb21wYXJlZCBhZ2FpbnN0LgoKYC90ZWFjaGVyL2V4YW1zLzxpZD4vYW5zd2VyLWtleXNgIHNhaWQsIGluIGl0cyBvd24gY29weSwgKiJLdW5jaSB0aXBlIHNvYWwgbGFpbgpkaWF0dXIgZGkgZWRpdG9yIHVqaWFuIiog4oCUIGFuZCBmb3IgYW4gZXNzYXkgdGhhdCB3YXMgbm90IHRydWU6IHRoZSBwYWdlIHJlbmRlcmVkCm5vbi1jaG9pY2UgcXVlc3Rpb25zIHJlYWQtb25seSwgYW5kIGFuIGVzc2F5LW9ubHkgcGFwZXIgZ290IGEgIm5vIG11bHRpcGxlIGNob2ljZSIKY2FyZCwgbm8gbWFya3MgY29udHJvbCwgYW5kIChiZWNhdXNlIHRoZSBTYXZlIGJ1dHRvbiBsaXZlZCBpbnNpZGUgdGhlIGNob2ljZQpicmFuY2gpIG5vIHdheSB0byBzYXZlIGFueXRoaW5nIGF0IGFsbC4KClR3byBmYWN0cyBtYWtlIHRoaXMgcGFnZSB0aGUgcmlnaHQgaG9tZSBmb3IgYm90aCBjb250cm9scy4gVGhlIG1hcmtzIGFyZSB0aGUKZGVub21pbmF0b3IgZXZlcnkgc2NvcmUgb24gdGhlIHBhcGVyIGlzIGRpdmlkZWQgYnksIHNvIGEgcXVlc3Rpb24ncyBrZXkgYW5kIGl0cwp3b3J0aCBhcmUgb25lIGRlY2lzaW9uLCBub3QgdHdvLiBBbmQgdGhlIGVzc2F5IHJlZmVyZW5jZSBiZWxvbmdzIGluCmBleGFtcy5xdWVzdGlvbl9ydWJyaWNzYCwgd2hpY2ggaXMgdGhlIGNvbHVtbiBgYWlfZ3JhZGluZ2AgYWxyZWFkeSBzZW5kcyB0byB0aGUKbW9kZWwgYXMgYHJ1YnJpY2Ag4oCUIGEga2V5IHR5cGVkIGhlcmUgaXMgYSBrZXkgdGhlIEFJIGlzIGdpdmVuIGFzIHRoZSB0aGluZyB0bwpjb21wYXJlIGFuIGFuc3dlciBhZ2FpbnN0LCB3aXRoIG5vIHNlY29uZCBwYXRoIHRvIGtlZXAgaW4gc3RlcC4KIiIiCmZyb20gX19mdXR1cmVfXyBpbXBvcnQgYW5ub3RhdGlvbnMKCmZyb20gaW8gaW1wb3J0IEJ5dGVzSU8KaW1wb3J0IGpzb24KaW1wb3J0IHJlCmZyb20gemlwZmlsZSBpbXBvcnQgWmlwRmlsZQpmcm9tIHR5cGVzIGltcG9ydCBTaW1wbGVOYW1lc3BhY2UKCmltcG9ydCBweXRlc3QKCkVYQU0gPSAiZXhhbS0xIgpURUFDSEVSID0gInRlYWNoZXItMSIKCgpjbGFzcyBfRmFrZVN1cGFiYXNlOgogICAgZGVmIF9faW5pdF9fKHNlbGYpOgogICAgICAgIHNlbGYudXBkYXRlcyA9IFtdCiAgICAgICAgc2VsZi53cml0ZV9yZXN1bHQgPSBbXQoKICAgIGRlZiB0YWJsZShzZWxmLCBuYW1lKToKICAgICAgICBmYWtlID0gc2VsZgoKICAgICAgICBjbGFzcyBfUXVlcnk6CiAgICAgICAgICAgIGRlZiBzZWxlY3Qoc2VsZiwgKl8pOgogICAgICAgICAgICAgICAgcmV0dXJuIHNlbGYKCiAgICAgICAgICAgIGRlZiBtYXliZV9zaW5nbGUoc2VsZik6CiAgICAgICAgICAgICAgICByZXR1cm4gc2VsZgoKICAgICAgICAgICAgZGVmIHVwZGF0ZShzZWxmLCBwYXlsb2FkKToKICAgICAgICAgICAgICAgIGZha2UudXBkYXRlcy5hcHBlbmQoZGljdChwYXlsb2FkKSkKICAgICAgICAgICAgICAgIHJldHVybiBzZWxmCgogICAgICAgICAgICBkZWYgZXEoc2VsZiwgKmEsICoqayk6CiAgICAgICAgICAgICAgICByZXR1cm4gc2VsZgoKICAgICAgICAgICAgZGVmIGxpbWl0KHNlbGYsIGNvdW50KToKICAgICAgICAgICAgICAgIGFzc2VydCBuYW1lID09ICJhbnN3ZXJfa2V5X3NoYXJlcyIgYW5kIGNvdW50ID09IDEKICAgICAgICAgICAgICAgIHJldHVybiBzZWxmCgogICAgICAgICAgICBkZWYgZXhlY3V0ZShzZWxmKToKICAgICAgICAgICAgICAgIHJldHVybiBTaW1wbGVOYW1lc3BhY2UoZGF0YT1bXSBpZiBuYW1lID09ICJhbnN3ZXJfa2V5X3NoYXJlcyIgZWxzZSBmYWtlLndyaXRlX3Jlc3VsdCkKCiAgICAgICAgcmV0dXJuIF9RdWVyeSgpCgoKZGVmIF9leGFtKCoqb3Zlcik6CiAgICByb3cgPSB7CiAgICAgICAgImlkIjogRVhBTSwKICAgICAgICAidGVhY2hlcl9pZCI6IFRFQUNIRVIsCiAgICAgICAgInNjaG9vbF9pZCI6ICJzY2hvb2wtMSIsCiAgICAgICAgInRpdGxlIjogIlVsYW5nYW4gRm90b3NpbnRlc2lzIiwKICAgICAgICAjIFF1ZXN0aW9uIDAgaXMgYSBjaG9pY2UgcXVlc3Rpb24gd2l0aCBhIGtleTsgMSBhbmQgMiBhcmUgZXNzYXlzIHdpdGggbm8KICAgICAgICAjIGtleSBhdCBhbGwg4oCUIHRoZSBzaGFwZSB0aGF0IGhhZCBubyBlZGl0b3IuCiAgICAgICAgInF1ZXN0aW9uX3R5cGVzIjoganNvbi5kdW1wcyh7IjAiOiAibWNxIiwgIjEiOiAiZXNzYXkiLCAiMiI6ICJlc3NheV90ZXh0In0pLAogICAgICAgICJhbnN3ZXJfa2V5IjoganNvbi5kdW1wcyh7IjAiOiAiQiJ9KSwKICAgICAgICAicXVlc3Rpb25fd2VpZ2h0cyI6IGpzb24uZHVtcHMoeyIwIjogMTAuMCwgIjEiOiAxNS4yfSksCiAgICAgICAgInF1ZXN0aW9uX3J1YnJpY3MiOiBqc29uLmR1bXBzKHsiMSI6ICJTZWJ1dGthbiBrbG9yb3BsYXMgZGFuIHRpZ2EgZmFrdG9yLiJ9KSwKICAgICAgICAidG90YWxfcXVlc3Rpb25zIjogMywKICAgIH0KICAgIHJvdy51cGRhdGUob3ZlcikKICAgIHJldHVybiByb3cKCgpAcHl0ZXN0LmZpeHR1cmUKZGVmIGVudihtb25rZXlwYXRjaCwgYXBwKToKICAgIGZyb20gYXBwLnJvdXRlcyBpbXBvcnQgdGVhY2hlciBhcyB0bW9kCiAgICBmcm9tIGFwcC51dGlscyBpbXBvcnQgYXV0aCBhcyBhdXRobW9kCiAgICBmcm9tIGFwcC5zZXJ2aWNlcyBpbXBvcnQgYWNhZGVtaWNfeWVhcgoKICAgIGZha2UgPSBfRmFrZVN1cGFiYXNlKCkKICAgIGV4YW0gPSBfZXhhbSgpCgogICAgbW9ua2V5cGF0Y2guc2V0YXR0cihhdXRobW9kLCAiX3Nlc3Npb25fZm9yIiwgbGFtYmRhIHRva2VuOiB7CiAgICAgICAgInVzZXJfaWQiOiBURUFDSEVSLCAiZW1haWwiOiAidEB4IiwgIm5hbWUiOiAidCIsICJyb2xlIjogImd1cnUiLAogICAgICAgICJzY2hvb2xfaWQiOiAic2Nob29sLTEiLCAic3RhdHVzIjogImFjdGl2ZSIsCiAgICB9KQogICAgbW9ua2V5cGF0Y2guc2V0YXR0cih0bW9kLCAiZ2V0X3N1cGFiYXNlIiwgbGFtYmRhOiBmYWtlKQogICAgbW9ua2V5cGF0Y2guc2V0YXR0cih0bW9kLCAiX2d1YXJkX2V4YW0iLCBsYW1iZGEgKmEsICoqazogKGV4YW0sIE5vbmUpKQogICAgbW9ua2V5cGF0Y2guc2V0YXR0cih0bW9kLCAiX3JlY2FsY3VsYXRlX3Njb3JlcyIsIGxhbWJkYSAqYSwgKiprOiBOb25lLCByYWlzaW5nPUZhbHNlKQogICAgbW9ua2V5cGF0Y2guc2V0YXR0cih0bW9kLCAiX2ludmFsaWRhdGVfdGVhY2hlcl9kYXNoYm9hcmQiLCBsYW1iZGEgKmEsICoqazogTm9uZSwKICAgICAgICAgICAgICAgICAgICAgICAgcmFpc2luZz1GYWxzZSkKICAgIG1vbmtleXBhdGNoLnNldGF0dHIoYWNhZGVtaWNfeWVhciwgInllYXJfb2ZfZXhhbSIsIGxhbWJkYSAqYSwgKiprOiAieWVhci0xIikKICAgIG1vbmtleXBhdGNoLnNldGF0dHIoYWNhZGVtaWNfeWVhciwgIndyaXRlX3JlZnVzYWwiLCBsYW1iZGEgKmEsICoqazogTm9uZSkKCiAgICBjbGllbnQgPSBhcHAudGVzdF9jbGllbnQoKQogICAgY2xpZW50LnNldF9jb29raWUoImFjY2Vzc190b2tlbiIsICJ0b2siKQogICAgd2l0aCBjbGllbnQuc2Vzc2lvbl90cmFuc2FjdGlvbigpIGFzIHNlc3M6CiAgICAgICAgc2Vzc1siX2NzcmZfdG9rZW4iXSA9ICJ0b2stY3NyZiIKICAgIGNsaWVudC5lbnZpcm9uX2Jhc2VbIkhUVFBfWF9DU1JGX1RPS0VOIl0gPSAidG9rLWNzcmYiCiAgICByZXR1cm4gY2xpZW50LCBmYWtlLCBleGFtCgoKZGVmIF9wb3N0KGNsaWVudCwgZGF0YSk6CiAgICByZXR1cm4gY2xpZW50LnBvc3QoZiIvdGVhY2hlci9leGFtcy97RVhBTX0vYW5zd2VyLWtleXMiLCBkYXRhPWRhdGEpCgoKIyDilIDilIAgbWFya3Mg4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSACgpjbGFzcyBUZXN0VGhlTWFya3M6CiAgICBkZWYgdGVzdF9hX3F1ZXN0aW9uX2dldHNfaXRzX293bl9tYXJrcyhzZWxmLCBlbnYpOgogICAgICAgIGNsaWVudCwgZmFrZSwgXyA9IGVudgogICAgICAgIHJlc3AgPSBfcG9zdChjbGllbnQsIHsicG9pbnRzXzEiOiAiMTIuNSJ9KQogICAgICAgIGFzc2VydCByZXNwLnN0YXR1c19jb2RlIGluICgzMDIsIDMwMykKICAgICAgICBhc3NlcnQgZmFrZS51cGRhdGVzLCAidGhlIG1hcmtzIGVkaXQgd3JvdGUgbm90aGluZyIKICAgICAgICB3ZWlnaHRzID0ganNvbi5sb2FkcyhmYWtlLnVwZGF0ZXNbMF1bInF1ZXN0aW9uX3dlaWdodHMiXSkKICAgICAgICBhc3NlcnQgd2VpZ2h0c1siMSJdID09IDEyLjUKICAgICAgICAjIFVudG91Y2hlZCBxdWVzdGlvbnMga2VlcCB3aGF0IHRoZXkgaGFkLgogICAgICAgIGFzc2VydCB3ZWlnaHRzWyIwIl0gPT0gMTAuMAoKICAgIGRlZiB0ZXN0X2FuX2VtcHR5X2JveF9jbGVhcnNfdGhlX21hcmtzKHNlbGYsIGVudik6CiAgICAgICAgY2xpZW50LCBmYWtlLCBfID0gZW52CiAgICAgICAgX3Bvc3QoY2xpZW50LCB7InBvaW50c18wIjogIiJ9KQogICAgICAgIHdlaWdodHMgPSBqc29uLmxvYWRzKGZha2UudXBkYXRlc1swXVsicXVlc3Rpb25fd2VpZ2h0cyJdKQogICAgICAgIGFzc2VydCAiMCIgbm90IGluIHdlaWdodHMsICJhbiBlbXB0aWVkIGJveCBoYXMgdG8gYmUgdGhlIGRlbGV0ZSBoYWxmIG9mIHRoZSBDUlVEIgoKICAgIGRlZiB0ZXN0X2Zpbml0ZV9tYXJrc19rZWVwX3ByZWNpc2lvbl9hbmRfaGF2ZV9ub19jZWlsaW5nKHNlbGYsIGVudik6CiAgICAgICAgY2xpZW50LCBmYWtlLCBfID0gZW52CiAgICAgICAgX3Bvc3QoY2xpZW50LCB7InBvaW50c18xIjogIjEwMDAuMDEyNSIsICJwb2ludHNfMCI6ICIwIn0pCiAgICAgICAgd2VpZ2h0cyA9IGpzb24ubG9hZHMoZmFrZS51cGRhdGVzWzBdWyJxdWVzdGlvbl93ZWlnaHRzIl0pCiAgICAgICAgYXNzZXJ0IHdlaWdodHNbIjEiXSA9PSAxMDAwLjAxMjUKICAgICAgICBhc3NlcnQgd2VpZ2h0c1siMCJdID09IDAKCiAgICBkZWYgdGVzdF9hdXRvc2F2ZV9hY2tub3dsZWRnZXNfb25seV92YWxpZF93cml0ZXMoc2VsZiwgZW52KToKICAgICAgICBjbGllbnQsIGZha2UsIF8gPSBlbnYKICAgICAgICBiYWQgPSBfcG9zdChjbGllbnQsIHsiYXV0b3NhdmUiOiAiMSIsICJwb2ludHNfMSI6ICJpbmYiLCAicG9pbnRzXzIiOiAiMiJ9KQogICAgICAgIGFzc2VydCBiYWQuc3RhdHVzX2NvZGUgPT0gNDIyCiAgICAgICAgYXNzZXJ0IG5vdCBmYWtlLnVwZGF0ZXMKICAgICAgICBzYXZlZCA9IF9wb3N0KGNsaWVudCwgeyJhdXRvc2F2ZSI6ICIxIiwgInBvaW50c18xIjogIjEuMjM0NTYifSkKICAgICAgICBhc3NlcnQgc2F2ZWQuZ2V0X2pzb24oKSA9PSB7Im9rIjogVHJ1ZSwgInJlY2FsY3VsYXRlZCI6IFRydWV9CiAgICAgICAgYXNzZXJ0IGpzb24ubG9hZHMoZmFrZS51cGRhdGVzWzBdWyJxdWVzdGlvbl93ZWlnaHRzIl0pWyIxIl0gPT0gMS4yMzQ1NgoKICAgIGRlZiB0ZXN0X2FfY29tbWFfZGVjaW1hbF9pc19yZWFkKHNlbGYsIGVudik6CiAgICAgICAgIiIiQW4gSW5kb25lc2lhbiBrZXlib2FyZCB3cml0ZXMgMTIsNSBhbmQgdGhlIGJyb3dzZXIgcG9zdHMgaXQgdmVyYmF0aW0uIiIiCiAgICAgICAgY2xpZW50LCBmYWtlLCBfID0gZW52CiAgICAgICAgX3Bvc3QoY2xpZW50LCB7InBvaW50c18yIjogIjcsMjUifSkKICAgICAgICBhc3NlcnQganNvbi5sb2FkcyhmYWtlLnVwZGF0ZXNbMF1bInF1ZXN0aW9uX3dlaWdodHMiXSlbIjIiXSA9PSA3LjI1CgogICAgZGVmIHRlc3Rfc2F2aW5nX3RoZV9zYW1lX21hcmtzX3dyaXRlc19ub3RoaW5nKHNlbGYsIGVudik6CiAgICAgICAgY2xpZW50LCBmYWtlLCBfID0gZW52CiAgICAgICAgX3Bvc3QoY2xpZW50LCB7InBvaW50c18xIjogIjE1LjIiLCAicG9pbnRzXzAiOiAiMTAifSkKICAgICAgICBhc3NlcnQgZmFrZS51cGRhdGVzID09IFtdCgoKIyDilIDilIAgdGhlIGVzc2F5IHJlZmVyZW5jZSBrZXkg4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSACgpjbGFzcyBUZXN0VGhlRXNzYXlSZWZlcmVuY2U6CiAgICBkZWYgdGVzdF90aGVfcmVmZXJlbmNlX2lzX3N0b3JlZF93aGVyZV90aGVfYWlfcmVhZHNfaXQoc2VsZiwgZW52KToKICAgICAgICBjbGllbnQsIGZha2UsIF8gPSBlbnYKICAgICAgICBfcG9zdChjbGllbnQsIHsicmVma2V5XzIiOiAiS2xvcm9wbGFzOyBjYWhheWEsIENPMiwgc3VodS4ifSkKICAgICAgICBhc3NlcnQgZmFrZS51cGRhdGVzLCAidGhlIHJlZmVyZW5jZSBrZXkgd3JvdGUgbm90aGluZyIKICAgICAgICBydWJyaWNzID0ganNvbi5sb2FkcyhmYWtlLnVwZGF0ZXNbMF1bInF1ZXN0aW9uX3J1YnJpY3MiXSkKICAgICAgICBhc3NlcnQgcnVicmljc1siMiJdID09ICJLbG9yb3BsYXM7IGNhaGF5YSwgQ08yLCBzdWh1LiIKICAgICAgICAjIFRoZSBleGlzdGluZyBvbmUgaXMga2VwdCwgbm90IHJlcGxhY2VkIGJ5IHRoZSBlZGl0IG9mIGFub3RoZXIgcXVlc3Rpb24uCiAgICAgICAgYXNzZXJ0IHJ1YnJpY3NbIjEiXSA9PSAiU2VidXRrYW4ga2xvcm9wbGFzIGRhbiB0aWdhIGZha3Rvci4iCgogICAgZGVmIHRlc3RfY2xlYXJpbmdfdGhlX3JlZmVyZW5jZV9yZW1vdmVzX2l0KHNlbGYsIGVudik6CiAgICAgICAgY2xpZW50LCBmYWtlLCBfID0gZW52CiAgICAgICAgX3Bvc3QoY2xpZW50LCB7InJlZmtleV8xIjogIiAgICJ9KQogICAgICAgIGFzc2VydCAiMSIgbm90IGluIGpzb24ubG9hZHMoZmFrZS51cGRhdGVzWzBdWyJxdWVzdGlvbl9ydWJyaWNzIl0pCgogICAgZGVmIHRlc3RfaXRfbGFuZHNfaW5fdGhlX2NvbHVtbl9haV9ncmFkaW5nX3Bhc3Nlc19hc190aGVfcnVicmljKHNlbGYpOgogICAgICAgICIiIlRoZSBjbGFpbSB0aGUgcGFnZSBtYWtlcywgY2hlY2tlZCBhZ2FpbnN0IHRoZSBncmFkZXIgcmF0aGVyIHRoYW4gc3RhdGVkLgoKICAgICAgICBUaGUgYm94IHdyaXRlcyBgZXhhbXMucXVlc3Rpb25fcnVicmljc2AsIGFuZCB0aGF0IHN0YXlzIGEgY2xhaW0gb24gdGhlIHBhZ2UKICAgICAgICB1bnRpbCB0aGUgZ3JhZGVyIGlzIHNob3duIHJlYWRpbmcgdGhlIHNhbWUgY29sdW1uIGFuZCBoYW5kaW5nIGl0IG9uIGFzIHRoZQogICAgICAgIHJ1YnJpYy4gVGhlIGJlaGF2aW91cmFsIGhhbGYg4oCUIHRoZSB0ZWFjaGVyJ3Mgd29yZHMgYXJlIHRoZSBydWJyaWMgdGhhdCBpcwogICAgICAgIHNlbnQg4oCUIGlzIGluIGB0ZXN0X2FpX2Vzc2F5X2dyYWRpbmdgOyB0aGlzIGlzIHRoZSBvdGhlciBoYWxmLCB0aGF0IHRoZSBidWxrCiAgICAgICAgcGF0aCdzIHJ1YnJpYyAqY29tZXMgZnJvbSogdGhhdCBjb2x1bW4gYW5kIGlzIGZldGNoZWQgd2l0aCB0aGUgcmVzdCBvZiB0aGUKICAgICAgICBleGFtLCBiZWNhdXNlIFBvc3RnUkVTVCBhbnN3ZXJzIGEgY29sdW1uIGxlZnQgb3V0IG9mIGEgc2VsZWN0IHdpdGggbm90aGluZwogICAgICAgIHJhdGhlciB0aGFuIGFuIGVycm9yLgogICAgICAgICIiIgogICAgICAgIGZyb20gcGF0aGxpYiBpbXBvcnQgUGF0aAogICAgICAgIHNyYyA9IFBhdGgoImFwcC9zZXJ2aWNlcy9haV9ncmFkaW5nLnB5IikucmVhZF90ZXh0KGVuY29kaW5nPSJ1dGYtOCIpCiAgICAgICAgYXNzZXJ0ICdleGFtLmdldCgicXVlc3Rpb25fcnVicmljcyInIGluIHNyYywgKAogICAgICAgICAgICAidGhlIGJ1bGsgcGF0aCBubyBsb25nZXIgcmVhZHMgdGhlIGNvbHVtbiB0aGUgcGFnZSB3cml0ZXMiKQogICAgICAgIGFzc2VydCAicnVicmljPXJ1YnJpYyIgaW4gc3JjLCAoCiAgICAgICAgICAgICJ0aGUgcnVicmljIGlzIHJlYWQgYnV0IG5vdCBoYW5kZWQgdG8gdGhlIGdyYWRpbmcgY2FsbCIpCiAgICAgICAgZmV0Y2hlZCA9IFtjaHVuayBmb3IgY2h1bmsgaW4gc3JjLnNwbGl0KCIuc2VsZWN0KCIpCiAgICAgICAgICAgICAgICAgICBpZiAicXVlc3Rpb25fcnVicmljcyIgaW4gY2h1bmtbOjIwMF1dCiAgICAgICAgYXNzZXJ0IGZldGNoZWQsICgKICAgICAgICAgICAgInRoZSBydWJyaWMgY29sdW1uIGlzIHJlYWQgYnV0IG5ldmVyIHNlbGVjdGVkIOKAlCBhbiB1bnNlbGVjdGVkIGNvbHVtbiAiCiAgICAgICAgICAgICJjb21lcyBiYWNrIGFzIG5vdGhpbmcsIHNvIGV2ZXJ5IHJlZmVyZW5jZSB3b3VsZCBncmFkZSBhcyBlbXB0eSIpCgoKIyDilIDilIAgdGhlIHBhZ2Ug4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSA4pSACgpjbGFzcyBUZXN0VGhlUGFnZToKICAgIGRlZiB0ZXN0X2V2ZXJ5X3F1ZXN0aW9uX2dldHNfYV9tYXJrc19ib3goc2VsZiwgZW52KToKICAgICAgICBjbGllbnQsIF9mYWtlLCBfID0gZW52CiAgICAgICAgaHRtbCA9IGNsaWVudC5nZXQoZiIvdGVhY2hlci9leGFtcy97RVhBTX0vYW5zd2VyLWtleXMiKS5nZXRfZGF0YShhc190ZXh0PVRydWUpCiAgICAgICAgZm9yIGluZGV4IGluICgiMCIsICIxIiwgIjIiKToKICAgICAgICAgICAgYXNzZXJ0IGYnbmFtZT0icG9pbnRzX3tpbmRleH0iJyBpbiBodG1sLCBmInF1ZXN0aW9uIHtpbmRleH0gaGFzIG5vIG1hcmtzIGJveCIKCiAgICBkZWYgdGVzdF9hbl9lc3NheV9nZXRzX2FfcmVmZXJlbmNlX2JveChzZWxmLCBlbnYpOgogICAgICAgIGNsaWVudCwgX2Zha2UsIF8gPSBlbnYKICAgICAgICBodG1sID0gY2xpZW50LmdldChmIi90ZWFjaGVyL2V4YW1zL3tFWEFNfS9hbnN3ZXIta2V5cyIpLmdldF9kYXRhKGFzX3RleHQ9VHJ1ZSkKICAgICAgICBhc3NlcnQgJ25hbWU9InJlZmtleV8xIicgaW4gaHRtbCBhbmQgJ25hbWU9InJlZmtleV8yIicgaW4gaHRtbAogICAgICAgIGFzc2VydCAiU2VidXRrYW4ga2xvcm9wbGFzIGRhbiB0aWdhIGZha3Rvci4iIGluIGh0bWwsICJ0aGUgc3RvcmVkIGtleSBpcyBub3Qgc2hvd24iCgogICAgZGVmIHRlc3RfYW5fZXNzYXlfb25seV9wYXBlcl9zdGlsbF9oYXNfYV9zYXZlX2J1dHRvbihzZWxmLCBtb25rZXlwYXRjaCwgYXBwKToKICAgICAgICBmcm9tIGFwcC5yb3V0ZXMgaW1wb3J0IHRlYWNoZXIgYXMgdG1vZAogICAgICAgIGZyb20gYXBwLnV0aWxzIGltcG9ydCBhdXRoIGFzIGF1dGhtb2QKICAgICAgICBmcm9tIGFwcC5zZXJ2aWNlcyBpbXBvcnQgYWNhZGVtaWNfeWVhcgoKICAgICAgICBmYWtlID0gX0Zha2VTdXBhYmFzZSgpCiAgICAgICAgZXhhbSA9IF9leGFtKHF1ZXN0aW9uX3R5cGVzPWpzb24uZHVtcHMoeyIwIjogImVzc2F5IiwgIjEiOiAiZXNzYXlfdGV4dCJ9KSwKICAgICAgICAgICAgICAgICAgICAgYW5zd2VyX2tleT1qc29uLmR1bXBzKHt9KSwgdG90YWxfcXVlc3Rpb25zPTIsCiAgICAgICAgICAgICAgICAgICAgIHF1ZXN0aW9uX3dlaWdodHM9anNvbi5kdW1wcyh7fSksIHF1ZXN0aW9uX3J1YnJpY3M9anNvbi5kdW1wcyh7fSkpCiAgICAgICAgbW9ua2V5cGF0Y2guc2V0YXR0cihhdXRobW9kLCAiX3Nlc3Npb25fZm9yIiwgbGFtYmRhIHRva2VuOiB7CiAgICAgICAgICAgICJ1c2VyX2lkIjogVEVBQ0hFUiwgImVtYWlsIjogInRAeCIsICJuYW1lIjogInQiLCAicm9sZSI6ICJndXJ1IiwKICAgICAgICAgICAgInNjaG9vbF9pZCI6ICJzY2hvb2wtMSIsICJzdGF0dXMiOiAiYWN0aXZlIn0pCiAgICAgICAgbW9ua2V5cGF0Y2guc2V0YXR0cih0bW9kLCAiZ2V0X3N1cGFiYXNlIiwgbGFtYmRhOiBmYWtlKQogICAgICAgIG1vbmtleXBhdGNoLnNldGF0dHIodG1vZCwgIl9ndWFyZF9leGFtIiwgbGFtYmRhICphLCAqKms6IChleGFtLCBOb25lKSkKICAgICAgICBtb25rZXlwYXRjaC5zZXRhdHRyKHRtb2QsICJfcmVjYWxjdWxhdGVfc2NvcmVzIiwgbGFtYmRhICphLCAqKms6IE5vbmUsIHJhaXNpbmc9RmFsc2UpCiAgICAgICAgbW9ua2V5cGF0Y2guc2V0YXR0cih0bW9kLCAiX2ludmFsaWRhdGVfdGVhY2hlcl9kYXNoYm9hcmQiLCBsYW1iZGEgKmEsICoqazogTm9uZSwKICAgICAgICAgICAgICAgICAgICAgICAgICAgIHJhaXNpbmc9RmFsc2UpCiAgICAgICAgbW9ua2V5cGF0Y2guc2V0YXR0cihhY2FkZW1pY195ZWFyLCAieWVhcl9vZl9leGFtIiwgbGFtYmRhICphLCAqKms6ICJ5ZWFyLTEiKQogICAgICAgIG1vbmtleXBhdGNoLnNldGF0dHIoYWNhZGVtaWNfeWVhciwgIndyaXRlX3JlZnVzYWwiLCBsYW1iZGEgKmEsICoqazogTm9uZSkKICAgICAgICBjbGllbnQgPSBhcHAudGVzdF9jbGllbnQoKQogICAgICAgIGNsaWVudC5zZXRfY29va2llKCJhY2Nlc3NfdG9rZW4iLCAidG9rIikKCiAgICAgICAgaHRtbCA9IGNsaWVudC5nZXQoZiIvdGVhY2hlci9leGFtcy97RVhBTX0vYW5zd2VyLWtleXMiKS5nZXRfZGF0YShhc190ZXh0PVRydWUpCgogICAgICAgIGFzc2VydCAnbmFtZT0icmVma2V5XzAiJyBpbiBodG1sCiAgICAgICAgYXNzZXJ0ICdmb3JtPSJhbnN3ZXItZm9ybSIgdHlwZT0ic3VibWl0IicgaW4gaHRtbCwgKAogICAgICAgICAgICAiYW4gYWxsLWVzc2F5IHBhcGVyIGhhcyBubyBzYXZlIGJ1dHRvbiDigJQgaXQgdXNlZCB0byBsaXZlIGluc2lkZSB0aGUgIgogICAgICAgICAgICAibXVsdGlwbGUtY2hvaWNlIGJyYW5jaCIpCiAgICAgICAgYXNzZXJ0ICJObyBtdWx0aXBsZS1jaG9pY2UgcXVlc3Rpb25zIiBpbiBodG1sCgoKZGVmIHRlc3Rfd29ya2Jvb2tfcHJldmlld190aGVuX2FwcGx5X3JldXNlc19rZXlfcmVzY29yaW5nKGVudiwgbW9ua2V5cGF0Y2gpOgogICAgZnJvbSBvcGVucHl4bCBpbXBvcnQgbG9hZF93b3JrYm9vawogICAgZnJvbSBhcHAucm91dGVzIGltcG9ydCB0ZWFjaGVyCgogICAgY2xpZW50LCBmYWtlLCBleGFtID0gZW52CiAgICBleGFtWyJ1cGRhdGVkX2F0Il0gPSAiMjAyNi0xMS0yOVQwOTowMDowMCswMDowMCIKICAgIHJlc2NvcmVkID0gW10KICAgIGludmFsaWRhdGVkID0gW10KICAgIGZha2Uud3JpdGVfcmVzdWx0ID0gW3siaWQiOiBFWEFNfV0KICAgIG1vbmtleXBhdGNoLnNldGF0dHIodGVhY2hlciwgIl9yZWNhbGN1bGF0ZV9zY29yZXMiLCByZXNjb3JlZC5hcHBlbmQpCiAgICBtb25rZXlwYXRjaC5zZXRhdHRyKHRlYWNoZXIsICJfaW52YWxpZGF0ZV90ZWFjaGVyX2Rhc2hib2FyZCIsIGludmFsaWRhdGVkLmFwcGVuZCkKCiAgICB1cmwgPSBmIi90ZWFjaGVyL2V4YW1zL3tFWEFNfS9hbnN3ZXIta2V5cyIKICAgIHRlbXBsYXRlID0gY2xpZW50LmdldCh1cmwgKyAiP2Rvd25sb2FkPXhsc3gtdGVtcGxhdGUmbGFuZ3VhZ2U9ZW4iKQogICAgYXNzZXJ0IHRlbXBsYXRlLnN0YXR1c19jb2RlID09IDIwMAogICAgYXNzZXJ0IHRlbXBsYXRlLmNhY2hlX2NvbnRyb2wubm9fc3RvcmUKICAgIGFzc2VydCAiQW5zd2VyX0tleV9UZW1wbGF0ZS54bHN4IiBpbiB0ZW1wbGF0ZS5oZWFkZXJzWyJDb250ZW50LURpc3Bvc2l0aW9uIl0KICAgIGRpcmVjdF9ib29rID0gbG9hZF93b3JrYm9vayhCeXRlc0lPKHRlbXBsYXRlLmRhdGEpKQogICAgcGFja2FnZSA9IGNsaWVudC5nZXQodXJsICsgIj9kb3dubG9hZD14bHN4LXBhY2thZ2UiKQogICAgYXNzZXJ0IHBhY2thZ2Uuc3RhdHVzX2NvZGUgPT0gMjAwCiAgICBhc3NlcnQgcGFja2FnZS5jYWNoZV9jb250cm9sLm5vX3N0b3JlCiAgICB3aXRoIFppcEZpbGUoQnl0ZXNJTyhwYWNrYWdlLmRhdGEpKSBhcyBhcmNoaXZlOgogICAgICAgIGJvb2sgPSBsb2FkX3dvcmtib29rKEJ5dGVzSU8oYXJjaGl2ZS5yZWFkKCJUZW1wbGF0ZV9LdW5jaS54bHN4IikpKQogICAgYXNzZXJ0IGxpc3QoZGlyZWN0X2Jvb2suYWN0aXZlLnZhbHVlcylbMTpdID09IGxpc3QoYm9vay5hY3RpdmUudmFsdWVzKVsxOl0KICAgIGJvb2suYWN0aXZlWyJFMiJdID0gIkMiCiAgICBib29rLmFjdGl2ZVsiRTQiXSA9ICJKYXdhYmFuIGFjdWFuIGJhcnUiCiAgICB1cGxvYWQgPSBCeXRlc0lPKCkKICAgIGJvb2suc2F2ZSh1cGxvYWQpCiAgICB1cGxvYWQuc2VlaygwKQoKICAgIHByZXZpZXcgPSBfcG9zdChjbGllbnQsIHsieGxzeF9hY3Rpb24iOiAicHJldmlldyIsICJ3b3JrYm9vayI6ICh1cGxvYWQsICJrdW5jaS54bHN4Iil9KQogICAgYXNzZXJ0IHByZXZpZXcuc3RhdHVzX2NvZGUgPT0gMjAwCiAgICBhc3NlcnQgbm90IGZha2UudXBkYXRlcyBhbmQgbm90IHJlc2NvcmVkIGFuZCBub3QgaW52YWxpZGF0ZWQKICAgIGFzc2VydCAiSmF3YWJhbiBhY3VhbiBiYXJ1IiBpbiBwcmV2aWV3LnRleHQKICAgIHRpY2tldCA9IHJlLnNlYXJjaChyJ25hbWU9InRpY2tldCIgdmFsdWU9IihbXiJdKykiJywgcHJldmlldy50ZXh0KS5ncm91cCgxKQoKICAgIHNhdmVkID0gX3Bvc3QoY2xpZW50LCB7Inhsc3hfYWN0aW9uIjogImFwcGx5IiwgInRpY2tldCI6IHRpY2tldH0pCiAgICBhc3NlcnQgc2F2ZWQuc3RhdHVzX2NvZGUgPT0gMzAyCiAgICBhc3NlcnQgcmVzY29yZWQgPT0gW0VYQU1dCiAgICBhc3NlcnQgaW52YWxpZGF0ZWQgPT0gW1RFQUNIRVJdCiAgICBhc3NlcnQganNvbi5sb2FkcyhmYWtlLnVwZGF0ZXNbMF1bImFuc3dlcl9rZXkiXSkgPT0geyIwIjogIkMifQogICAgYXNzZXJ0IGpzb24ubG9hZHMoZmFrZS51cGRhdGVzWzBdWyJxdWVzdGlvbl9ydWJyaWNzIl0pID09IHsKICAgICAgICAiMSI6ICJTZWJ1dGthbiBrbG9yb3BsYXMgZGFuIHRpZ2EgZmFrdG9yLiIsICIyIjogIkphd2FiYW4gYWN1YW4gYmFydSIsCiAgICB9CiAgICBhc3NlcnQgInF1ZXN0aW9uX3dlaWdodHMiIG5vdCBpbiBmYWtlLnVwZGF0ZXNbMF0KCiAgICAjIFNpbXVsYXRlIHRoZSBwZXJzaXN0ZWQgcm93IHJldHVybmVkIGJ5IHRoZSBndWFyZCBvbiB0aGUgbmV4dCByZXF1ZXN0LgogICAgZXhhbS51cGRhdGUoZmFrZS51cGRhdGVzWzBdKQogICAgcmVwb3J0ID0gY2xpZW50LmdldCh1cmwgKyAiP2Rvd25sb2FkPXNhdmVkLXhsc3giKQogICAgYXNzZXJ0IHJlcG9ydC5zdGF0dXNfY29kZSA9PSAyMDAKICAgIGFzc2VydCByZXBvcnQuY2FjaGVfY29udHJvbC5wcml2YXRlIGFuZCByZXBvcnQuY2FjaGVfY29udHJvbC5ub19zdG9yZQogICAgYXNzZXJ0ICJTb2FsX2Rhbl9KYXdhYmFuXyIgaW4gcmVwb3J0LmhlYWRlcnNbIkNvbnRlbnQtRGlzcG9zaXRpb24iXQogICAgYW5zd2VycyA9IGxvYWRfd29ya2Jvb2soQnl0ZXNJTyhyZXBvcnQuZGF0YSkpLmFjdGl2ZQogICAgYXNzZXJ0IGFuc3dlcnNbIkUzIl0udmFsdWUgPT0gIkMiCiAgICBhc3NlcnQgYW5zd2Vyc1siRTUiXS52YWx1ZSA9PSAiSmF3YWJhbiBhY3VhbiBiYXJ1IgogICAgbWFya2Rvd24gPSBjbGllbnQuZ2V0KHVybCArICI/ZG93bmxvYWQ9c2F2ZWQtbWQiKQogICAgYXNzZXJ0IG1hcmtkb3duLnN0YXR1c19jb2RlID09IDIwMAogICAgYXNzZXJ0IG1hcmtkb3duLm1pbWV0eXBlID09ICJ0ZXh0L21hcmtkb3duIgogICAgYXNzZXJ0IG1hcmtkb3duLmNhY2hlX2NvbnRyb2wubm9fc3RvcmUKICAgIGFzc2VydCAiIyMjIEphd2FiYW4gM1xuXG5KYXdhYmFuIGFjdWFuIGJhcnUiIGluIG1hcmtkb3duLnRleHQKCiAgICBleGFtWyJxdWVzdGlvbl90ZXh0cyJdID0geyIwIjogIlNvYWwgYmVydWJhaC4ifQogICAgX3Bvc3QoY2xpZW50LCB7Inhsc3hfYWN0aW9uIjogImFwcGx5IiwgInRpY2tldCI6IHRpY2tldH0pCiAgICBhc3NlcnQgbGVuKGZha2UudXBkYXRlcykgPT0gMSBhbmQgcmVzY29yZWQgPT0gW0VYQU1dCiAgICBhc3NlcnQgaW52YWxpZGF0ZWQgPT0gW1RFQUNIRVJdCgoKZGVmIHRlc3RfbWFudWFsX2tleV9zYXZlX2ludmFsaWRhdGVzX3RlYWNoZXJfZGFzaGJvYXJkX29ubHlfb25fY2hhbmdlKGVudiwgbW9ua2V5cGF0Y2gpOgogICAgZnJvbSBhcHAucm91dGVzIGltcG9ydCB0ZWFjaGVyCgogICAgY2xpZW50LCBfLCBfID0gZW52CiAgICBpbnZhbGlkYXRlZCA9IFtdCiAgICBtb25rZXlwYXRjaC5zZXRhdHRyKHRlYWNoZXIsICJfaW52YWxpZGF0ZV90ZWFjaGVyX2Rhc2hib2FyZCIsIGludmFsaWRhdGVkLmFwcGVuZCkKCiAgICBfcG9zdChjbGllbnQsIHsiYW5zd2VyX2tleSI6ICd7IjAiOiAiQiJ9J30pCiAgICBhc3NlcnQgbm90IGludmFsaWRhdGVkCiAgICBfcG9zdChjbGllbnQsIHsiYW5zd2VyX2tleSI6ICd7IjAiOiAiQyJ9J30pCiAgICBhc3NlcnQgaW52YWxpZGF0ZWQgPT0gW1RFQUNIRVJdCg==
+"""What a question is worth, and the answer an essay is compared against.
+
+`/teacher/exams/<id>/answer-keys` said, in its own copy, *"Kunci tipe soal lain
+diatur di editor ujian"* — and for an essay that was not true: the page rendered
+non-choice questions read-only, and an essay-only paper got a "no multiple choice"
+card, no marks control, and (because the Save button lived inside the choice
+branch) no way to save anything at all.
+
+Two facts make this page the right home for both controls. The marks are the
+denominator every score on the paper is divided by, so a question's key and its
+worth are one decision, not two. And the essay reference belongs in
+`exams.question_rubrics`, which is the column `ai_grading` already sends to the
+model as `rubric` — a key typed here is a key the AI is given as the thing to
+compare an answer against, with no second path to keep in step.
+"""
+from __future__ import annotations
+
+from io import BytesIO
+import json
+import re
+from zipfile import ZipFile
+from types import SimpleNamespace
+
+import pytest
+
+EXAM = "exam-1"
+TEACHER = "teacher-1"
+
+
+class _FakeSupabase:
+    def __init__(self):
+        self.updates = []
+        self.write_result = []
+
+    def table(self, name):
+        fake = self
+
+        class _Query:
+            def select(self, *_):
+                return self
+
+            def maybe_single(self):
+                return self
+
+            def update(self, payload):
+                fake.updates.append(dict(payload))
+                return self
+
+            def eq(self, *a, **k):
+                return self
+
+            def limit(self, count):
+                assert name == "answer_key_shares" and count == 1
+                return self
+
+            def execute(self):
+                return SimpleNamespace(data=[] if name == "answer_key_shares" else fake.write_result)
+
+        return _Query()
+
+
+def _exam(**over):
+    row = {
+        "id": EXAM,
+        "teacher_id": TEACHER,
+        "school_id": "school-1",
+        "title": "Ulangan Fotosintesis",
+        # Question 0 is a choice question with a key; 1 and 2 are essays with no
+        # key at all — the shape that had no editor.
+        "question_types": json.dumps({"0": "mcq", "1": "essay", "2": "essay_text"}),
+        "answer_key": json.dumps({"0": "B"}),
+        "question_weights": json.dumps({"0": 10.0, "1": 15.2}),
+        "question_rubrics": json.dumps({"1": "Sebutkan kloroplas dan tiga faktor."}),
+        "total_questions": 3,
+    }
+    row.update(over)
+    return row
+
+
+@pytest.fixture
+def env(monkeypatch, app):
+    from app.routes import teacher as tmod
+    from app.utils import auth as authmod
+    from app.services import academic_year
+
+    fake = _FakeSupabase()
+    exam = _exam()
+
+    monkeypatch.setattr(authmod, "_session_for", lambda token: {
+        "user_id": TEACHER, "email": "t@x", "name": "t", "role": "guru",
+        "school_id": "school-1", "status": "active",
+    })
+    monkeypatch.setattr(tmod, "get_supabase", lambda: fake)
+    monkeypatch.setattr(tmod, "_guard_exam", lambda *a, **k: (exam, None))
+    monkeypatch.setattr(tmod, "_recalculate_scores", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(tmod, "_invalidate_teacher_dashboard", lambda *a, **k: None,
+                        raising=False)
+    monkeypatch.setattr(academic_year, "year_of_exam", lambda *a, **k: "year-1")
+    monkeypatch.setattr(academic_year, "write_refusal", lambda *a, **k: None)
+
+    client = app.test_client()
+    client.set_cookie("access_token", "tok")
+    with client.session_transaction() as sess:
+        sess["_csrf_token"] = "tok-csrf"
+    client.environ_base["HTTP_X_CSRF_TOKEN"] = "tok-csrf"
+    return client, fake, exam
+
+
+def _post(client, data):
+    return client.post(f"/teacher/exams/{EXAM}/answer-keys", data=data)
+
+
+# ── marks ───────────────────────────────────────────────────────────────────
+
+class TestTheMarks:
+    def test_a_question_gets_its_own_marks(self, env):
+        client, fake, _ = env
+        resp = _post(client, {"points_1": "12.5"})
+        assert resp.status_code in (302, 303)
+        assert fake.updates, "the marks edit wrote nothing"
+        weights = json.loads(fake.updates[0]["question_weights"])
+        assert weights["1"] == 12.5
+        # Untouched questions keep what they had.
+        assert weights["0"] == 10.0
+
+    def test_an_empty_box_clears_the_marks(self, env):
+        client, fake, _ = env
+        _post(client, {"points_0": ""})
+        weights = json.loads(fake.updates[0]["question_weights"])
+        assert "0" not in weights, "an emptied box has to be the delete half of the CRUD"
+
+    def test_finite_marks_keep_precision_and_have_no_ceiling(self, env):
+        client, fake, _ = env
+        _post(client, {"points_1": "1000.0125", "points_0": "0"})
+        weights = json.loads(fake.updates[0]["question_weights"])
+        assert weights["1"] == 1000.0125
+        assert weights["0"] == 0
+
+    def test_autosave_acknowledges_only_valid_writes(self, env):
+        client, fake, _ = env
+        bad = _post(client, {"autosave": "1", "points_1": "inf", "points_2": "2"})
+        assert bad.status_code == 422
+        assert not fake.updates
+        saved = _post(client, {"autosave": "1", "points_1": "1.23456"})
+        assert saved.get_json() == {"ok": True, "recalculated": True}
+        assert json.loads(fake.updates[0]["question_weights"])["1"] == 1.23456
+
+    def test_a_comma_decimal_is_read(self, env):
+        """An Indonesian keyboard writes 12,5 and the browser posts it verbatim."""
+        client, fake, _ = env
+        _post(client, {"points_2": "7,25"})
+        assert json.loads(fake.updates[0]["question_weights"])["2"] == 7.25
+
+    def test_saving_the_same_marks_writes_nothing(self, env):
+        client, fake, _ = env
+        _post(client, {"points_1": "15.2", "points_0": "10"})
+        assert fake.updates == []
+
+
+# ── the essay reference key ─────────────────────────────────────────────────
+
+class TestTheEssayReference:
+    def test_the_reference_is_stored_where_the_ai_reads_it(self, env):
+        client, fake, _ = env
+        _post(client, {"refkey_2": "Kloroplas; cahaya, CO2, suhu."})
+        assert fake.updates, "the reference key wrote nothing"
+        rubrics = json.loads(fake.updates[0]["question_rubrics"])
+        assert rubrics["2"] == "Kloroplas; cahaya, CO2, suhu."
+        # The existing one is kept, not replaced by the edit of another question.
+        assert rubrics["1"] == "Sebutkan kloroplas dan tiga faktor."
+
+    def test_clearing_the_reference_removes_it(self, env):
+        client, fake, _ = env
+        _post(client, {"refkey_1": "   "})
+        assert "1" not in json.loads(fake.updates[0]["question_rubrics"])
+
+    def test_it_lands_in_the_column_ai_grading_passes_as_the_rubric(self):
+        """The claim the page makes, checked against the grader rather than stated.
+
+        The box writes `exams.question_rubrics`, and that stays a claim on the page
+        until the grader is shown reading the same column and handing it on as the
+        rubric. The behavioural half — the teacher's words are the rubric that is
+        sent — is in `test_ai_essay_grading`; this is the other half, that the bulk
+        path's rubric *comes from* that column and is fetched with the rest of the
+        exam, because PostgREST answers a column left out of a select with nothing
+        rather than an error.
+        """
+        from pathlib import Path
+        src = Path("app/services/ai_grading.py").read_text(encoding="utf-8")
+        assert 'exam.get("question_rubrics"' in src, (
+            "the bulk path no longer reads the column the page writes")
+        assert "rubric=rubric" in src, (
+            "the rubric is read but not handed to the grading call")
+        fetched = [chunk for chunk in src.split(".select(")
+                   if "question_rubrics" in chunk[:200]]
+        assert fetched, (
+            "the rubric column is read but never selected — an unselected column "
+            "comes back as nothing, so every reference would grade as empty")
+
+
+# ── the page ────────────────────────────────────────────────────────────────
+
+class TestThePage:
+    def test_every_question_gets_a_marks_box(self, env):
+        client, _fake, _ = env
+        html = client.get(f"/teacher/exams/{EXAM}/answer-keys").get_data(as_text=True)
+        for index in ("0", "1", "2"):
+            assert f'name="points_{index}"' in html, f"question {index} has no marks box"
+
+    def test_an_essay_gets_a_reference_box(self, env):
+        client, _fake, _ = env
+        html = client.get(f"/teacher/exams/{EXAM}/answer-keys").get_data(as_text=True)
+        assert 'name="refkey_1"' in html and 'name="refkey_2"' in html
+        assert "Sebutkan kloroplas dan tiga faktor." in html, "the stored key is not shown"
+
+    def test_an_essay_only_paper_still_has_a_save_button(self, monkeypatch, app):
+        from app.routes import teacher as tmod
+        from app.utils import auth as authmod
+        from app.services import academic_year
+
+        fake = _FakeSupabase()
+        exam = _exam(question_types=json.dumps({"0": "essay", "1": "essay_text"}),
+                     answer_key=json.dumps({}), total_questions=2,
+                     question_weights=json.dumps({}), question_rubrics=json.dumps({}))
+        monkeypatch.setattr(authmod, "_session_for", lambda token: {
+            "user_id": TEACHER, "email": "t@x", "name": "t", "role": "guru",
+            "school_id": "school-1", "status": "active"})
+        monkeypatch.setattr(tmod, "get_supabase", lambda: fake)
+        monkeypatch.setattr(tmod, "_guard_exam", lambda *a, **k: (exam, None))
+        monkeypatch.setattr(tmod, "_recalculate_scores", lambda *a, **k: None, raising=False)
+        monkeypatch.setattr(tmod, "_invalidate_teacher_dashboard", lambda *a, **k: None,
+                            raising=False)
+        monkeypatch.setattr(academic_year, "year_of_exam", lambda *a, **k: "year-1")
+        monkeypatch.setattr(academic_year, "write_refusal", lambda *a, **k: None)
+        client = app.test_client()
+        client.set_cookie("access_token", "tok")
+
+        html = client.get(f"/teacher/exams/{EXAM}/answer-keys").get_data(as_text=True)
+
+        assert 'name="refkey_0"' in html
+        assert 'form="answer-form" type="submit"' in html, (
+            "an all-essay paper has no save button — it used to live inside the "
+            "multiple-choice branch")
+        assert "No multiple-choice questions" in html
+
+
+def test_workbook_preview_then_apply_reuses_key_rescoring(env, monkeypatch):
+    from openpyxl import load_workbook
+    from app.routes import teacher
+
+    client, fake, exam = env
+    exam["updated_at"] = "2026-11-29T09:00:00+00:00"
+    rescored = []
+    invalidated = []
+    fake.write_result = [{"id": EXAM}]
+    monkeypatch.setattr(teacher, "_recalculate_scores", rescored.append)
+    monkeypatch.setattr(teacher, "_invalidate_teacher_dashboard", invalidated.append)
+
+    url = f"/teacher/exams/{EXAM}/answer-keys"
+    template = client.get(url + "?download=xlsx-template&language=en")
+    assert template.status_code == 200
+    assert template.cache_control.no_store
+    assert "Answer_Key_Template.xlsx" in template.headers["Content-Disposition"]
+    direct_book = load_workbook(BytesIO(template.data))
+    package = client.get(url + "?download=xlsx-package")
+    assert package.status_code == 200
+    assert package.cache_control.no_store
+    with ZipFile(BytesIO(package.data)) as archive:
+        book = load_workbook(BytesIO(archive.read("Template_Kunci.xlsx")))
+    assert list(direct_book.active.values)[1:] == list(book.active.values)[1:]
+    book.active["E2"] = "C"
+    book.active["E4"] = "Jawaban acuan baru"
+    upload = BytesIO()
+    book.save(upload)
+    upload.seek(0)
+
+    preview = _post(client, {"xlsx_action": "preview", "workbook": (upload, "kunci.xlsx")})
+    assert preview.status_code == 200
+    assert not fake.updates and not rescored and not invalidated
+    assert "Jawaban acuan baru" in preview.text
+    ticket = re.search(r'name="ticket" value="([^"]+)"', preview.text).group(1)
+
+    saved = _post(client, {"xlsx_action": "apply", "ticket": ticket})
+    assert saved.status_code == 302
+    assert rescored == [EXAM]
+    assert invalidated == [TEACHER]
+    assert json.loads(fake.updates[0]["answer_key"]) == {"0": "C"}
+    assert json.loads(fake.updates[0]["question_rubrics"]) == {
+        "1": "Sebutkan kloroplas dan tiga faktor.", "2": "Jawaban acuan baru",
+    }
+    assert "question_weights" not in fake.updates[0]
+
+    # Simulate the persisted row returned by the guard on the next request.
+    exam.update(fake.updates[0])
+    report = client.get(url + "?download=saved-xlsx")
+    assert report.status_code == 200
+    assert report.cache_control.private and report.cache_control.no_store
+    assert "Soal_dan_Jawaban_" in report.headers["Content-Disposition"]
+    answers = load_workbook(BytesIO(report.data)).active
+    assert answers["E3"].value == "C"
+    assert answers["E5"].value == "Jawaban acuan baru"
+    markdown = client.get(url + "?download=saved-md")
+    assert markdown.status_code == 200
+    assert markdown.mimetype == "text/markdown"
+    assert markdown.cache_control.no_store
+    assert "### Jawaban 3\n\nJawaban acuan baru" in markdown.text
+
+    exam["question_texts"] = {"0": "Soal berubah."}
+    _post(client, {"xlsx_action": "apply", "ticket": ticket})
+    assert len(fake.updates) == 1 and rescored == [EXAM]
+    assert invalidated == [TEACHER]
+
+
+def test_manual_key_save_invalidates_teacher_dashboard_only_on_change(env, monkeypatch):
+    from app.routes import teacher
+
+    client, _, _ = env
+    invalidated = []
+    monkeypatch.setattr(teacher, "_invalidate_teacher_dashboard", invalidated.append)
+
+    _post(client, {"answer_key": '{"0": "B"}'})
+    assert not invalidated
+    _post(client, {"answer_key": '{"0": "C"}'})
+    assert invalidated == [TEACHER]
