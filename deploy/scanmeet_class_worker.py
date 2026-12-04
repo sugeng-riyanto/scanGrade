@@ -13,6 +13,7 @@ from app import create_app
 from app.services.scanmeet_class_sfu import RoomProvider, confirmed
 from app.services import scanmeet_attendance as attendance
 from app.services import scanmeet_board as board
+from app.services import scanmeet_retention_worker as retention
 from app.services.live_policy import setting
 from app.services.scanmeet_class_worker import sweep
 from app.utils.auth import get_supabase
@@ -73,22 +74,48 @@ def main():
         with app.app_context():
             from app.routes.scanmeet_rooms import class_rooms_enabled
 
-            provider = RoomProvider(app.config)
-            allow_open = class_rooms_enabled() and confirmed(app.config)
+            retention_enabled = retention.enabled(app.config)
             def warning(reason):
-                app.logger.warning("Class media operation: %s", reason)
+                app.logger.warning("Class worker operation: %s", reason)
+            try:
+                provider = RoomProvider(app.config)
+            except ValueError as exc:
+                if not retention_enabled:
+                    raise
+                # Media credential loss must not suspend data expiry for already
+                # enrolled, ended rooms. This does not open nor end SFU rooms.
+                warning("Media unavailable: " + type(exc).__name__)
+                provider = None
+            allow_open = provider is not None and class_rooms_enabled() and confirmed(app.config)
             cleanup = setting(app.config, "SCANMEET_ATTENDANCE_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
             cleanup_board = setting(app.config, "SCANMEET_BOARD_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
-            next_prune = 0.0
-            next_prune_board = 0.0
+            retention_sweep = retention.Sweep() if retention_enabled else None
+            next_retention = next_prune = next_prune_board = 0.0
             def run_once():
-                nonlocal next_prune, next_prune_board
+                nonlocal next_retention, next_prune, next_prune_board
                 db = get_supabase()
-                result = sweep(db, provider, allow_open=allow_open, on_error=warning)
+                try:
+                    result = (sweep(db, provider, allow_open=allow_open, on_error=warning)
+                              if provider is not None else {"seen": 0, "failed": 1})
+                except Exception as exc:
+                    if retention_sweep is None:
+                        raise
+                    warning("Media reconciliation: " + type(exc).__name__)
+                    result = {"seen": 0, "failed": 1}
+                if retention_sweep is not None and monotonic() >= next_retention:
+                    try:
+                        result["room_retention"] = retention_sweep.run(db)
+                        next_retention = monotonic() + (15 if result["room_retention"]["rooms"] else 60)
+                    except Exception as exc:
+                        warning("Room retention: " + type(exc).__name__)
+                        next_retention = monotonic() + 300
+                        result["failed"] += 1
                 if cleanup and monotonic() >= next_prune:
                     try:
                         cutoff = (datetime.now(timezone.utc) - attendance.REPORT_WINDOW).isoformat()
-                        rows = (db.table(attendance.TABLE).select("id").lt("received_at", cutoff)
+                        rows = (retention.legacy_media_query(
+                            db, table=attendance.TABLE, fields="id", feature_enabled=retention_enabled
+                            ).lt("received_at", cutoff)
                                 .order("received_at").limit(500).execute().data or [])
                         if rows:
                             db.table(attendance.TABLE).delete(returning="minimal").in_(
@@ -100,7 +127,9 @@ def main():
                 if cleanup_board and monotonic() >= next_prune_board:
                     try:
                         cutoff = (datetime.now(timezone.utc) - attendance.REPORT_WINDOW).isoformat()
-                        stale = (db.table(board.TABLE).select("room_id").lt("updated_at", cutoff)
+                        stale = (retention.legacy_media_query(
+                            db, table=board.TABLE, fields="room_id", feature_enabled=retention_enabled
+                            ).lt("updated_at", cutoff)
                                  .order("updated_at").limit(100).execute().data or [])
                         if stale:
                             db.table(board.TABLE).delete(returning="minimal").in_(
@@ -111,7 +140,8 @@ def main():
                         next_prune_board = monotonic() + 300
                 return result
             def record(result):
-                if result["seen"] or result["failed"] or not args.interval:
+                retained = result.get("room_retention", {})
+                if result["seen"] or result["failed"] or retained.get("queued") or retained.get("purged") or not args.interval:
                     print(json.dumps(result), flush=True)
             return serve(run_once, args.interval, stop, warning, record)
 

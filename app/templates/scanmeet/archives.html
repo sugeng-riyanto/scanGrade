@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Arsip ScanMeet{% endblock %}
+{% block page_title %}Arsip ScanMeet{% endblock %}
+{% block content %}
+<section class="mx-auto max-w-4xl space-y-4" data-sm-archive-list>
+  <header class="card p-5 md:p-8 space-y-2">
+    <a class="inline-flex min-h-[44px] items-center text-primary-700 underline" href="{{ url_for('scanmeet.offers') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')"></a>
+    <h1 class="text-2xl font-extrabold text-surface-900" x-text="t('Arsip rapat ScanMeet','ScanMeet meeting archives')"></h1>
+    <p class="text-surface-700" x-text="t('Satu ZIP berisi materi yang boleh Anda unduh. Arsip dibuat saat diminta, bukan disimpan sebagai salinan baru.','One ZIP contains the meeting material you are allowed to download. It is generated on request, not stored as a separate copy.')"></p>
+  </header>
+  {% for room in archives %}
+  <article class="card p-5 space-y-2">
+    <h2 class="text-lg font-bold text-surface-900">{{ room.title }}</h2>
+    <p class="text-sm text-surface-700"><span x-text="t('Rapat berakhir:','Meeting ended:')"></span> {{ room.ended_label }}</p>
+    <p class="text-sm font-semibold text-surface-800"><span x-text="t('Batas unduh:','Download deadline:')"></span> {{ room.deadline }}</p>
+    {% if room.warn %}
+    <p class="text-amber-700 text-sm font-bold" data-sm-archive-warning x-text="t('Arsip akan dihapus dalam satu hari. Unduh sekarang jika diperlukan.','This archive expires within one day. Download it now if you need it.')"></p>
+    {% endif %}
+    <a class="inline-flex min-h-[44px] items-center rounded-lg bg-primary-600 px-4 font-bold text-white"
+       href="{{ url_for('scanmeet.archives.download', room_id=room.id) }}" x-text="t('Unduh arsip ZIP','Download ZIP archive')"></a>
+  </article>
+  {% else %}
+  <p class="card p-5 text-surface-700" x-text="t('Belum ada arsip rapat yang dapat Anda unduh.','There are no meeting archives available for you to download.')"></p>
+  {% endfor %}
+</section>
+{% endblock %}
