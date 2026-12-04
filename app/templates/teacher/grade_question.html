@@ -4,7 +4,7 @@
 {% block body_class %}sg-grade-question{% endblock %}
 {% block page_title %}Koreksi per Soal{% endblock %}
 {% block head_extra %}
-{% include "teacher/_language_tools.html" %}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <style>
 .student-card { transition: all 0.2s; }
 .student-card:hover { transform: translateY(-1px); }
@@ -189,7 +189,7 @@
                             {# The answer is rendered as segments so a mark can be drawn
                                over a range of it. The words are still the pupil's: a
                                mark changes which span carries a class, never the text. #}
-                            <div dir="auto" aria-label="Jawaban teks siswa" class="sg-language-text answer-body text-base leading-relaxed text-surface-700 bg-blue-50/50 rounded-lg p-3 max-h-56 overflow-y-auto mb-3 whitespace-pre-wrap border border-blue-100 select-text"
+                            <div dir="auto" aria-label="Jawaban teks siswa" class="answer-body sg-language-text text-base leading-relaxed text-surface-700 bg-blue-50/50 rounded-lg p-3 max-h-56 overflow-y-auto mb-3 whitespace-pre-wrap border border-blue-100 select-text"
                                  :class="sel && sel.student === s.submission_id ? 'ring-2 ring-sky-300 border-sky-300' : ''"
                                  @mouseup="onAnswerSelect($event, s)"
                                  @keyup="onAnswerSelect($event, s)">
@@ -902,4 +902,7 @@ function graderApp() {
     };
 }
 </script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}

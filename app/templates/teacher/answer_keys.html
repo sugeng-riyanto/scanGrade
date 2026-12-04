@@ -2,7 +2,7 @@
 {% block title %}{{ exam.title }}{% endblock %}
 {% block body_class %}answer-key-page{% endblock %}
 {% block head_extra %}
-{% include "teacher/_language_tools.html" %}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <style>
 .answer-key-page .sg-content {max-width:none}
 .key-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem}
@@ -38,7 +38,7 @@
                 <select id="key-workbook-language" class="block rounded-xl border border-gray-200 px-3 py-2"
                         x-model="language" @change="copied = false" x-init="$watch('lang', value => { if (language === 'id' || language === 'en') language = value === 'id' ? 'id' : 'en'; copied = false; })">
                     <option value="id">Bahasa Indonesia</option>
-                    <option value="en" lang="en">English</option>
+                    <option value="en">English</option>
                     <option value="ar" lang="ar">العربية</option>
                     <option value="zh-Hans" lang="zh-Hans">简体中文</option>
                     <option value="ja" lang="ja">日本語</option>
@@ -594,4 +594,7 @@ function answerKeyEditor() {
     };
 }
 </script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}

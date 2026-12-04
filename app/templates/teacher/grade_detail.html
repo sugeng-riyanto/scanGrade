@@ -7,7 +7,7 @@
 {% block title %}Koreksi - ScanGrade{% endblock %}
 {% block page_title %}Koreksi{% endblock %}
 {% block head_extra %}
-{% include "teacher/_language_tools.html" %}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <style>
 /* ── One declaration per control, for both themes ─────────────────────────────
    This is the teacher's marking desk: the same toolbar, the same canvas tools and
@@ -2076,4 +2076,7 @@ document.addEventListener('keydown', e => {
     }
 });
 </script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}
