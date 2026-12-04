@@ -2,6 +2,7 @@
 {% block title %}{{ exam.title }}{% endblock %}
 {% block body_class %}answer-key-page{% endblock %}
 {% block head_extra %}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <style>
 .answer-key-page .sg-content {max-width:none}
 .key-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem}
@@ -35,9 +36,14 @@
                  x-data='{ language: lang === "id" ? "id" : "en", copied: false, prompts: {{ workbook_prompts | tojson }} }'>
                 <label class="block text-sm font-bold" for="key-workbook-language"><span x-text="t('Bahasa prompt dan jawaban acuan','Prompt and reference answer language')">Prompt and reference answer language</span></label>
                 <select id="key-workbook-language" class="block rounded-xl border border-gray-200 px-3 py-2"
-                        x-model="language" @change="copied = false" x-init="$watch('lang', value => { language = value === 'id' ? 'id' : 'en'; copied = false; })">
+                        x-model="language" @change="copied = false" x-init="$watch('lang', value => { if (language === 'id' || language === 'en') language = value === 'id' ? 'id' : 'en'; copied = false; })">
                     <option value="id">Bahasa Indonesia</option>
                     <option value="en">English</option>
+                    <option value="ar" lang="ar">العربية</option>
+                    <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+                    <option value="ja" lang="ja">日本語</option>
+                    <option value="ko" lang="ko">한국어</option>
+                    <option value="source" x-text="t('Ikuti bahasa soal','Follow each question’s language')">Follow each question’s language</option>
                 </select>
                 {% set package_url = url_for('teacher.answer_keys', exam_id=exam.id, download='xlsx-package') %}
                 <a class="btn btn-secondary inline-flex" href="{{ package_url }}"
@@ -52,7 +58,7 @@
                 <p class="text-sm text-gray-500"><span x-text="t('Template mengikuti jumlah, urutan, dan tipe soal yang tersimpan. Setelah mengubah susunan soal, simpan ujian dan unduh ulang.','The template follows the saved question count, order, and types. Save the exam and download a fresh template after editing the questions.')">The template follows the saved question count, order, and types. Save the exam and download a fresh template after editing the questions.</span></p>
                 <div>
                     <label class="block text-sm font-bold mb-1" for="key-workbook-prompt"><span x-text="t('Prompt AI (bisa disalin jika diperlukan)','AI prompt (copy if needed)')">AI prompt (copy if needed)</span></label>
-                    <textarea id="key-workbook-prompt" x-ref="prompt" readonly rows="4"
+                    <textarea id="key-workbook-prompt" x-ref="prompt" dir="auto" readonly rows="4"
                               :lang="language" :value="prompts[language]"
                               class="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm">{{ workbook_prompts.id }}</textarea>
                     <button type="button" class="btn btn-secondary"
@@ -192,7 +198,7 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
                 <div class="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800"
                      data-key-stale="{{ q.index }}">
                     <i class="fas fa-triangle-exclamation mr-1"></i>
-                    <span x-text="t('Kunci lama','Previous key')">Previous key</span> <span class="font-mono font-bold">{{ q.answer_text }}</span> <span x-text="t('tidak cocok dengan tipe soal sekarang. Pilih kunci yang benar dan simpan untuk menggantinya.','no longer matches the question type. Select a valid key and save to replace it.')">no longer matches the question type. Select a valid key and save to replace it.</span>
+                    <span x-text="t('Kunci lama','Previous key')">Previous key</span> <bdi class="font-mono font-bold">{{ q.answer_text }}</bdi> <span x-text="t('tidak cocok dengan tipe soal sekarang. Pilih kunci yang benar dan simpan untuk menggantinya.','no longer matches the question type. Select a valid key and save to replace it.')">no longer matches the question type. Select a valid key and save to replace it.</span>
                 </div>
                 {% endif %}
                 <div class="flex gap-2 flex-wrap" role="{% if q.mode == 'multi' %}group{% else %}radiogroup{% endif %}">
@@ -303,7 +309,7 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
                         </div>
                         <label x-show="num({{ q.index }}).mode === 'text'" class="block">
                             <span class="text-[10px] font-extrabold text-gray-500"><span x-text="t('Ejaan yang diterima (pisahkan dengan koma)','Accepted spellings (separate with commas)')">Accepted spellings (separate with commas)</span></span>
-                            <input type="text" data-numeric-accepted="{{ q.index }}"
+                            <input type="text" dir="auto" data-sg-language-field data-numeric-accepted="{{ q.index }}"
                                    :value="(num({{ q.index }}).accepted || []).join(', ')"
                                    @change="numAccepted({{ q.index }}, $el.value)"
                                    class="w-full px-3 py-1.5 border-2 border-gray-200 rounded-xl text-sm font-bold focus:border-primary-500">
@@ -345,12 +351,12 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
                     <a href="/teacher/exams/{{ exam.id }}" class="inline-block mt-1 text-[11px] font-bold text-primary-600 hover:underline"><span x-text="t('Ubah baris &amp; opsi di editor ujian','Edit rows and options in the exam editor')">Edit rows and options in the exam editor</span></a>
                     {% elif q.graded_by_ai %}
                     <label for="refkey-{{ q.index }}" class="block text-xs font-bold text-gray-600 mb-1"><span x-text="t('Kunci / jawaban acuan (dibaca AI)','Key / reference answer (used by AI)')">Key / reference answer (used by AI)</span></label>
-                    <textarea id="refkey-{{ q.index }}" name="refkey_{{ q.index }}" rows="3"
+                    <textarea id="refkey-{{ q.index }}" name="refkey_{{ q.index }}" rows="3" dir="auto" data-sg-language-field
                               data-key-reference="{{ q.index }}"
                               class="w-full px-3 py-2 border-2 border-gray-200 rounded-xl text-xs font-medium focus:border-primary-500 resize-y"
                               :placeholder="t('Contoh: fotosintesis terjadi di kloroplas. Faktor pembatasnya meliputi cahaya, CO2, dan suhu.','Example: Photosynthesis takes place in chloroplasts. Limiting factors include light, CO2, and temperature.')">{{ q.reference }}</textarea>
                     {% else %}
-                    <p class="text-xs text-gray-500"><span x-text="t('Kunci:','Key:')">Key:</span> <span class="font-mono font-bold text-gray-700 break-words">{% if q.answer_text %}{{ q.answer_text }}{% else %}<span x-text="t('Belum diatur','Not set')">Not set</span>{% endif %}</span></p>
+                    <p class="text-xs text-gray-500"><span x-text="t('Kunci:','Key:')">Key:</span> <bdi class="font-mono font-bold text-gray-700 break-words">{% if q.answer_text %}{{ q.answer_text }}{% else %}<span x-text="t('Belum diatur','Not set')">Not set</span>{% endif %}</bdi></p>
                     <a href="/teacher/exams/{{ exam.id }}" class="inline-block mt-1 text-[11px] font-bold text-primary-600 hover:underline"><span x-text="t('Ubah kunci di editor ujian','Edit the key in the exam editor')">Edit the key in the exam editor</span></a>
                     {% endif %}
                 </div>
@@ -588,4 +594,7 @@ function answerKeyEditor() {
     };
 }
 </script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}

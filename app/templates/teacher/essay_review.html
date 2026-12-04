@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Koreksi Ujian - ScanGrade{% endblock %}
 {% block page_title %}Koreksi Ujian{% endblock %}
-{% block head_extra %}{{ super() }}
+{% block head_extra %}
+{{ super() }}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <link rel="stylesheet" href="{{ asset_v('css/essay-file-transfer.css') }}">
 {% endblock %}
 {% macro file_status(id='') %}
@@ -134,8 +136,8 @@
         {% for item in context %}
         <h2 class="font-extrabold" x-text="t('Soal','Question') + ' ' + {{ item.index + 1 }}"></h2>
         {% if item.page %}<p class="text-sm">PDF · {{ item.page }}</p>{% endif %}
-        <p class="text-sm whitespace-pre-wrap">{{ item.text }}</p>
-        {% if item.rubric %}<p class="text-sm whitespace-pre-wrap">{{ item.rubric }}</p>{% endif %}
+        <p dir="auto" class="sg-language-text text-sm whitespace-pre-wrap">{{ item.text }}</p>
+        {% if item.rubric %}<p dir="auto" class="sg-language-text text-sm whitespace-pre-wrap">{{ item.rubric }}</p>{% endif %}
 
         {% endfor %}
     </section>
@@ -232,11 +234,11 @@
                     <div class="grid gap-2 sm:grid-cols-2">
                         <div class="rounded border p-2">
                             <h4 class="text-sm font-bold" x-text="t('Jawaban murid','Pupil answer')"></h4>
-                            <p class="whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.answer or '—' }}</p>
+                            <p class="sg-language-text whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.answer or '—' }}</p>
                         </div>
                         <div class="rounded border p-2">
                             <h4 class="text-sm font-bold" x-text="t('Kunci jawaban resmi','Official answer key')"></h4>
-                            <p class="whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.key or '—' }}</p>
+                            <p class="sg-language-text whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.key or '—' }}</p>
                         </div>
                     </div>
                     {% endif %}
@@ -351,7 +353,7 @@
                             </p>
                             <label class="block text-sm font-bold">
                                 <span class="block" x-text="t('Transkripsi','Transcript')"></span>
-                                <textarea name="transcript" dir="auto" rows="4" maxlength="12000"
+                                <textarea name="transcript" dir="auto" data-sg-language-field rows="4" maxlength="12000"
                                           class="w-full border rounded p-2">{{ '
 ' }}{{ photo.get('reviewed_transcript', photo.get('transcript', '')) }}</textarea>
                             </label>
@@ -406,7 +408,7 @@
                     {% endif %}
                     <label class="block text-sm font-bold">
                         <span class="block" x-text="t('Umpan balik guru','Teacher feedback')"></span>
-                        <textarea name="comment" rows="3" maxlength="4000" class="w-full border rounded p-2">{{ entry.comment }}</textarea>
+                        <textarea name="comment" dir="auto" data-sg-language-field rows="3" maxlength="4000" class="w-full border rounded p-2">{{ entry.comment }}</textarea>
                     </label>
                     <label class="block text-sm font-bold">
                         <span class="block" x-text="t('Kategori','Category')"></span>
@@ -430,7 +432,7 @@
                     </label>
                     <label class="block text-sm font-bold">
                         <span class="block" x-text="t('Target latihan','Practice goal')"></span>
-                        <textarea name="practice" dir="auto" rows="2" maxlength="1000" class="w-full border rounded p-2">{{ decision.get('practice', '') }}</textarea>
+                        <textarea name="practice" dir="auto" data-sg-language-field rows="2" maxlength="1000" class="w-full border rounded p-2">{{ decision.get('practice', '') }}</textarea>
                     </label>
                     {% if hint and not hint.error_message %}
                     {% set suggestion_fields = hint.editable|default({'comment': hint.alasan}) %}
@@ -564,4 +566,7 @@
 </script>
 <script src="{{ asset_v('js/essay-review-autosave.js') }}"></script>
 <script src="{{ asset_v('js/essay-file-transfer.js') }}"></script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}

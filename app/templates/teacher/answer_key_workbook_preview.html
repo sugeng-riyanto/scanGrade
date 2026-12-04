@@ -10,7 +10,7 @@
         <p class="font-bold"><span x-text="t('Perbaiki file XLSX lalu unggah ulang.','Fix the XLSX file and upload it again.')">Fix the XLSX file and upload it again.</span></p>
         <ul class="list-disc pl-5 mt-2 text-sm">
             {% for issue in issues %}
-            <li>{{ issue }}</li>
+            <li dir="auto">{{ issue }}</li>
             {% endfor %}
         </ul>
     </div>
@@ -22,7 +22,7 @@
             {% for number, answer in proposed %}
             <div class="py-3">
                 <dt class="font-semibold"><span x-text="t('Soal','Question')">Question</span> {{ number }}</dt>
-                <dd class="text-sm whitespace-pre-wrap break-words">{{ answer }}</dd>
+                <dd dir="auto" class="text-sm whitespace-pre-wrap break-words">{{ answer }}</dd>
             </div>
             {% endfor %}
         </dl>
