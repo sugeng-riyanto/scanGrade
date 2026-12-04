@@ -42,6 +42,11 @@ def board_enabled():
     return str(value).lower() in {"true", "yes", "on", "1"}
 
 
+def background_enabled():
+    value = current_app.config.get("SCANMEET_BACKGROUND_ENABLED", os.environ.get("SCANMEET_BACKGROUND_ENABLED"))
+    return str(value).lower() in {"true", "yes", "on", "1"}
+
+
 def _rows(query):
     return query.execute().data or []
 
@@ -239,6 +244,7 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
                            media_available=available, can_connect=can_connect, collaborators=collaborators,
                            collaboration_on=can_connect and collaboration_enabled(),
                            board_on=can_connect and board_enabled(),
+                           background_on=can_connect and background_enabled(),
                            upload_limit=collab.MAX_BYTES)
 
 

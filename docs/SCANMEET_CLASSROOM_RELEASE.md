@@ -165,3 +165,35 @@ does not change it. Every result/PDF access requires the current authenticated
 school and room rights; no anonymous access or bearer links. For devices,
 verify touch stylus behavior, external clipboard permission and dark-mode
 contrast in the actual web app, not just a Chrome viewport.
+
+## Local camera backgrounds candidate
+
+Backgrounds are disabled by default by `SCANMEET_BACKGROUND_ENABLED`. The
+client preserves a private preview, has a physical green screen, and can
+replace or soften the background with the pinned MediaPipe portrait model.
+It generates studio/office/cozy/solid art in the browser. A local PNG/JPEG/
+WebP image or MP4/WebM clip (20 MB, video up to 30 s/1080p) stays in a
+revocable browser object URL; neither the source file nor camera frames are
+uploaded for processing. While in the call, the normal media stream carries
+only the produced composite. Disable camera before changing a live effect.
+If processing cannot start, do not publish an unfiltered camera under an effect.
+
+Provision JS, WebAssembly, and model assets from the pinned sources into the
+same-origin static directory. No CDN/asset requests are made outside the
+ScanGrade origin at runtime. This prep is explicit; it is not run from the app.
+
+```sh
+npm --prefix deploy/scanmeet-background ci
+curl -fLsS 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/1/selfie_segmenter_landscape.tflite' -o /tmp/selfie_segmenter_landscape.tflite
+python deploy/scanmeet-background-assets.py \
+  --npm-package deploy/scanmeet-background/node_modules/@mediapipe/tasks-vision \
+  --model /tmp/selfie_segmenter_landscape.tflite
+python deploy/scanmeet-background-assets.py --check
+```
+
+Follow [Google MediaPipe model documentation](https://developers.google.com/edge/mediapipe/solutions/vision/image_segmenter)
+and preserve the applicable MediaPipe package/model licensing and notices for
+any distributed assets. The feature has no cloud segmentation or face ID.
+Before enabling: verify static MIME and policy, real camera, private preview,
+slow/unsupported browser behavior, remote received content, audio-only and
+camera-off behavior, and HTML/WebM/MP4 support on planned pilot devices.

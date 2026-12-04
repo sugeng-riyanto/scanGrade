@@ -96,3 +96,14 @@
 .sm-board-surface { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--input-border); border-radius: .6rem; }
 [data-can-edit=yes] .sm-board-surface { touch-action: none; cursor: crosshair; }
 [data-board-status]:empty { display: none; }
+.sm-camera-background { margin-top: .8rem; border: 1px solid #52627c; border-radius: .8rem; background: #1a2941; color: #eef4ff; padding-inline: .75rem; }
+.sm-camera-background > summary { padding-block: .65rem; min-height: 44px; cursor: pointer; font-weight: 750; }
+.sm-camera-note { color: #dce9fa; font-size: .88rem; margin-bottom: .6rem; }
+.sm-camera-note:empty { display: none; }
+.sm-camera-fields, .sm-camera-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; margin-block: .6rem; }
+.sm-camera-fields > label { display: grid; gap: .3rem; min-width: 0; }
+.sm-camera-fields .sm-camera-green { min-height: 44px; display: flex; align-items: center; }
+.sm-camera-background :is(button,select,input[type=file]) { min-height: 44px; min-width: 44px; width: auto; max-width: 100%; padding: .45rem .6rem; background: #263955; border: 1px solid #8295b4; border-radius: .55rem; color: #eef4ff; }
+.sm-camera-background :is(button,select,input,summary):focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
+.sm-camera-background [hidden] { display: none !important; }
+.sm-camera-background video { width: min(100%, 28rem); aspect-ratio: 16 / 9; object-fit: contain; display: block; background: #080f20; border-radius: .6rem; }

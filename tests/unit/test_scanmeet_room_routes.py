@@ -385,3 +385,16 @@ def test_whiteboard_permissions_revision_shared_version_and_pdf(browser):
     assert client.get(link).status_code == 404
     sign_in(VISITOR)
     assert client.get(link + ".pdf").status_code == 404
+
+
+def test_backgrounds_flag_is_off_until_configured_and_only_in_room(browser):
+    app, client, _db, sign_in = enable_collaboration(browser, admitted=True)
+    sign_in(HOST)
+    assert b"data-sm-background" not in client.get(ROOM_ACTIVITY).data
+    app.config["SCANMEET_BACKGROUND_ENABLED"] = True
+    page = client.get(ROOM_ACTIVITY).data
+    assert b"data-sm-background" in page and b"data-bg-green" in page
+    for option in (b"blur", b"office", b"cozy", b"sage", b"navy", b"violet", b"motion", b"file"):
+        assert b'value="' + option + b'"' in page
+    sign_in(VISITOR)
+    assert client.get(ROOM_ACTIVITY).status_code == 404
