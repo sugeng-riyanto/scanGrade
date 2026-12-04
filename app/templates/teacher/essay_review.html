@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Koreksi Ujian - ScanGrade{% endblock %}
 {% block page_title %}Koreksi Ujian{% endblock %}
+{% block head_extra %}{{ super() }}
+<link rel="stylesheet" href="{{ asset_v('css/essay-file-transfer.css') }}">
+{% endblock %}
+{% macro file_status(id='') %}
+    <p class="sg-file-status whitespace-pre-line" role="status" aria-live="polite"
+       data-file-status{% if id %} id="{{ id }}"{% endif %}><span data-file-spinner aria-hidden="true"></span><span data-file-message></span></p>
+{% endmacro %}
 {% block content %}
 {% macro ocr_language(value='subject') %}
     <label class="block text-sm font-bold">
@@ -20,6 +27,9 @@
     </label>
 {% endmacro %}
 <div class="space-y-4">
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="card px-4 py-3 text-sm" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</div>
+    {% endfor %}
     <section class="card p-4">
         <a class="text-sm font-bold text-primary-700" href="{{ url_for('teacher.results', exam_id=exam.id) }}"
            x-text="t('Kembali ke hasil ujian','Back to exam results')"></a>
@@ -54,7 +64,7 @@
             <label class="text-sm font-bold">
                 <span class="block" x-text="t('Soal','Question')"></span>
                 <select name="question" class="tap-44 border rounded-xl px-3">
-                    <option value="" x-text="t('Semua soal','All questions')"></option>
+                    <option value="" x-text="t('Lembar per murid / semua soal','Paper per pupil / all questions')"></option>
                     {% for index in question_indexes|default(essay_indexes) %}
                     <option value="{{ index }}" {% if question|string == index|string %}selected{% endif %}>{{ index + 1 }}</option>
                     {% endfor %}
@@ -65,6 +75,9 @@
         {% endif %}
     </section>
 
+    {% if selected and not question %}
+    <p class="text-sm font-bold px-4" x-text="t('Unggah semua halaman tiap murid sekali di sini. Pilih nomor soal saat mengisi nilai.', 'Upload all pages for each pupil once here. Choose a question when entering marks.')"></p>
+    {% endif %}
     {% if selected %}
     <details id="grading-package" class="card p-4 space-y-3" open>
         <summary class="tap-44 cursor-pointer font-extrabold"
@@ -81,7 +94,7 @@
                     x-text="t('Salin Prompt','Copy prompt')"></button>
             <span id="essay-copy-status" class="text-sm" role="status"></span>
             {% if display_indexes|default(indexes) %}
-            <form method="get" action="{{ url_for('teacher.essay_review_package', exam_id=exam.id) }}" class="flex flex-wrap items-center gap-3">
+            <form id="essay-package" method="get" action="{{ url_for('teacher.essay_review_package', exam_id=exam.id) }}" class="flex flex-wrap items-center gap-3">
                 <input type="hidden" name="class_id" value="{{ selected.id }}">
                 <input type="hidden" name="question" value="{{ question }}">
                 {% if pdf_available %}
@@ -89,7 +102,10 @@
                     <span x-text="t('Sertakan PDF soal asli','Include original exam PDF')"></span>
                 </label>
                 {% endif %}
-                <button class="tap-44 rounded-xl px-4 bg-primary-600 text-white font-bold" x-text="t('Unduh ZIP','Download ZIP')"></button>
+                <button type="submit" class="tap-44 rounded-xl px-4 bg-primary-600 text-white font-bold" x-text="t('Unduh ZIP','Download ZIP')"></button>
+                <button type="submit" hidden data-native-download class="tap-44 rounded-xl px-4 border font-bold"
+                        x-text="t('Unduh lewat browser','Download in browser')"></button>
+                {{ file_status() }}
             </form>
             {% endif %}
         </div>
@@ -110,7 +126,7 @@
             <button type="button" id="essay-import-confirm" hidden class="tap-44 border rounded-xl px-3 font-bold"
                     x-text="t('Simpan saran yang cocok','Save matching suggestions')"></button>
         </form>
-        <p id="essay-import-status" class="text-sm whitespace-pre-line" role="status"></p>
+        {{ file_status('essay-import-status') }}
     </details>
 
     {% if question != "" %}
@@ -132,7 +148,7 @@
             <form method="post" action="{{ url_for('teacher.essay_review_publish', exam_id=exam.id) }}"
                   @submit="if (!confirm(t('Publikasikan hasil yang sudah siap untuk kelas ini?','Publish all ready results for this class?'))) $event.preventDefault()">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="class_id" value="{{ selected.id }}">
+                <input type="hidden" name="class_id" value="{{ selected.id }}" :data-publish-grade="t('Tunggu semua perubahan tersimpan sebelum menerbitkan.','Wait for edits to save before publishing.')">
                 <button name="submission_id" value="all" class="tap-44 px-3 border rounded-xl font-bold"
                         x-text="t('Publikasikan semua yang siap','Publish all ready') + ' (' + {{ ready_ids|length }} + ')'"></button>
             </form>
@@ -143,6 +159,7 @@
               class="flex flex-wrap items-end gap-3">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="class_id" value="{{ selected.id }}">
+            <input type="hidden" name="question" value="{{ question }}">
             <label class="text-sm font-bold">
                 <span class="block" x-text="t('Peserta ujian kertas','Paper exam pupil')"></span>
                 <select name="student_id" required class="tap-44 border rounded px-2">
@@ -155,23 +172,49 @@
             <button class="tap-44 border rounded px-3" x-text="t('Tambah lembar jawaban','Add paper submission')"></button>
         </form>
         {% endif %}
+        {% if papers %}
+        <nav data-pupil-navigation hidden aria-label="Navigasi murid" class="fixed sg-layer-float border rounded-xl p-2 bg-white dark:bg-stone-900 shadow-lg"
+             style="bottom:max(0.5rem, env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:min(42rem, calc(100% - 1rem))">
+            <div class="flex flex-wrap gap-2 items-center">
+                <button type="button" data-pupil-prev class="tap-44 border rounded px-2" x-text="t('Sebelumnya','Previous')"></button>
+                <label class="flex-1 text-sm">
+                    <span class="sr-only" x-text="t('Pilih murid','Choose pupil')"></span>
+                    <select data-pupil-select class="tap-44 w-full border rounded px-2">
+                        {% for pupil in papers %}
+                        <option value="{{ pupil.id }}">{{ loop.index }}/{{ papers|length }} · {{ (pupil.profiles or {}).full_name or '—' }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button type="button" data-pupil-next class="tap-44 border rounded px-2" x-text="t('Berikutnya','Next')"></button>
+                <button type="button" data-pupil-save class="tap-44 bg-primary-600 rounded px-3 text-white font-bold"
+                        x-text="t('Simpan','Save')"></button>
+            </div>
+            <p data-pupil-save-status class="text-sm"></p>
+        </nav>
+        {% endif %}
+        <div data-pupil-list class="pb-28">
         {% for paper in papers %}
-        <article id="paper-{{ paper.id }}" class="border-t pt-3 space-y-2">
+        <article id="paper-{{ paper.id }}" data-pupil-card class="border-t pt-3 space-y-2" style="scroll-margin-top: 5rem">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h3 class="font-bold">{{ (paper.profiles or {}).full_name or '—' }}</h3>
                     {% if paper.submitted_at %}<time class="text-xs" datetime="{{ paper.submitted_at }}">{{ paper.submitted_at[:10] }} · {{ paper.id[:6] }}</time>{% endif %}
                 </div>
                 <div class="flex flex-wrap gap-2 items-center">
+                    {% if question %}
                     <a class="inline-flex tap-44 items-center font-bold text-primary-700"
-                       href="{{ url_for('teacher.grade_detail', submission_id=paper.id, question=question) }}"
+                       href="{{ url_for('teacher.essay_review', exam_id=exam.id, class_id=selected.id, _anchor='paper-' ~ paper.id) }}"
+                       x-text="t('Lembar foto murid','Pupil’s paper photos')"></a>
+                    {% endif %}
+                    <a class="inline-flex tap-44 items-center font-bold text-primary-700"
+                       href="{{ url_for('teacher.grade_detail', submission_id=paper.id, question=question, class_id=selected.id) }}"
                        x-text="t('Koreksi murid','Review pupil')"></a>
                     {% if paper.is_published %}
                     <span class="text-sm" x-text="t('Sudah terbit','Published')"></span>
                     {% elif paper.id in ready_ids %}
                     <form method="post" action="{{ url_for('teacher.essay_review_publish', exam_id=exam.id) }}">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                        <input type="hidden" name="class_id" value="{{ selected.id }}">
+                        <input type="hidden" name="class_id" value="{{ selected.id }}" :data-publish-grade="t('Tunggu perubahan tersimpan sebelum menerbitkan.','Wait for edits to save before publishing.')">
                         <button name="submission_id" value="{{ paper.id }}" class="tap-44 px-3 border rounded-xl font-bold"
                                 x-text="t('Publikasikan','Publish')"></button>
                     </form>
@@ -180,27 +223,47 @@
             </div>
             {% if paper.id in work %}
             {% set entry = work[paper.id] %}
-            {% set hint = imported.get(paper.id, {}).get(indexes[0]) %}
-            {% set written = entry.manual_mark|default(indexes[0] in essay_indexes) %}
+            {% set hint = imported.get(paper.id, {}).get(indexes[0]) if question and indexes else none %}
+            {% set written = question and entry.manual_mark|default(indexes[0] in essay_indexes) %}
             {% set decision = entry.decision|default({}) %}
             <div class="grid gap-3 md:grid-cols-2">
                 <div>
-                    <h4 class="text-sm font-bold" x-text="t('Jawaban murid','Pupil answer')"></h4>
-                    <p class="whitespace-pre-wrap break-words text-sm">{{ entry.answer or '—' }}</p>
+                    {% if question %}
+                    <div class="grid gap-2 sm:grid-cols-2">
+                        <div class="rounded border p-2">
+                            <h4 class="text-sm font-bold" x-text="t('Jawaban murid','Pupil answer')"></h4>
+                            <p class="whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.answer or '—' }}</p>
+                        </div>
+                        <div class="rounded border p-2">
+                            <h4 class="text-sm font-bold" x-text="t('Kunci jawaban resmi','Official answer key')"></h4>
+                            <p class="whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.key or '—' }}</p>
+                        </div>
+                    </div>
+                    {% endif %}
                     <form method="post" enctype="multipart/form-data"
                           action="{{ url_for('teacher.essay_review_photos', exam_id=exam.id) }}"
+                          data-choose-photos data-photo-transfer
+                          :data-missing="t('Pilih foto dari galeri atau ambil foto dulu.', 'Choose a photo or open the camera first.')"
+                          :data-too-large="t('Setiap foto maksimal 4 MB.', 'Each photo must be 4 MB or smaller.')"
                           class="space-y-2 mt-3">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="class_id" value="{{ selected.id }}">
                         <input type="hidden" name="submission_id" value="{{ paper.id }}">
                         <input type="hidden" name="question" value="{{ question }}">
                         <label class="block text-sm font-bold">
-                            <span class="block" x-text="t('Foto jawaban kertas','Paper answer photos')"></span>
+                            <span class="block" x-text="t({{ ('Foto untuk soal ini' if question else 'Halaman jawaban murid')|tojson|forceescape }}, {{ ('Photos for this question' if question else 'Pupil’s answer pages')|tojson|forceescape }})"></span>
                             <input name="photos" type="file" multiple accept="image/jpeg,image/png,image/webp"
+                                   class="tap-44 max-w-full text-sm">
+                        </label>
+                        <label class="block text-sm font-bold">
+                            <span class="block" x-text="t('Atau ambil satu foto dengan kamera','Or take one photo with the camera')"></span>
+                            <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
                                    class="tap-44 max-w-full text-sm">
                         </label>
                         {{ ocr_language() }}
                         <p class="text-sm" x-text="t('Hingga 6 foto per jawaban, 4 MB per foto. Pilihan bahasa berlaku untuk foto yang diunggah bersama; setelah itu bahasa tiap foto bisa diubah.','Up to 6 photos per answer, 4 MB per photo. The language applies to this batch; adjust each photo separately after upload.')"></p>
+                        <p role="status" data-photo-selection-status class="text-sm"></p>
+                        {{ file_status() }}
                         <button type="submit" name="photo_action" value="upload" class="tap-44 border rounded px-3" x-text="t('Unggah foto','Upload photos')"></button>
                         {% if entry.photos|default([]) %}
                         <span class="text-sm">{{ entry.photos|length }} <span x-text="t('foto tersimpan','photos saved')"></span></span>
@@ -210,19 +273,63 @@
                         {% endif %}
                     </form>
                     {% if entry.photos|default([]) %}
+                    <details class="rounded-xl border px-3 my-2" data-photo-annotation>
+                         <summary class="tap-44 py-2 font-bold cursor-pointer"
+                                  x-text="t('Lihat / anotasi foto','View / annotate photos')"></summary>
+                         {% for photo in entry.photos %}
+                         <figure data-paper-ink data-photo-ref="{{ photo.path }}" class="my-3">
+                             <div class="flex flex-wrap gap-2 mb-2">
+                                 <button type="button" data-paper-draw aria-pressed="false" class="tap-44 border rounded px-3"
+                                         x-text="t('Pena','Pen')"></button>
+                                 <button type="button" data-paper-undo class="tap-44 border rounded px-3" disabled
+                                         x-text="t('Urungkan','Undo')"></button>
+                                 <span class="self-center text-sm" x-text="t('Foto','Photo') + ' ' + {{ loop.index }}"></span>
+                             </div>
+                             <div class="relative inline-block max-w-full" data-paper-surface>
+                                 <img data-src="{{ url_for('teacher.essay_review_photo_original', exam_id=exam.id, submission_id=paper.id, page=loop.index0, class_id=selected.id, question=question, photo_ref=photo.path) }}"
+                                      loading="lazy" decoding="async" class="block max-w-full h-auto"
+                                      :alt="t('Foto jawaban','Answer photo') + ' ' + {{ loop.index }}">
+                                 <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"
+                                      class="absolute inset-0 w-full h-full" style="pointer-events:none"></svg>
+                             </div>
+                             <input type="hidden" form="essay-mark-{{ paper.id }}" name="photo_ink" disabled
+                                    value="{{ {'path': photo.path, 'strokes': photo.get('teacher_ink', [])}|tojson|forceescape }}">
+                         </figure>
+                         {% endfor %}
+                     </details>
                     <details class="mt-3 border-t pt-2">
                         <summary class="tap-44 py-2 cursor-pointer text-sm font-bold"
-                                 x-text="t('Tinjau transkripsi foto','Review photo transcriptions')"></summary>
+                                 x-text="t('Kelola halaman & tinjau transkripsi foto','Manage pages & review photo transcriptions')"></summary>
                         <p class="text-sm" x-text="t('Periksa tulisan tangan dan rumus pada foto asli. ZIP berisi foto asli dan transkripsi yang disimpan, atau draf jika belum diperiksa.','Check handwriting and formulas against the original. The ZIP includes the original photos and the saved transcript, or the draft if not reviewed.')"></p>
                         {% for photo in entry.photos %}
-                        <form method="post" action="{{ url_for('teacher.essay_review_photos', exam_id=exam.id) }}"
-                              class="space-y-2 border-t mt-3 pt-2">
+                        <form method="post" enctype="multipart/form-data"
+                              action="{{ url_for('teacher.essay_review_photos', exam_id=exam.id) }}"
+                              data-photo-transfer class="space-y-2 border-t mt-3 pt-2">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="class_id" value="{{ selected.id }}">
                             <input type="hidden" name="submission_id" value="{{ paper.id }}">
                             <input type="hidden" name="question" value="{{ question }}">
                             <input type="hidden" name="photo_ref" value="{{ photo.path }}">
                             <input type="hidden" name="photo_revision" value="{{ photo.revision }}">
+                            <div class="flex flex-wrap gap-2">
+                                {% if not loop.first %}
+                                <button name="photo_action" value="move_up" class="tap-44 border rounded px-2" x-text="t('Naikkan','Move up')"></button>
+                                {% endif %}
+                                {% if not loop.last %}
+                                <button name="photo_action" value="move_down" class="tap-44 border rounded px-2" x-text="t('Turunkan','Move down')"></button>
+                                {% endif %}
+                                <button name="photo_action" value="remove" class="tap-44 border rounded px-2"
+                                        @click="if (!confirm(t('Hapus halaman foto ini beserta anotasinya?','Delete this photo page and its annotations?'))) $event.preventDefault()"
+                                        x-text="t('Hapus halaman','Delete page')"></button>
+                            </div>
+                            <label class="block text-sm font-bold">
+                                <span class="block" x-text="t('Pilih foto pengganti','Choose a replacement photo')"></span>
+                                <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" class="tap-44 max-w-full">
+                            </label>
+                            <button name="photo_action" value="replace" class="tap-44 border rounded px-2"
+                                    @click="if (!$el.form.elements.photos.files.length || !confirm(t('Ganti halaman ini? Foto dan anotasi lama akan dihapus.','Replace this page? The old photo and annotations will be deleted.'))) $event.preventDefault()"
+                                    x-text="t('Ganti halaman','Replace page')"></button>
+                            {{ file_status() }}
                             <a class="tap-44 inline-flex items-center font-bold text-primary-700"
                                target="_blank" rel="noopener noreferrer"
                                href="{{ url_for('teacher.essay_review_photo_original', exam_id=exam.id, submission_id=paper.id, page=loop.index0, class_id=selected.id, question=question, photo_ref=photo.path) }}">
@@ -271,11 +378,25 @@
                     </details>
                     {% endif %}
                 </div>
-                <form method="post" action="{{ url_for('teacher.essay_review_mark', exam_id=exam.id) }}">
+                <form method="post" action="{{ url_for('teacher.essay_review_mark', exam_id=exam.id) }}"
+                      id="essay-mark-{{ paper.id }}" data-essay-mark
+                      {% if not paper.is_published %}data-autosave{% endif %}
+                       :data-pending="t('Belum tersimpan','Not saved yet')"
+                      :data-saving="t('Menyimpan…','Saving…')"
+                      :data-saved="t('Tersimpan','Saved')"
+                      :data-error="t('Belum tersimpan. Coba lagi.','Not saved. Try again.')"
+                      :data-conflict="t('Koreksi berubah. Salin perubahan Anda sebelum memuat ulang.','Grading changed. Copy your edits before reloading.')"
+                      :data-invalid="t('Isi nilai 0–100% untuk menyimpan.','Enter a mark from 0 to 100% to save.')"
+                      :data-clean="t('Tidak ada perubahan baru','No new changes')"
+                      data-packet="{{ '1' if not question else '0' }}"
+                      :data-published="t('Sudah terbit. Gunakan Simpan & Lanjut.','Published. Use Save & Next.')"
+                      >
+                    <input type="hidden" name="revision" value="{{ entry.revision|default('') }}">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="class_id" value="{{ selected.id }}">
                     <input type="hidden" name="submission_id" value="{{ paper.id }}">
                     <input type="hidden" name="question" value="{{ question }}">
+                    {% if question %}
                     {% if written %}
                     <label class="block text-sm font-bold">
                         <span class="block" x-text="t('Nilai soal (%)','Question mark (%)')"></span>
@@ -292,7 +413,8 @@
                         <select name="category" class="tap-44 border rounded px-2">
                             <option value="">—</option>
                             {% for value in ('Perfect', 'Progress', 'Need Improvement') %}
-                            <option {% if decision.get('category') == value %}selected{% endif %}>{{ value }}</option>
+                            <option value="{{ value }}" {% if decision.get('category') == value %}selected{% endif %}
+                                    x-text="t({{ {'Perfect':'Sangat baik','Progress':'Berkembang','Need Improvement':'Perlu ditingkatkan'}[value]|tojson|forceescape }}, {{ value|tojson|forceescape }})">{{ value }}</option>
                             {% endfor %}
                         </select>
                     </label>
@@ -310,21 +432,28 @@
                         <span class="block" x-text="t('Target latihan','Practice goal')"></span>
                         <textarea name="practice" dir="auto" rows="2" maxlength="1000" class="w-full border rounded p-2">{{ decision.get('practice', '') }}</textarea>
                     </label>
-                    {% if hint %}
-                    <button type="button" class="tap-44 px-3 border rounded font-bold"
+                    {% if hint and not hint.error_message %}
+                    {% set suggestion_fields = hint.editable|default({'comment': hint.alasan}) %}
+                    <button type="button" data-use-ai class="tap-44 px-3 border rounded font-bold"
                             {% if written and hint.skor_saran is not none and hint.poin_maks %}
                             data-score="{{ (hint.skor_saran * 100 / hint.poin_maks)|round(2) }}"
                             {% endif %}
-                            data-comment="{{ hint.alasan }}"
-                            @click="if ($el.dataset.score) $el.form.elements.namedItem('score').value = $el.dataset.score; $el.form.elements.namedItem('comment').value = $el.dataset.comment"
-                            x-text="t('Pakai saran','Use suggestion')"></button>
+                            data-ai-fields="{{ suggestion_fields|tojson|forceescape }}"
+                            :data-overwrite="t('Ganti isian yang sudah ada dengan saran AI?', 'Replace current entries with AI suggestions?')"
+                            x-text="t('Isi dari saran AI','Fill from AI suggestion')"></button>
                     {% endif %}
+                    {% endif %}
+                    <span class="block text-sm" role="status" aria-live="polite" data-essay-save-status></span>
+                    <button type="button" hidden data-essay-retry class="tap-44 px-3 border rounded"
+                            x-text="t('Coba lagi','Try again')"></button>
+                    {% if question %}
                     <button class="tap-44 px-3 rounded bg-primary-600 text-white font-bold"
                             x-text="t('Simpan & Lanjut','Save & Next')"></button>
                     {% if entry.score is not none or entry.comment or decision %}
                     <button name="decision_action" value="clear" formnovalidate class="tap-44 px-3 border rounded"
                             @click="if (!confirm(t('Hapus keputusan guru? Jika nilai esai sudah terbit, hasil perlu diterbitkan kembali setelah dinilai ulang.', 'Delete the teacher decision? A published essay result will need to be marked and published again.'))) $event.preventDefault()"
                             x-text="t('Hapus keputusan','Delete decision')"></button>
+                    {% endif %}
                     {% endif %}
                 </form>
             </div>
@@ -340,13 +469,17 @@
                     {% else %}<span x-text="t('poin saran','suggested points')"></span>{% endif %}{% endif %}
                 </summary>
                 <p dir="auto" class="pb-3 whitespace-pre-wrap text-sm">{{ suggestion.alasan }}</p>
-                {% if suggestion.anomaly %}<p dir="auto" class="pb-3 whitespace-pre-wrap text-sm">{{ suggestion.anomaly }}</p>{% endif %}
+                {% if suggestion.anomaly %}
+                <h4 class="text-sm font-bold" x-text="t('Perbandingan dengan kunci & alasan rubrik','Comparison with key & rubric evidence')"></h4>
+                <p dir="auto" class="pb-3 whitespace-pre-wrap text-sm">{{ suggestion.anomaly }}</p>
+                {% endif %}
             </details>
             {% endfor %}
         </article>
         {% else %}
         <p class="text-sm" x-text="t('Belum ada jawaban selesai untuk daftar peserta kelas ini.','No completed answers for this class roster yet.')"></p>
         {% endfor %}
+        </div>
     </section>
     {% endif %}
 </div>
@@ -358,7 +491,9 @@
     const form = document.getElementById('essay-import');
     if (!form) return;
     const confirm = document.getElementById('essay-import-confirm');
-    const status = document.getElementById('essay-import-status');
+    const indicator = document.getElementById('essay-import-status');
+    const status = indicator.querySelector('[data-file-message]');
+    const show = (state, message = '') => window.sgEssayTransferStatus(indicator, state, message);
     const file = form.elements.namedItem('xlsx');
     let receipt = '';
     const prompt = document.getElementById('essay-prompt');
@@ -374,7 +509,7 @@
     file.addEventListener('change', () => {
         receipt = '';
         confirm.hidden = true;
-        status.textContent = '';
+        show('');
     });
     async function upload(apply) {
         const body = new FormData(form);
@@ -382,16 +517,24 @@
         const buttons = Array.from(form.querySelectorAll('button'));
         buttons.forEach(button => { button.disabled = true; });
         file.disabled = true;
+        show('busy', apply ? sgT('Menyimpan saran…', 'Saving suggestions…') :
+            sgT('Memeriksa XLSX. Baris-barisnya sedang absen.', 'Checking your XLSX. The rows are taking attendance.'));
         try {
             const response = await fetch(form.getAttribute('action'), {
                 method: 'POST', body, headers: {Accept: 'application/json'}
             });
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || sgT('Impor gagal.', 'Import failed.'));
+            const data = await response.json().catch(() => null);
+            if (!response.ok || !data) {
+                show('error', data?.error || sgT('Impor gagal. Coba lagi.', 'Import failed. Try again.'));
+                confirm.hidden = true;
+                return;
+            }
             if (apply) {
                 confirm.hidden = true;
-                status.textContent = data.saved + ' ' + sgT('saran tersimpan', 'suggestions saved')
-                    + ' · ' + data.existing + ' ' + sgT('saran sudah ada', 'suggestions already existed');
+                show('success', data.saved + ' ' + sgT('saran tersimpan', 'suggestions saved')
+                    + ' · ' + data.existing + ' ' + sgT('saran sudah ada', 'suggestions already existed'));
+                file.value = '';
+                receipt = '';
                 if (data.saved) {
                     const link = document.createElement('a');
                     link.href = location.href;
@@ -402,13 +545,14 @@
             } else {
                 receipt = data.confirm;
                 confirm.hidden = !data.valid;
-                status.textContent = data.valid + ' ' + sgT('baris cocok', 'matching rows')
-                    + ' · ' + data.issue_count + ' ' + sgT('baris perlu diperiksa', 'rows to check');
+                show(data.issue_count || !data.valid ? 'notice' : 'success',
+                    data.valid + ' ' + sgT('baris cocok', 'matching rows')
+                    + ' · ' + data.issue_count + ' ' + sgT('baris perlu diperiksa', 'rows to check'));
                 for (const [row, message] of data.issues) status.textContent += '\n#' + row + ' · ' + message;
             }
-        } catch (error) {
+        } catch {
             confirm.hidden = true;
-            status.textContent = error.message;
+            show('error', sgT('Impor gagal. Periksa koneksi lalu coba lagi.', 'Import failed. Check your connection and try again.'));
         } finally {
             file.disabled = false;
             buttons.forEach(button => { button.disabled = false; });
@@ -418,4 +562,6 @@
     confirm.addEventListener('click', () => upload(true));
 })();
 </script>
+<script src="{{ asset_v('js/essay-review-autosave.js') }}"></script>
+<script src="{{ asset_v('js/essay-file-transfer.js') }}"></script>
 {% endblock %}

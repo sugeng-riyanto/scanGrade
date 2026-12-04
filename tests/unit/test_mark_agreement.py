@@ -221,7 +221,7 @@ class TestTheFinalIsTheServers:
 
 def _method(src: str, name: str) -> str:
     """A method body `name(...) { ... }` out of an Alpine object literal."""
-    match = re.search(rf"\n\s+{re.escape(name)}\(", src)
+    match = re.search(rf"\n\s+(?:async\s+)?{re.escape(name)}\(", src)
     assert match, f"{name} is not defined"
     i = src.index("{", match.end())
     depth = 0
