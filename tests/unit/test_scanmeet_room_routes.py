@@ -398,3 +398,26 @@ def test_backgrounds_flag_is_off_until_configured_and_only_in_room(browser):
         assert b'value="' + option + b'"' in page
     sign_in(VISITOR)
     assert client.get(ROOM_ACTIVITY).status_code == 404
+
+
+def test_board_layout_keeps_read_only_zoom_and_editor_controls_separate(browser):
+    app, client, _db, sign_in = enable_collaboration(browser, admitted=True)
+    app.config["SCANMEET_BOARD_ENABLED"] = True
+    sign_in(HOST)
+    host = client.get(ROOM_ACTIVITY)
+    assert host.status_code == 200
+    assert all(token in host.data for token in (
+        b'Alat inti', b'Bentuk', b'Riwayat', b'data-board-tool="pen"',
+        b'data-board-tool="erase"', b'data-board-undo', b'data-board-redo',
+        b'data-board-publish', b'data-board-stage',
+    ))
+    assert b'data-board-zoom' not in host.data
+    sign_in(PUPIL)
+    pupil = client.get(ROOM_ACTIVITY)
+    assert pupil.status_code == 200
+    assert all(token in pupil.data for token in (
+        b'data-can-edit="no"', b'data-board-zoom', b'aria-controls="sm-board-stage"',
+        b'data-board-stage', b'tabindex="0"',
+    ))
+    assert b'data-board-tool=' not in pupil.data
+    assert b'data-board-publish class=' not in pupil.data
