@@ -20,8 +20,8 @@ kept a per-process fallback table (`_claims`) for the case where the cache was
 unreachable: the same defect, just off the happy path.
 
 *Now* the throttle keeps no state at all, because the decision is derived from the
-row the sync is about to write: `submissions.updated_at` — the last time anything
-wrote that paper. The row lives in the shared database, so three workers read one
+row the sync is about to write: `answers._draft_saved_at` — the last time the
+answers were stored, without counting liveness and status writes. The row lives in the shared database, so three workers read one
 number by construction: there is no table to forget and no cache to be unreachable,
 and nothing is left that could be counted per process. What makes this cheap is that
 the sync **already** reads that row — it deep-merges the incoming answers into the
@@ -37,10 +37,8 @@ Three properties are why this is safe to trust, and each is a guard here.
 * **It fails open.** No row, no stamp, an unreadable stamp, or a stamp in the
   future all mean *allow*. A fair-use guard that a cache outage, a schema drift or a
   clock skew could turn into a refused save is worse than the writes it prevents.
-* **The route stamps the row it judges.** The sync writes `updated_at` itself, so
-  the number keeps moving even on a box whose `submissions` trigger is missing
-  (`supabase/schema.sql:299` declares one; where it exists it discards our value in
-  favour of the database's own `NOW()`, which only makes the stamp more truthful).
+* **The route stamps the answers it judges.** The stamp is stored atomically with
+  the draft, so a heartbeat cannot make genuinely new work look too recent.
 """
 from __future__ import annotations
 
@@ -95,10 +93,13 @@ def _no_state_leaks_between_tests():
     forget_every_process_local_copy()
 
 
+STAMP = "_draft_saved_at"
+
+
 def row_written(seconds_ago, now=10_000):
     """A submission row whose last write was ``seconds_ago`` before ``now``."""
     stamp = dt.datetime.fromtimestamp(now - seconds_ago, tz=dt.timezone.utc)
-    return {"id": "sub-1", "status": "draft", "answers": {},
+    return {"id": "sub-1", "status": "draft", "answers": {STAMP: stamp.isoformat()},
             "started_at": stamp.isoformat(), "updated_at": stamp.isoformat()}
 
 
@@ -141,7 +142,7 @@ def test_a_row_without_a_stamp_is_allowed():
 
 def test_an_unreadable_stamp_is_allowed():
     """A value this code cannot read is not evidence of a recent write."""
-    assert allowed(dict(row_written(1), updated_at="not a timestamp")) is True
+    assert allowed(dict(row_written(1), answers={STAMP: "not a timestamp"})) is True
 
 
 def test_the_stamp_is_read_however_the_row_returns_it():
@@ -154,7 +155,7 @@ def test_the_stamp_is_read_however_the_row_returns_it():
     naive_dt = dt.datetime.fromtimestamp(now - 1, tz=dt.timezone.utc).replace(tzinfo=None)
 
     for stamp in (iso, zulu, naive, aware, naive_dt):
-        assert allowed(dict(row_written(1), updated_at=stamp), now=now) is False, stamp
+        assert allowed(dict(row_written(1), answers={STAMP: stamp}), now=now) is False, stamp
 
 
 def test_a_stamp_in_the_future_does_not_refuse_the_sync():
@@ -261,8 +262,8 @@ def test_the_route_asks_by_the_row_it_already_read():
     route = route[route.index("def student_sync_draft"):]
     route = route[:route.index("\n@api_bp.route")] if "\n@api_bp.route" in route else route
 
-    assert "updated_at" in route, (
-        "the sync does not read the column it judges eligibility by"
+    assert 'select("id,status,answers,started_at")' in route, (
+        "the sync does not read the answers containing the draft clock"
     )
     assert re.search(r"_check_rate_limit\(\s*sub\b", route), (
         "the route does not pass the submission row it read, so the decision is "
@@ -416,7 +417,7 @@ def sitting(monkeypatch):
     forget_every_process_local_copy()
 
 
-def sync(supa, monkeypatch, app, clock=None, light=True, lock="stub"):
+def sync(supa, monkeypatch, app, clock=None, light=True, lock="stub", answers=None):
     """Drive the real view, as a logged-in student, with the clock pinned.
 
     ``lock="stub"`` takes the draft lock out of the picture, which is what every
@@ -443,12 +444,12 @@ def sync(supa, monkeypatch, app, clock=None, light=True, lock="stub"):
     monkeypatch.setattr(api_module, "time",
                         SimpleNamespace(time=pinned, monotonic=pinned))
 
-    payload = {"exam_id": "exam-1", "answers": {"q1": "a"}, "light": light,
+    payload = {"exam_id": "exam-1", "answers": {"q1": "a"} if answers is None else answers, "light": light,
                "started_at": NOW}
     with app.test_request_context("/api/student/sync-draft", method="POST", json=payload):
         g.user_id, g.user_role = "stu-1", "murid"
         raw = api_module.student_sync_draft.__wrapped__()
-    return raw.get_json()
+    return app.make_response(raw).get_json()
 
 
 def test_the_row_decides_not_this_processes_memory(sitting, monkeypatch, app):
@@ -461,7 +462,7 @@ def test_the_row_decides_not_this_processes_memory(sitting, monkeypatch, app):
     subs = sitting.table("submissions")
 
     sync(sitting, monkeypatch, app)
-    subs.rows[0]["updated_at"] = dt.datetime.fromtimestamp(
+    subs.rows[0]["answers"][STAMP] = dt.datetime.fromtimestamp(
         NOW - 120, tz=dt.timezone.utc).isoformat()
     again = sync(sitting, monkeypatch, app)
 
@@ -507,6 +508,7 @@ def test_a_fresh_worker_cannot_reset_the_window(sitting, monkeypatch, app):
     assert again.get("throttled") is True, (
         "a fresh worker was allowed a second sync inside the window"
     )
+    assert again["saved"] is False and "rev" not in again
     assert len(subs.writes) == 1, (
         "the refused sync still wrote to the row, so the guard saved nothing"
     )
@@ -531,12 +533,7 @@ def test_a_store_outage_still_stores_the_paper(sitting, monkeypatch, app):
 
 
 def test_the_write_moves_the_stamp_the_guard_reads(sitting, monkeypatch, app):
-    """The stamp has to move with each sync, or the row stops being a clock.
-
-    Asserted on the payload rather than on a trigger existing: `updated_at` is
-    maintained by the database where `supabase/schema.sql:299` is in force, and
-    written here where it is not. Either way the next sync reads a fresh stamp.
-    """
+    """The draft stamp and the answers are part of the same DB write."""
     subs = sitting.table("submissions")
     before = subs.rows[0]["updated_at"]
 
@@ -550,6 +547,7 @@ def test_the_write_moves_the_stamp_the_guard_reads(sitting, monkeypatch, app):
         "whose submissions trigger is missing"
     )
     assert subs.rows[0]["updated_at"] != before
+    assert payload["answers"][STAMP] == payload["updated_at"]
 
 
 def test_a_brand_new_sitting_is_allowed_to_start(sitting, monkeypatch, app):
@@ -563,3 +561,37 @@ def test_a_brand_new_sitting_is_allowed_to_start(sitting, monkeypatch, app):
     mode, payload = subs.writes[-1]
     assert mode == "insert"
     assert "updated_at" in payload
+
+def test_first_answer_is_saved_right_after_liveness_updates(sitting, monkeypatch, app):
+    subs = sitting.table("submissions")
+    subs.rows[0]["updated_at"] = dt.datetime.fromtimestamp(NOW, dt.timezone.utc).isoformat()
+    result = sync(sitting, monkeypatch, app, answers={"q1": "A"})
+    assert result["saved"] is True and result["rev"] == 1
+    assert subs.rows[0]["answers"]["q1"] == "A"
+
+
+def test_heartbeat_does_not_renew_window_or_allow_overwriting_the_clock(sitting, monkeypatch, app):
+    clock = [NOW]
+    subs = sitting.table("submissions")
+    assert sync(sitting, monkeypatch, app, clock=clock)["saved"] is True
+    clock[0] += LIGHT_WINDOW
+    # Model the database updated_at trigger on a heartbeat one moment ago.
+    subs.rows[0]["updated_at"] = dt.datetime.fromtimestamp(clock[0], dt.timezone.utc).isoformat()
+    response = sync(sitting, monkeypatch, app, clock=clock, answers={"q1": "B", STAMP: "forged"})
+    assert response["saved"] is True and response["rev"] == 2
+    assert subs.rows[0]["answers"]["q1"] == "B"
+    assert subs.rows[0]["answers"][STAMP] == subs.rows[0]["updated_at"]
+
+
+def test_failed_write_does_not_claim_a_revision_or_ack(sitting, monkeypatch, app):
+    subs = sitting.table("submissions")
+
+    def unavailable(*_args, **_kwargs):
+        raise RuntimeError("synthetic store outage")
+
+    monkeypatch.setattr(subs, "update", unavailable)
+    outcome = sync(sitting, monkeypatch, app)
+    assert outcome == {
+        "saved": False, "at": NOW, "retryable": True, "error": "draft_write_failed",
+    }
+    assert "q1" not in subs.rows[0]["answers"]
