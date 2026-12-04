@@ -2868,29 +2868,72 @@ def _refresh_after_key_change(exam, *, notify=True):
 def _answer_key_workbook_post(supabase, exam):
     from app.services import answer_key_exchange as exchange
 
-    signer = URLSafeTimedSerializer(current_app.secret_key, salt="answer-key-xlsx")
+    action = request.form.get("xlsx_action")
+    source = action in ("source_preview", "source_apply")
+    signer = URLSafeTimedSerializer(current_app.secret_key,
+                                    salt="answer-key-source" if source else "answer-key-xlsx")
     scope = [str(g.user_id), exchange.revision(exam)]
     exam_id = exam["id"]
     editor = url_for("teacher.answer_keys", exam_id=exam_id)
-    action = request.form.get("xlsx_action")
     try:
-        if action == "preview":
+        if action in ("preview", "source_preview"):
             upload = request.files.get("workbook")
-            if not upload:
-                raise ValueError("Pilih file XLSX untuk diunggah.")
-            answers, issues = exchange.read_import(upload.read(exchange.MAX_UPLOAD + 1), exam)
+            if not upload or not upload.filename:
+                raise ValueError("Pilih file kunci jawaban untuk diunggah.")
+            raw = upload.read(exchange.MAX_UPLOAD + 1)
+            evidence, warnings = {}, []
+            if source:
+                from app.services import answer_key_source_import as source_import
+                filename = upload.filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+                found = (source_import.read_workbook_source(raw, exam) if filename.lower().endswith(".xlsx")
+                         else source_import.read_source(raw, filename, exam,
+                                                        request.form.get("ocr_language", "ind")))
+                answers, issues, evidence, warnings = found.answers, found.issues, found.evidence, found.warnings
+            else:
+                answers, issues = exchange.read_import(raw, exam)
+                filename = ""
             _, _, proposed = exchange.changes(exam, answers)
+            types = exchange.question_types_for_exam(exam)
+            current = exchange.mapping(exam.get("answer_key"))
+            refs = exchange.mapping(exam.get("question_rubrics"))
+            absent = [i + 1 for i in range(len(types)) if str(i) not in answers]
+            unresolved = [n for n in absent if (
+                not str(refs.get(str(n - 1)) or "").strip() if exchange.qt.is_essay(types[n - 1])
+                else exchange.qt.key_state(types[n - 1], current.get(str(n - 1))) != exchange.qt.KEY_SET
+            )]
             ticket = signer.dumps([scope, answers]) if proposed and not issues else None
             if ticket and len(ticket) > 400_000:
                 issues.append("Impor terlalu besar. Isi sebagian baris saja, lalu unduh paket baru setelah menyimpan.")
                 ticket = None
             return render_template("teacher/answer_key_workbook_preview.html", exam=exam,
-                                   proposed=proposed, issues=issues, ticket=ticket)
-        if action != "apply":
+                                   proposed=proposed, issues=issues, ticket=ticket,
+                                   visuals=exchange.preview_visuals(proposed) if ticket else {},
+                                   source=source, filename=filename, evidence=evidence, warnings=warnings,
+                                   matched=len(answers), total=len(types), absent=absent, unresolved=unresolved)
+        if action not in ("apply", "source_apply"):
             raise ValueError("Tindakan impor tidak dikenal.")
         preview_scope, answers = signer.loads(request.form.get("ticket", ""), max_age=1800)
         if preview_scope != scope:
-            raise ValueError("Ujian berubah sejak pratinjau. Unduh paket baru dan ulangi impor.")
+            raise ValueError("Ujian berubah sejak pratinjau. Buka ujian versi terbaru dan ulangi impor.")
+        if source:
+            now = datetime.now(timezone.utc)
+            start = exam_window.parse_dt(exam.get("start_at"))
+            end = exam_window.parse_dt(exam.get("end_at"))
+            if exam.get("is_published"):
+                if (start or end) and (not start or start <= now + timedelta(minutes=20)) and (not end or end >= now):
+                    raise ValueError("Jadwal ujian sedang berjalan atau akan mulai. Simpan setelah sesi selesai.")
+                try:
+                    sitting = (supabase.table("submissions").select("id").eq("exam_id", exam_id)
+                               .eq("status", "draft").gte("updated_at", (now - timedelta(minutes=5)).isoformat())
+                               .limit(1).execute().data)
+                except Exception as exc:
+                    raise ValueError("Status sesi murid tidak dapat dipastikan. Coba lagi setelah ujian.") from exc
+                if sitting:
+                    raise ValueError("Masih ada sesi murid yang aktif. Simpan setelah sesi selesai.")
+            selected = set(request.form.getlist("include"))
+            if request.form.get("source_reviewed") != "yes" or not selected or not selected <= answers.keys():
+                raise ValueError("Centang jawaban yang sudah dicocokkan dengan sumber sebelum menyimpan.")
+            answers = {i: answers[i] for i in selected}
         keys, rubrics, proposed = exchange.changes(exam, answers)
         if not proposed:
             raise ValueError("Tidak ada perubahan kunci untuk disimpan.")
@@ -2907,10 +2950,10 @@ def _answer_key_workbook_post(supabase, exam):
         write = supabase.table("exams").update(updates).eq("id", exam_id)
         write = write.eq("updated_at", previous) if previous else write.is_("updated_at", "null")
         if not write.execute().data:
-            raise ValueError("Ujian berubah saat menyimpan. Unduh paket baru dan ulangi impor.")
+            raise ValueError("Ujian berubah saat menyimpan. Buka ujian versi terbaru dan ulangi impor.")
         _refresh_after_key_change(exam)
     except BadData:
-        flash("Pratinjau kedaluwarsa. Unggah ulang file XLSX.", "error")
+        flash("Pratinjau kedaluwarsa. Unggah ulang file sumber.", "error")
     except ValueError as exc:
         flash(failure.sentence(exc), "error")
     return redirect(editor)
