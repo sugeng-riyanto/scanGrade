@@ -186,6 +186,22 @@
                             </button>
                             <div x-show="rosterOpen[cid]" class="p-3 border-t border-stone-100">
                                 <div x-show="rosterLoading[cid]" class="text-xs text-stone-400" x-text="t('Memuat murid…','Loading pupils…')"></div>
+                                <p x-show="rosterError[cid]" role="status" class="text-sm text-red-700" x-text="rosterError[cid]"></p>
+                                <button type="button" x-show="rosterError[cid] && !rosterLoading[cid]"
+                                        class="text-sm underline" @click="loadRoster(cid)" x-text="t('Muat ulang','Reload')"></button>
+                                <details x-show="canEditParticipation[cid] && (rosters[cid] || []).length" class="border rounded-xl px-3 py-2 mb-3">
+                                    <summary class="text-sm font-bold cursor-pointer" x-text="t('Peserta mapel','Subject participants')"></summary>
+                                    <p class="text-xs mt-2" x-text="t('Lepas centang jika murid tidak mengikuti mapel ini. Level belajar dan ujian yang sudah dibuat tidak berubah.','Uncheck pupils who do not take this subject. Tracks and existing exams are unchanged.')"></p>
+                                    <template x-for="st in rosters[cid] || []" :key="st.student_id">
+                                        <label class="flex items-center gap-2 py-2">
+                                            <input type="checkbox" class="w-4 h-4" :checked="st.included"
+                                                   :disabled="participationPending[cid + ':' + st.student_id]"
+                                                   @change="toggleParticipation(cid, st, $event)">
+                                            <span class="text-sm" x-text="st.full_name"></span>
+                                        </label>
+                                    </template>
+                                    <p role="status" class="text-sm" :class="participationError[cid] ? 'text-red-700' : 'text-emerald-700'" x-text="participationMessage[cid]"></p>
+                                </details>
                                 <p class="text-[11px] text-stone-400 mb-2" x-text="t('Centang murid pada levelnya, satu level per murid. Melepas centang mengembalikan murid ke level bawaan.','Tick each pupil on their track, one track per pupil. Unticking returns a pupil to the default track.')"></p>
                                 <template x-for="g in levelGroups(cid)" :key="g.level">
                                     <div class="border border-stone-200 rounded-xl mb-2 overflow-hidden">
@@ -212,7 +228,7 @@
                                         </div>
                                     </div>
                                 </template>
-                                <div x-show="!(rosters[cid] || []).length && !rosterLoading[cid]"
+                                <div x-show="!(rosters[cid] || []).length && !rosterLoading[cid] && !rosterError[cid]"
                                      class="text-xs text-stone-400" x-text="t('Belum ada murid di kelas ini.','No pupils in this class yet.')"></div>
                                 <div class="flex items-center gap-3 mt-3 flex-wrap">
                                     <span class="text-xs font-bold" x-show="levelMsg[cid]"
@@ -403,6 +419,11 @@ function subjectLevels() {
         rosters: {},
         rosterOpen: {},
         rosterLoading: {},
+        rosterError: {},
+        canEditParticipation: {},
+        participationPending: {},
+        participationMessage: {},
+        participationError: {},
         levelMsg: {},
         levelOk: {},
         pendingLevels: {},
@@ -436,7 +457,7 @@ function subjectLevels() {
             this.subjectId = String(subjectId);
             this.subjectName = subjectName || '';
             this.mappingMsg = ''; this.levelMsg = {}; this.levelOk = {};
-            this.rosters = {}; this.rosterOpen = {}; this.pendingLevels = {};
+            this.rosters = {}; this.rosterError = {}; this.rosterLoading = {}; this.canEditParticipation = {}; this.participationMessage = {}; this.rosterOpen = {}; this.pendingLevels = {};
             this.openGroups = {};
             fetch('/admin-sekolah/subjects/' + this.subjectId + '/mapping', {headers: {'Accept': 'application/json'}})
                 .then(r => r.json())
@@ -474,13 +495,54 @@ function subjectLevels() {
             this.rosterOpen[cid] = !this.rosterOpen[cid];
             if (this.rosterOpen[cid] && !this.rosters[cid]) { this.loadRoster(cid); }
         },
-        loadRoster(cid) {
+        async loadRoster(cid) {
+            const subject = this.subjectId;
             this.rosterLoading[cid] = true;
-            fetch('/admin-sekolah/subjects/' + this.subjectId + '/classes/' + cid + '/roster', {headers: {'Accept': 'application/json'}})
-                .then(r => r.json())
-                .then(d => { this.rosters[cid] = d.students || []; })
-                .catch(() => { this.rosters[cid] = []; })
-                .finally(() => { this.rosterLoading[cid] = false; });
+            this.rosterError[cid] = '';
+            this.participationMessage[cid] = '';
+            try {
+                const r = await fetch('/admin-sekolah/subjects/' + subject + '/classes/' + cid + '/roster',
+                                      {headers: {'Accept': 'application/json'}});
+                const data = await r.json();
+                if (!r.ok || !Array.isArray(data.students)) throw new Error();
+                if (subject !== this.subjectId) return;
+                this.rosters[cid] = data.students;
+                this.canEditParticipation[cid] = data.can_edit;
+            } catch {
+                if (subject === this.subjectId) {
+                    delete this.rosters[cid];
+                    this.canEditParticipation[cid] = false;
+                    this.rosterError[cid] = this.t('Daftar murid gagal dimuat.', 'Could not load pupils.');
+                }
+            } finally {
+                if (subject === this.subjectId) this.rosterLoading[cid] = false;
+            }
+        },
+        async toggleParticipation(cid, row, event) {
+            const subject = this.subjectId, key = cid + ':' + row.student_id;
+            const wanted = event.target.checked, previous = row.included;
+            this.participationPending[key] = true;
+            this.participationError[cid] = false;
+            this.participationMessage[cid] = this.t('Menyimpan peserta…', 'Saving participation…');
+            try {
+                const r = await fetch('/admin-sekolah/subjects/' + subject + '/classes/' + cid + '/roster', {
+                    method: 'POST', headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+                    body: JSON.stringify({student_id: row.student_id, included: wanted}),
+                });
+                const data = await r.json();
+                if (!r.ok || !data.success || data.included !== wanted) throw new Error();
+                if (subject !== this.subjectId) return;
+                row.included = data.included;
+                this.participationMessage[cid] = this.t('Tersimpan.', 'Saved.');
+            } catch {
+                if (subject === this.subjectId) {
+                    event.target.checked = previous;
+                    this.participationError[cid] = true;
+                    this.participationMessage[cid] = this.t('Simpan belum terkonfirmasi. Muat ulang sebelum mencoba lagi.', 'Save was not confirmed. Reload before retrying.');
+                }
+            } finally {
+                delete this.participationPending[key];
+            }
         },
         // ── the tracks, as tick-lists ────────────────────────────────────────
         // A pupil is on exactly one track. The groups list every pupil of the class
@@ -497,7 +559,7 @@ function subjectLevels() {
             const rows = this.rosters[cid] || [];
             return (this.levels || []).map(level => {
                 const of = rows.filter(r => this.levelOf(r) === level);
-                return { level: level, students: of, count: of.length };
+                return { level: level, students: rows, count: of.length };
             });
         },
         levelLabel(level) {
