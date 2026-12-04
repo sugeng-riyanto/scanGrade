@@ -1,0 +1,84 @@
+"""Run private ScanMeet media reconciliation on one designated worker host."""
+import argparse
+from contextlib import contextmanager
+import json
+import os
+import signal
+import stat
+from threading import Event
+
+from app import create_app
+from app.services.scanmeet_class_sfu import RoomProvider, confirmed
+from app.services.scanmeet_class_worker import sweep
+from app.utils.auth import get_supabase
+
+
+@contextmanager
+def host_lock(path):
+    import fcntl  # Linux worker only; other platforms may import the loop tests.
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, mode=0o600)
+    try:
+        mode = os.fstat(fd)
+        if not stat.S_ISREG(mode.st_mode) or mode.st_uid != os.geteuid() or mode.st_mode & 0o077:
+            raise ValueError("Worker lock must be a private regular file owned by the service")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+    finally:
+        os.close(fd)
+
+
+def serve(run_once, interval, stop, on_failure, on_result):
+    """Keep a single application in memory and back off on transient failures."""
+    failures = 0
+    while not stop.is_set():
+        try:
+            result = run_once()
+            failed = bool(result["failed"])
+            on_result(result)
+        except Exception as exc:
+            on_failure(type(exc).__name__)
+            failed = True
+        if not interval:
+            return int(failed)
+        failures = min(4, failures + 1) if failed else 0
+        delay = max(interval, min(60, interval * 2 ** failures))
+        stop.wait(delay)
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lock", default="/run/scanmeet-class-worker/worker.lock")
+    parser.add_argument("--interval", type=int, default=0, help="Seconds between passes; 0 checks once.")
+    args = parser.parse_args()
+    if args.interval != 0 and not 3 <= args.interval <= 60:
+        parser.error("--interval must be zero or between 3 and 60 seconds")
+    with host_lock(args.lock) as acquired:
+        if not acquired:
+            # An operator's one-shot probe never contends with a running worker.
+            return 73 if args.interval else 0
+        stop = Event()
+        signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        signal.signal(signal.SIGINT, lambda *_: stop.set())
+        app = create_app()
+        with app.app_context():
+            from app.routes.scanmeet_rooms import class_rooms_enabled
+
+            provider = RoomProvider(app.config)
+            allow_open = class_rooms_enabled() and confirmed(app.config)
+            def warning(reason):
+                app.logger.warning("Class media operation: %s", reason)
+            def run_once():
+                return sweep(get_supabase(), provider, allow_open=allow_open, on_error=warning)
+            def record(result):
+                if result["seen"] or result["failed"] or not args.interval:
+                    print(json.dumps(result), flush=True)
+            return serve(run_once, args.interval, stop, warning, record)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

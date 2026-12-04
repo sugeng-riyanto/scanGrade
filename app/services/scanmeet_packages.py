@@ -87,6 +87,23 @@ def activation(existing, code, action, payment_verified, *, now=None):
             "archived_at": None}
 
 
+def class_pilot_active(row, *, now=None):
+    """An explicitly enrolled ordinary-room pilot is separate from Exam Live."""
+    if not row or not row.get("class_mode_enabled") or not row.get("enabled"):
+        return False
+    if row.get("archived_at") or row.get("status") not in ("trial", "paid"):
+        return False
+    now = now or datetime.now(timezone.utc)
+    until = parse_time(row.get("class_pilot_until"))
+    return bool(until and until > now)
+
+
+def class_access(row, *, now=None):
+    if not row or not row.get("class_mode_enabled"):
+        return False
+    return class_pilot_active(row, now=now) or describe(row, now=now)["effective_status"] in {"active", "trial"}
+
+
 def session_open(session, *, now=None):
     if not session or session.get("status") != "active":
         return False
