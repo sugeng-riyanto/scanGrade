@@ -3567,8 +3567,8 @@ function examApp(duration, totalQ) {
         graphCaptureFailed: false,
         pendingGraph: null,
         insertedGraph: null,
-        _graphRetryTimer: null,
-        _graphRetryCount: 0,
+        _draftRetryTimer: null,
+        _draftRetryCount: 0,
         // The local plot's formula and why it did not draw, if it did not. The
         // sentence under the input is a `t()` pair in the template, not a string
         // stored here: a stored label is frozen in the language it was built in.
@@ -3919,21 +3919,28 @@ function examApp(duration, totalQ) {
             return response.ok && data?.saved === true && !data.error &&
                 !data.throttled && !data.busy && !data.denied && !data.note;
         },
-        _retryThrottledGraph(reply) {
-            const graph = this.insertedGraph;
-            if (reply?.throttled !== true || !graph || this.previewMode || this.submitted ||
-                this.paperBlocked || !navigator.onLine || this._graphRetryTimer !== null ||
-                this._graphRetryCount >= 2 || !this.canvasDirty[graph.question]?.[graph.page - 1]) return;
-            // A liveness write can refresh the submission timestamp just before
-            // autosave. Don't let two fixed cadences repeatedly collide. A light
-            // draft still carries every dirty canvas and honors its 3s server limit.
-            this._graphRetryTimer = setTimeout(() => {
-                this._graphRetryTimer = null;
-                if (this.insertedGraph !== graph || this.submitted || this.paperBlocked || !navigator.onLine ||
-                    this._syncInFlight || this._canvasSyncInFlight || !this.canvasDirty[graph.question]?.[graph.page - 1]) return;
-                this._graphRetryCount++;
+        _retryDeferredDraft(reply) {
+            if (!(reply?.throttled || reply?.busy || reply?.retryable) ||
+                this.previewMode || this.submitted || this.paperBlocked || this.locked ||
+                !navigator.onLine || this._draftRetryTimer !== null ||
+                this._draftRetryCount >= 2 ||
+                (!this.dirty && !Object.keys(this.canvasDirty).length)) return;
+            // A light save still includes every dirty canvas. Retry from the
+            // latest state after the existing 3 s light-write window. Jitter
+            // spreads a classroom out; periodic saves remain the fallback.
+            this._draftRetryTimer = setTimeout(() => {
+                this._draftRetryTimer = null;
+                if (this.submitted || this.paperBlocked || this.locked || !navigator.onLine ||
+                    this._syncInFlight || this._canvasSyncInFlight ||
+                    (!this.dirty && !Object.keys(this.canvasDirty).length)) return;
+                this._draftRetryCount++;
                 this.syncToServer();
             }, 4100 + Math.floor(Math.random() * 1201));
+        },
+        _clearDraftRetry() {
+            if (this._draftRetryTimer !== null) clearTimeout(this._draftRetryTimer);
+            this._draftRetryTimer = null;
+            this._draftRetryCount = 0;
         },
         // ─── When the anti-cheat may watch ──────────────────────────────────
         // Arming on page load meant a student who had not started yet was already
@@ -6543,7 +6550,7 @@ function examApp(duration, totalQ) {
             })
             .then(r => {
                 return r.json().then(data => {
-                    this._retryThrottledGraph(data);
+                    this._retryDeferredDraft(data);
                     if (data && typeof data.rev === 'number') sgSetDraftRev(data.rev);
                     if (data && data.error === 'stale_rev') {
                         // The server holds a newer draft. Adopt its number (above) and
@@ -6557,6 +6564,7 @@ function examApp(duration, totalQ) {
                         this.submitExam(true);
                     }
                     if (this.draftAccepted(r, data)) {
+                        this._clearDraftRetry();
                         this.lastSyncHash = hash;
                         this.lastSyncAt = Date.now();
                         if (sentEdit === this._draftEdit) {
@@ -6599,6 +6607,8 @@ function examApp(duration, totalQ) {
             this._saveCurrentPage();
             const data = this.getAnswersWithCanvas();
             this._canvasSyncInFlight = true;
+            this.syncStatus = 'saving';
+            this.setSyncLabel('syncing');
             var body = { exam_id: '{{ exam.id }}', answers: data, light: false };
             var ls = localStorage.getItem(sgLS('exam_started_'));
             if (ls) body.started_at = parseInt(ls);
@@ -6609,9 +6619,11 @@ function examApp(duration, totalQ) {
                 body: JSON.stringify(body)
             })
             .then(r => r.json().then(d => {
-                this._retryThrottledGraph(d);
+                this._retryDeferredDraft(d);
                 if (d && typeof d.rev === 'number') sgSetDraftRev(d.rev);
-                if (this.draftAccepted(r, d) && sentEdit === this._draftEdit) {
+                const accepted = this.draftAccepted(r, d);
+                if (accepted) this._clearDraftRetry();
+                if (accepted && sentEdit === this._draftEdit) {
                     this.dirty = false;
                     this.canvasDirty = {};
                     this.lastSyncAt = Date.now();
@@ -7127,9 +7139,6 @@ function examApp(duration, totalQ) {
             (this.canvasDirty[question] ||= {})[this.page - 1] = true;
             this.pendingGraph = null;
             this.markAnswered(question, true);
-            if (this._graphRetryTimer !== null) clearTimeout(this._graphRetryTimer);
-            this._graphRetryTimer = null;
-            this._graphRetryCount = 0;
             this.insertedGraph = {question, page: this.page};
             if (!this.previewMode) {
                 this.syncStatus = 'saving';
