@@ -362,12 +362,28 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
     --exam-answered-bg: #e6f0df; --exam-answered-fg: #23462b; --exam-answered-border: #56765a;
     --exam-selected-bg: #e4edf7; --exam-selected-fg: #203b58; --exam-selected-border: #4a6782;
     --exam-current-outline: #416581;
+    --exam-dark-empty-bg: #212829;
+    --exam-dark-empty-fg: #d9e4e1;
+    --exam-dark-empty-border: #839a93;
+    --exam-dark-answered-bg: #243c2a;
+    --exam-dark-answered-fg: #d7ebcc;
+    --exam-dark-answered-border: #8ca883;
+    --exam-dark-selected-bg: #273952;
+    --exam-dark-selected-fg: #dbe9fa;
+    --exam-dark-selected-border: #92b1d3;
+    --exam-dark-current-outline: #a8c2dd;
 }
 .dark .sg-exam {
-    --exam-empty-bg: #212829; --exam-empty-fg: #d9e4e1; --exam-empty-border: #839a93;
-    --exam-answered-bg: #243c2a; --exam-answered-fg: #d7ebcc; --exam-answered-border: #8ca883;
-    --exam-selected-bg: #273952; --exam-selected-fg: #dbe9fa; --exam-selected-border: #92b1d3;
-    --exam-current-outline: #a8c2dd;
+    --exam-empty-bg: var(--exam-dark-empty-bg);
+    --exam-empty-fg: var(--exam-dark-empty-fg);
+    --exam-empty-border: var(--exam-dark-empty-border);
+    --exam-answered-bg: var(--exam-dark-answered-bg);
+    --exam-answered-fg: var(--exam-dark-answered-fg);
+    --exam-answered-border: var(--exam-dark-answered-border);
+    --exam-selected-bg: var(--exam-dark-selected-bg);
+    --exam-selected-fg: var(--exam-dark-selected-fg);
+    --exam-selected-border: var(--exam-dark-selected-border);
+    --exam-current-outline: var(--exam-dark-current-outline);
 }
 .sg-exam .q-btn, .sg-exam .opt-btn:not(.selected), .sg-exam .tf-btn:not(.selected) {
     background: var(--exam-empty-bg); color: var(--exam-empty-fg); border-color: var(--exam-empty-border);
@@ -379,7 +395,10 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
 .sg-exam .q-btn:focus-visible, .sg-exam .opt-btn:focus-visible, .sg-exam .tf-btn:focus-visible {
     outline: 3px double var(--exam-current-outline); outline-offset: 2px;
 }
-.sg-exam .opt-btn.selected, .sg-exam .tf-btn.selected {
+.opt-btn.selected {
+    background: var(--exam-selected-bg); color: var(--exam-selected-fg); border-color: var(--exam-selected-border);
+}
+.sg-exam .tf-btn.selected {
     background: var(--exam-selected-bg); color: var(--exam-selected-fg); border-color: var(--exam-selected-border);
 }
 .sg-exam .opt-btn { border-radius: 0.75rem; font-weight: 700; }

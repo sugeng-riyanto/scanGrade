@@ -17,9 +17,12 @@ def _ratio(a, b):
 
 
 def test_light_and_dark_palette_meet_text_and_border_contrast():
-    for selector in (".sg-exam {", ".dark .sg-exam {"):
-        body = SOURCE.split(selector, 1)[1].split("}", 1)[0]
-        props = dict(re.findall(r"--exam-([a-z-]+):\s*(#[0-9a-f]{6})", body))
+    light = SOURCE.split(".sg-exam {", 1)[1].split("}", 1)[0]
+    dark = SOURCE.split(".dark .sg-exam {", 1)[1].split("}", 1)[0]
+    values = dict(re.findall(r"--exam-([a-z-]+):\s*(#[0-9a-f]{6})", light))
+    refs = dict(re.findall(r"--exam-([a-z-]+):\s*var\(--exam-([a-z-]+)\)", dark))
+    assert set(refs) == {k for k in values if not k.startswith("dark-")}
+    for props in (values, {name: values[ref] for name, ref in refs.items()}):
         for state in ("empty", "answered", "selected"):
             assert _ratio(props[f"{state}-fg"], props[f"{state}-bg"]) >= 4.5
             assert _ratio(props[f"{state}-border"], props[f"{state}-bg"]) >= 3
