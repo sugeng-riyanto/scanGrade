@@ -2046,7 +2046,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                         <button type="button" @click="markAnswered(i, opt)"
                                                 class="opt-btn px-5 py-2 border-2 text-sm font-extrabold cursor-pointer"
                                                 :class="(questions[i]||{}).answer === opt ? 'selected' : ''"
-                                                :aria-pressed="(questions[i]||{}).answer === opt ? 'true' : 'false'">
+                                                :aria-label="opt + ((questions[i]||{}).answer === opt ? ', ' + t('Dipilih','Selected') : '')">
                                             <span x-text="opt"></span>
                                         </button>
                                     </template>
