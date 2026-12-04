@@ -1,22 +1,49 @@
 (() => {
   const root = document.querySelector('[data-sm-call]');
-  const sdk = window.LivekitClient;
   if (!root) return;
+  let sdk = window.LivekitClient;
+  let sdkLoad;
   const lookup = (name) => root.querySelector('[data-sm-' + name + ']');
   const controls = {
     join: lookup('join'), leave: lookup('leave'), camera: lookup('call-camera'),
     mic: lookup('call-mic'), share: lookup('share'), audioOnly: lookup('audio-only'), sound: lookup('sound'),
+    cameraQuality: lookup('camera-quality'), cameraResolution: lookup('camera-resolution'),
   };
   const status = lookup('call-status');
   const tracks = lookup('tracks');
   const effects = window.ScanMeetBackground?.install(root);
   const localized = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
   const put = (id, en) => { status.textContent = localized(id, en); };
-  if (!sdk) {
-    controls.join.disabled = true;
-    put('Video tidak tersedia. Muat ulang halaman.', 'Video is unavailable. Reload the page.');
-    return;
+  function loadSdk() {
+    if (sdk?.Room) return Promise.resolve(sdk);
+    if (sdkLoad) return sdkLoad;
+    sdkLoad = new Promise((resolve, reject) => {
+      const source = new URL(root.dataset.sdk, location.href);
+      if (source.origin !== location.origin || !source.pathname.startsWith('/static/vendor/livekit/')) {
+        reject(Error('Invalid meeting asset'));
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = source.href;
+      const finish = (loaded) => {
+        window.clearTimeout(deadline);
+        script.onload = script.onerror = null;
+        if (loaded && window.LivekitClient?.Room) resolve(window.LivekitClient);
+        else { script.remove(); reject(Error('Meeting asset unavailable')); }
+      };
+      const deadline = window.setTimeout(() => finish(false), 45000);
+      script.onload = () => finish(true);
+      script.onerror = () => finish(false);
+      document.head.append(script);
+    }).catch(error => {
+      sdkLoad = undefined;
+      throw error;
+    });
+    return sdkLoad;
   }
+
+  // Respect the browser's explicit data-saver setting. Users may override it here.
+  if (navigator.connection?.saveData === true) controls.audioOnly.checked = true;
 
   let room = null;
   let pending = false;
@@ -34,6 +61,17 @@
   const syncButtons = () => {
     const me = room?.localParticipant;
     effects?.setInUse(me?.isCameraEnabled);
+    if (controls.cameraQuality)
+      controls.cameraQuality.disabled = controls.audioOnly.checked || Boolean(me?.isCameraEnabled) || controls.camera?.disabled === true;
+    if (controls.cameraResolution) {
+      const source = sdk?.Track?.Source?.Camera;
+      const settings = me?.isCameraEnabled && source
+        ? me.getTrackPublication?.(source)?.track?.mediaStreamTrack?.getSettings?.() : null;
+      const measured = Number.isFinite(settings?.width) && Number.isFinite(settings?.height);
+      controls.cameraResolution.hidden = !measured;
+      controls.cameraResolution.textContent = measured
+        ? localized('Sumber kamera: ', 'Camera source: ') + settings.width + ' × ' + settings.height : '';
+    }
     for (const [key, value] of [['camera', me?.isCameraEnabled], ['mic', me?.isMicrophoneEnabled],
       ['share', me?.isScreenShareEnabled]]) {
       controls[key]?.setAttribute('aria-pressed', String(Boolean(value)));
@@ -77,9 +115,11 @@
     pending = true;
     controls.join.disabled = true;
     window.dispatchEvent(new Event('scanmeet:release-preview'));
-    put('Menghubungkan video…', 'Connecting video…');
+    put('Menghubungkan ke rapat…', 'Connecting to the meeting…');
     let candidate;
     try {
+      sdk = await loadSdk();
+      if (leftPage) return;
       const response = await fetch(root.dataset.ticket, {
         credentials: 'same-origin', method: 'POST', cache: 'no-store', redirect: 'error',
         headers: {'X-CSRF-Token': lookup('call-csrf').value, 'Accept': 'application/json'},
@@ -143,6 +183,23 @@
     }
   };
 
+  async function standardCamera(me, on) {
+    if (!on || controls.cameraQuality?.value !== 'hd') return me.setCameraEnabled(on);
+    try {
+      return await me.setCameraEnabled(true, {resolution: {width:1280, height:720, frameRate:30}},
+        {simulcast:true});
+    } catch (error) {
+      // Constraint failures can be retried on the original browser defaults.
+      // A denied permission or a busy camera is not a reason to retry.
+      if (!['OverconstrainedError','ConstraintNotSatisfiedError'].includes(error?.name) ||
+          room?.localParticipant !== me || leftPage || controls.audioOnly.checked) throw error;
+      const publication = await me.setCameraEnabled(true);
+      put('HD tidak didukung oleh kamera ini. Kamera memakai setelan otomatis.',
+        'This camera does not support HD. The camera is using automatic settings.');
+      return publication;
+    }
+  }
+
   async function cameraWithEffects(me, on) {
     const source = sdk.Track.Source.Camera;
     if (!on) {
@@ -152,7 +209,7 @@
     }
     effects.stopPreview();
     const processor = effects.processor();
-    if (!processor) return me.setCameraEnabled(true);
+    if (!processor) return standardCamera(me, true);
     const track = await sdk.createLocalVideoTrack({resolution: {width:640,height:360,frameRate:15}});
     try {
       await track.setProcessor(processor);
@@ -175,11 +232,20 @@
         return;
       }
       button.disabled = true;
-      const effectCamera = method === 'setCameraEnabled' && effects;
+      const isCamera = method === 'setCameraEnabled';
+      const effectCamera = isCamera && effects;
       if (effectCamera) effects.setBusy(true);
+      if (isCamera && controls.cameraQuality) controls.cameraQuality.disabled = true;
       try {
         if (effectCamera) await cameraWithEffects(participant, !participant[enabled]);
+        else if (isCamera) await standardCamera(participant, !participant[enabled]);
         else await participant[method](!participant[enabled]);
+        // A permission prompt may finish after the participant chose audio only.
+        if (isCamera && room?.localParticipant === participant && controls.audioOnly.checked &&
+            participant.isCameraEnabled) {
+          if (effectCamera) await cameraWithEffects(participant, false);
+          else await standardCamera(participant, false);
+        }
       } catch (error) {
         if (effectCamera) effects.issue(error);
         put('Perangkat atau izin tidak tersedia.', 'The device or permission is unavailable.');
@@ -193,7 +259,7 @@
   controls.join.addEventListener('click', join);
   controls.audioOnly.addEventListener('change', async () => {
     refreshSubscriptions();
-    if (!controls.audioOnly.checked || !room) return;
+    if (!controls.audioOnly.checked || !room) { syncButtons(); return; }
     const me = room.localParticipant;
     const stops = [];
     if (me.isCameraEnabled) stops.push(effects ? cameraWithEffects(me, false) : me.setCameraEnabled(false));
@@ -218,4 +284,5 @@
     active?.disconnect().catch(() => {});
   });
   window.addEventListener('pageshow', () => { leftPage = false; });
+  syncButtons();
 })();

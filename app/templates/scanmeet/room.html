@@ -35,7 +35,8 @@
   </header>
   {% if can_connect %}
   <div class="sm-room-layout{% if collaboration_on %} sm-room-layout-wide{% endif %}">
-  <section class="card sm-room-video" data-sm-call data-ticket="{{ url_for('scanmeet.rooms.ticket', room_id=room.id) }}">
+  <section class="card sm-room-video" data-sm-call data-ticket="{{ url_for('scanmeet.rooms.ticket', room_id=room.id) }}"
+    data-sdk="{{ asset_v('vendor/livekit/2.23.0/livekit-client.umd.min.js') }}">
     <input type="hidden" value="{{ csrf_token() }}" data-sm-call-csrf>
     <h2 class="sm-room-video-title" x-text="t('Video rapat','Meeting video')"></h2>
     <p class="mt-2 text-surface-600" role="status" data-sm-call-status></p>
@@ -46,6 +47,13 @@
       <button type="button" data-sm-join class="min-h-[44px] rounded-lg bg-primary-600 px-4 text-white" x-text="t('Masuk video','Join video')"></button>
       <label class="inline-flex min-h-[44px] items-center gap-2">
         <input type="checkbox" data-sm-audio-only><span x-text="t('Hemat data: audio saja','Save data: audio only')"></span>
+      </label>
+      <label class="sm-room-camera-quality">
+        <span x-text="t('Kualitas kamera','Camera quality')"></span>
+        <select data-sm-camera-quality aria-describedby="sm-camera-quality-hint">
+          <option value="auto" x-text="t('Otomatis','Auto')"></option>
+          <option value="hd" x-text="t('HD 720p tanpa efek','HD 720p without effects')"></option>
+        </select>
       </label>
       <button hidden type="button" data-sm-call-camera aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Kamera','Camera')"></button>
       <button hidden type="button" data-sm-call-mic aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Mikrofon','Microphone')"></button>
@@ -68,6 +76,8 @@
       {% endif %}
       <button hidden type="button" data-sm-leave class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Keluar dari video','Leave video')"></button>
     </div>
+    <p id="sm-camera-quality-hint" class="sm-room-quality-hint" x-text="t('Pilih saat kamera mati. Resolusi menyesuaikan kemampuan kamera; efek latar memakai mode ringan.','Choose while the camera is off. Resolution depends on the camera; background effects use a lighter mode.')"></p>
+    <p class="sm-room-quality-hint" role="status" aria-live="polite" data-sm-camera-resolution hidden></p>
     {% if background_on %}{% include 'scanmeet/_camera_background.html' %}{% endif %}
   </section>
   {% if collaboration_on %}{% include 'scanmeet/_room_collaboration.html' %}{% endif %}
@@ -173,7 +183,6 @@
 {% block scripts %}
 <script src="{{ asset_v('js/scanmeet-lobby.js') }}"></script>
 {% if can_connect %}
-<script src="{{ asset_v('vendor/livekit/2.23.0/livekit-client.umd.min.js') }}"></script>
 {% if background_on %}<script src="{{ asset_v('js/scanmeet-background.js') }}"></script>{% endif %}
 <script src="{{ asset_v('js/scanmeet-call.js') }}"></script>
 {% if collaboration_on %}<script src="{{ asset_v('js/scanmeet-collaboration.js') }}"></script>{% endif %}

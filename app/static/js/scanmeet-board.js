@@ -71,8 +71,8 @@
   }
   const headers = {Accept: 'application/json'};
   const opts = {credentials: 'same-origin', cache: 'no-store', redirect: 'error'};
-  const request = async (url, body) => {
-    const r = await fetch(url, body === undefined ? {...opts, headers} : {
+  const request = async (url, body, signal) => {
+    const r = await fetch(url, body === undefined ? {...opts, headers, signal} : {
       ...opts, method: 'POST', body: JSON.stringify(body),
       headers: {...headers, 'Content-Type': 'application/json', 'X-CSRF-Token':find('csrf').value},
     });
@@ -89,6 +89,74 @@
   let reading = false;
   let writing = false;
   let closed = false;
+  let pollTimer, readController;
+  let readFailures = 0;
+  let frame = 0;
+  let backdrop;
+  const canRead = () => panel.open && !document.hidden && !closed && navigator.onLine !== false;
+  const readDelay = () => {
+    const base = navigator.connection?.saveData ? 6000 : 2500;
+    return Math.min(30000, base * 2 ** Math.min(readFailures, 4));
+  };
+  function stopFrame() {
+    if (frame) window.cancelAnimationFrame(frame);
+    frame = 0;
+  }
+  function releaseBackdrop() {
+    stopFrame();
+    if (backdrop) backdrop.width = backdrop.height = 0;
+    backdrop = undefined;
+  }
+  function beginPreview() {
+    backdrop ||= document.createElement('canvas');
+    if (backdrop.width !== canvas.width || backdrop.height !== canvas.height) {
+      backdrop.width = canvas.width;
+      backdrop.height = canvas.height;
+    }
+    const base = backdrop.getContext('2d');
+    if (base) {
+      base.clearRect(0, 0, backdrop.width, backdrop.height);
+      base.drawImage(canvas, 0, 0);
+    } else {
+      releaseBackdrop();
+    }
+  }
+  function queuePreview() {
+    if (frame) return;
+    frame = window.requestAnimationFrame(() => {
+      frame = 0;
+      if (!draft) return;
+      if (!backdrop) return redraw(strokes, draft);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(backdrop, 0, 0);
+      draw(draft);
+    });
+  }
+  function schedulePoll(delay = readDelay()) {
+    window.clearTimeout(pollTimer);
+    pollTimer = undefined;
+    if (!canRead()) return;
+    pollTimer = window.setTimeout(async () => {
+      pollTimer = undefined;
+      await refresh();
+      // Opening/focusing while a read was pending may have scheduled a fresh check.
+      if (pollTimer === undefined) schedulePoll();
+    }, delay);
+  }
+  function syncPolling() {
+    if (!canRead()) {
+      readController?.abort();
+      if (draft) {
+        draft = null;
+        pointer = null;
+        redraw(strokes);
+      }
+      releaseBackdrop();
+      schedulePoll();
+      return;
+    }
+    schedulePoll(0);
+  }
   const btn = document.querySelector('[data-sm-open-board]');
   const bound = (arr, value) => [...arr.slice(-39), value];
   function controls() {
@@ -104,6 +172,7 @@
     forward = [];
     draft = null;
     pointer = null;
+    syncPolling();
     const field = find('result');
     if (field) {
       field.value = '';
@@ -114,13 +183,19 @@
     say('Papan ditutup atau akses sudah berubah.', 'The board closed or your access changed.');
   }
   async function refresh(force = false) {
-    if (reading || writing || closed || draft || (!force && (document.hidden || !panel.open))) return;
+    if (!canRead() || reading || writing || draft) return;
     const prior = revision;
     reading = true;
+    const controller = new AbortController();
+    readController = controller;
+    const deadline = window.setTimeout(() => controller.abort(), 12000);
     try {
-      const {status, data} = await request(panel.dataset.live + '?revision=' + (force ? -1 : revision));
+      const {status, data} = await request(panel.dataset.live + '?revision=' + (force ? -1 : revision),
+        undefined, controller.signal);
+      if (!canRead() || controller.signal.aborted) return;
       if ([403, 404, 409].includes(status)) return locked();
       if (status !== 200) throw Error('read failed');
+      readFailures = 0;
       if (data.unchanged || writing || prior !== revision || draft || !Array.isArray(data.strokes)) return;
       if (revision !== data.revision) {
         back = [];
@@ -131,8 +206,15 @@
       redraw(strokes);
       controls();
     } catch {
-      if (!closed) say('Papan belum dapat dimuat.', 'The board could not load.');
-    } finally { reading = false; }
+      if (canRead()) {
+        readFailures += 1;
+        if (revision < 0) say('Papan belum dapat dimuat.', 'The board could not load.');
+      }
+    } finally {
+      window.clearTimeout(deadline);
+      readController = undefined;
+      reading = false;
+    }
   }
 
   async function save(items, mode) {
@@ -204,7 +286,7 @@
 
   panel.addEventListener('toggle', () => {
     btn?.setAttribute('aria-expanded', String(panel.open));
-    refresh();
+    syncPolling();
   });
   btn?.addEventListener('click', () => {
     panel.open = !panel.open;
@@ -238,14 +320,15 @@
       pointer = event.pointerId;
       canvas.setPointerCapture(pointer);
       draft = shape;
-      redraw(strokes, draft);
+      beginPreview();
+      queuePreview();
     });
     canvas.addEventListener('pointermove', event => {
       if (!draft || event.pointerId !== pointer) return;
       const p = point(event);
       if (pathKinds.has(draft.tool) && draft.points.length < 128) draft.points.push(p);
       else draft.points[draft.points.length - 1] = p;
-      redraw(strokes, draft);
+      queuePreview();
     });
     canvas.addEventListener('pointerup', event => {
       if (!draft || event.pointerId !== pointer) return;
@@ -253,9 +336,10 @@
       const shape = draft;
       draft = null;
       pointer = null;
+      stopFrame();
       save([...strokes,shape], 'draw');
     });
-    const cancel = () => { draft = null; pointer = null; redraw(strokes); };
+    const cancel = () => { draft = null; pointer = null; stopFrame(); redraw(strokes); };
     canvas.addEventListener('pointercancel', cancel);
     canvas.addEventListener('lostpointercapture', () => { if (draft) cancel(); });
     find('publish').addEventListener('click', async () => {
@@ -293,7 +377,8 @@
     });
     controls();
   }
-  document.addEventListener('visibilitychange', refresh);
-  window.setInterval(refresh, 2500);
-  refresh();
+  document.addEventListener('visibilitychange', syncPolling);
+  window.addEventListener('offline', syncPolling);
+  window.addEventListener('online', syncPolling);
+  syncPolling();
 })();
