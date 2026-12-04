@@ -24,8 +24,8 @@
   {% if room %}
     <a href="{{ url_for('scanmeet_attendance.index') }}" class="sm-room-export" x-text="t('Riwayat kehadiran','Attendance history')"></a>
     {% if rows %}
-    <div class="sm-room-attendance-table">
-      <table>
+    <div class="sm-room-attendance-table overflow-x-auto">
+      <table class="min-w-[660px]">
         <thead><tr>
           <th scope="col" x-text="t('Peserta','Participant')"></th><th scope="col">Status</th>
           <th scope="col" x-text="t('Masuk awal','First join')"></th><th scope="col" x-text="t('Keluar terakhir','Last leave')"></th>

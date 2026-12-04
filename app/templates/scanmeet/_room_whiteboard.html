@@ -51,7 +51,7 @@
       <label data-board-result-label hidden><span x-text="t('Tautan privat hasil','Private result link')"></span>
         <input data-board-result readonly type="url">
       </label>
-      <a data-board-result-open hidden x-text="t('Buka hasil','Open result')"></a>
+      <a data-board-result-open hidden href="{{ url_for('scanmeet.rooms.whiteboard_result', room_id=room.id) }}" x-text="t('Buka hasil','Open result')"></a>
       <button type="button" data-board-copy hidden x-text="t('Salin tautan','Copy link')"></button>
     </div>
     <p x-text="t('Peserta yang diterima dapat membuka versi terakhir yang dibagikan selama 30 hari.','Admitted participants can view the last shared version for 30 days.')"></p>
