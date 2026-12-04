@@ -190,3 +190,52 @@ def test_participation_checkbox_disables_only_while_save_is_pending():
     # The shipped Alpine evaluates the absent key into an empty attribute
     # value. For a boolean HTML attribute, merely being present disables it.
     assert (":disabled=\"participationPending[cid + ':' + st.student_id] === true\"") in markup
+
+
+def test_published_classes_are_held_for_explicit_participant_save():
+    from werkzeug.datastructures import MultiDict
+
+    form = MultiDict({"class_ids": "c2", "target_present": "1"})
+    data = {"class_ids": ["c2"]}
+    assert not teacher._preserve_published_classes(["c1"], data, form, autosave=True)
+    assert data["class_ids"] == ["c1"]
+    assert not teacher._preserve_published_classes(
+        ["c1"], {"class_ids": []}, MultiDict(), autosave=False)
+    data = {"class_ids": ["c2"]}
+    assert teacher._preserve_published_classes(["c1"], data, form, autosave=False)
+    assert data["class_ids"] == ["c2"]
+
+
+def test_new_published_class_waits_for_a_loaded_and_acknowledged_selection(monkeypatch):
+    from werkzeug.datastructures import MultiDict
+
+    seen = []
+
+    def participant_save(db, exam_id, classes, form, *, year_id):
+        seen.append((exam_id, classes, form.get("action"), form.getlist("target_students"), year_id))
+        return {"error": "Roster changed"}
+
+    monkeypatch.setattr(teacher, "_sync_exam_targets", participant_save)
+    form = MultiDict([("target_present", "1"), ("action", "save_active"),
+                      ("target_students", "p1"), ("target_students", "p2")])
+    assert teacher._sync_before_class_change(None, "e", ["c2"], form, year_id="yr")["error"]
+    assert not seen
+    form["target_loaded"] = "1"
+    form["target_roster_students"] = "p1,p2,p3"
+    assert teacher._sync_before_class_change(None, "e", ["c2"], form, year_id="yr") == {
+        "error": "Roster changed",
+    }
+    assert seen == [("e", ["c2"], "publish", ["p1", "p2"], "yr")]
+    assert form["action"] == "save_active"
+    monkeypatch.setattr(teacher, "_sync_exam_targets", lambda *_, **__: {"skipped": True})
+    assert teacher._sync_before_class_change(None, "e", ["c2"], form, year_id="yr")["error"]
+
+
+def test_published_class_scope_is_written_after_participant_confirmation():
+    import inspect
+
+    source = inspect.getsource(teacher.exam_detail)
+    assert source.index("_preserve_published_classes(") < source.index("_sync_before_class_change(")
+    sync = source.index("_sync_before_class_change(")
+    update = source.index('supabase.table("exams").update(data, returning="minimal")', sync)
+    assert sync < source.index("return _target_save_refused(exam_id, targets[\"error\"])", sync) < update

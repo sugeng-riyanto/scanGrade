@@ -333,6 +333,27 @@ def _sync_exam_targets(supabase, exam_id, class_ids, form, *, year_id=None):
         return {"error": _TARGET_SAVE_FAILED}
 
 
+def _preserve_published_classes(old_classes, data, form, *, autosave):
+    """Only an explicit save may change the class audience of a published exam."""
+    if autosave or ("class_ids" not in form and not form.get("target_present")):
+        data["class_ids"] = old_classes
+    return set(old_classes) != set(map(str, data["class_ids"]))
+
+
+def _sync_before_class_change(db, exam_id, class_ids, form, *, year_id):
+    """Confirm the participant selection before publishing a new class audience."""
+    if (not form.get("target_present") or not form.get("target_loaded")
+            or form.get("target_roster_students") is None):
+        return {"error": "Muat daftar peserta sebelum menyimpan perubahan kelas."}
+    # This exam is already public. Validate a nonempty selection just as on publish.
+    validated = form.copy()
+    validated["action"] = "publish"
+    result = _sync_exam_targets(db, exam_id, class_ids, validated, year_id=year_id)
+    if result.get("skipped"):
+        return {"error": _TARGET_SAVE_FAILED}
+    return result
+
+
 def _target_save_refused(exam_id, message):
     if _wants_json():
         return jsonify(ok=False, exam_id=exam_id, error=message), 409
@@ -2250,20 +2271,16 @@ def exam_detail(exam_id):
         "school_year_id": exam_row.get("school_year_id") or active_year_id,
     }
     roster_locked = False
+    changed_classes = False
     if exam_row.get("is_published"):
         beginning = exam_window.parse_dt(exam_row.get("start_at"))
-        old_classes = exam_row.get("class_ids") or []
-        if isinstance(old_classes, str):
-            old_classes = json.loads(old_classes)
-        changed_classes = set(map(str, old_classes)) != set(map(str, class_ids))
+        changed_classes = _preserve_published_classes(
+            exam_class_ids(exam_row), data, request.form, autosave=autosave)
         if changed_classes or (not autosave and request.form.get("target_present")):
             roster_locked = (beginning is None or beginning <= datetime.now(timezone.utc)
                              or exam_management.has_sittings(supabase, exam_id))
         if roster_locked and changed_classes:
-            if "class_ids" in request.form or request.form.get("target_present"):
-                return _exam_save_refused(autosave, "Kelas peserta tidak dapat diubah setelah ujian dimulai.")
-            # An unrelated form can omit all class boxes. Preserve rather than clear.
-            data["class_ids"] = old_classes
+            return _exam_save_refused(autosave, "Kelas peserta tidak dapat diubah setelah ujian dimulai.")
     pending_publication = (publication if request.form.get("target_present")
                            and publication["is_published"] and not exam_row.get("is_published") else None)
     if pending_publication:
@@ -2286,9 +2303,20 @@ def exam_detail(exam_id):
         if not key:
             return _exam_save_refused(autosave, "seb_issue_failed")
         data["seb_config_key"] = key
+    if changed_classes:
+        # Access checks the exam's current class list before its per-pupil rows.
+        # Prepare the latter first: a failed participant save must not grant
+        # a newly selected class the old class-mode default.
+        targets = _sync_before_class_change(
+            supabase, exam_id, data["class_ids"], request.form,
+            year_id=exam_row.get("school_year_id") or active_year_id)
+        if targets.get("error"):
+            return _target_save_refused(exam_id, targets["error"])
     try:
         supabase.table("exams").update(data, returning="minimal").eq("id", exam_id).execute()
     except Exception:
+        if changed_classes:
+            return _target_save_refused(exam_id, "Perubahan kelas tidak tersimpan. Muat ulang dan coba lagi.")
         if "seb_config_key" in data:
             return _exam_save_refused(autosave, "seb_issue_failed")
         if points_changed or start_changed:
@@ -2318,8 +2346,8 @@ def exam_detail(exam_id):
                             "error": "Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai."}), 409
     if autosave:
         return jsonify({"ok": True, "exam_id": exam_id})
-    if not roster_locked:
-        targets = _sync_exam_targets(supabase, exam_id, class_ids, request.form,
+    if not roster_locked and not changed_classes:
+        targets = _sync_exam_targets(supabase, exam_id, data["class_ids"], request.form,
                                      year_id=exam_row.get("school_year_id") or active_year_id)
         if targets.get("error"):
             return _target_save_refused(exam_id, targets["error"])
