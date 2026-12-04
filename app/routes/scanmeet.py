@@ -37,6 +37,20 @@ def offers():
                            can_request=g.get("user_role") in REQUEST_ROLES and bool(school) and not error)
 
 
+@scanmeet_bp.get("/panduan/siaran")
+@login_required
+def broadcast_guide():
+    # Documentation access never confers a room role or accesses a school record.
+    role = g.get("user_role")
+    if role == "guru":
+        audience = "teacher"
+    elif role in {"admin_sekolah", "principal", "vice_principal", "super_admin"}:
+        audience = "admin"
+    else:
+        audience = "viewer"
+    return render_template("scanmeet/broadcast_guide.html", audience=audience)
+
+
 @scanmeet_bp.route("/requests", methods=["POST"])
 @login_required
 def request_package():
