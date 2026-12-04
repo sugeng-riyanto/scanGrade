@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}ScanMeet · Anotasi{% endblock %}
+{% block page_title %}ScanMeet{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-room.css') }}">{% endblock %}
+{% block content %}
+<div class="sm-room-shell">
+  <header class="sm-room-hero">
+    <div><div class="sm-room-brand">ScanMeet</div>
+      <h1 class="sm-room-title" x-text="t('Hasil anotasi','Annotation result')"></h1>
+      <p>{{ room.title }}</p>
+      <p x-text="t('Versi terakhir yang dibagikan oleh host atau co-host.','Last version shared by the host or a co-host.')"></p>
+    </div>
+    <div class="sm-room-link"><a class="sm-room-export" href="{{ url_for('scanmeet.rooms.whiteboard_pdf', room_id=room.id) }}" x-text="t('Unduh PDF','Download PDF')"></a></div>
+  </header>
+  <section class="card sm-whiteboard-card" data-sm-board-result data-strokes='{{ strokes|tojson }}'>
+    <canvas data-board-surface width="1000" height="560" class="sm-board-surface" :aria-label="t('Pratinjau hasil anotasi','Preview of the annotations')"></canvas>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ asset_v('js/scanmeet-board.js') }}"></script>{% endblock %}

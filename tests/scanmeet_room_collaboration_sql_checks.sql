@@ -18,6 +18,8 @@ GRANT SELECT, UPDATE ON public.scanmeet_class_rooms TO service_role;
 \ir ../supabase/migrations/087_scanmeet_room_collaboration.sql
 \ir ../supabase/migrations/088_scanmeet_room_attendance.sql
 \ir ../supabase/migrations/088_scanmeet_room_attendance.sql
+\ir ../supabase/migrations/089_scanmeet_whiteboard.sql
+\ir ../supabase/migrations/089_scanmeet_whiteboard.sql
 
 DO $$
 BEGIN
@@ -27,6 +29,7 @@ BEGIN
   ASSERT has_table_privilege('service_role', 'public.scanmeet_room_activity', 'SELECT');
   ASSERT NOT has_table_privilege('authenticated', 'public.scanmeet_room_attendance', 'SELECT');
   ASSERT NOT has_table_privilege('anon', 'public.scanmeet_room_attendance', 'INSERT');
+  ASSERT NOT has_table_privilege('authenticated', 'public.scanmeet_whiteboards', 'SELECT');
 END;
 $$;
 INSERT INTO profiles VALUES ('00000000-0000-0000-0000-000000000011');
@@ -65,7 +68,19 @@ BEGIN
     RAISE EXCEPTION 'expected duplicate evidence rejection';
   EXCEPTION WHEN unique_violation THEN NULL;
   END;
+  INSERT INTO scanmeet_whiteboards(room_id,revision,strokes)
+    VALUES (current_room,1,'[{"tool":"text"}]');
+  UPDATE scanmeet_whiteboards SET result_strokes=strokes, result_until=clock_timestamp()+interval '30 days'
+    WHERE room_id=current_room AND revision=1;
+  UPDATE scanmeet_whiteboards SET strokes='[]', revision=2 WHERE room_id=current_room AND revision=1;
+  ASSERT (SELECT jsonb_array_length(result_strokes)=1 AND revision=2 FROM scanmeet_whiteboards WHERE room_id=current_room);
   UPDATE scanmeet_class_rooms SET status='ending' WHERE id=current_room;
+  BEGIN
+    UPDATE scanmeet_whiteboards SET strokes='[]', revision=3 WHERE room_id=current_room AND revision=2;
+    RAISE EXCEPTION 'expected update after close to fail';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'scanmeet_board_closed' THEN RAISE; END IF;
+  END;
   ASSERT NOT EXISTS (SELECT 1 FROM scanmeet_room_activity WHERE room_id=current_room);
   ASSERT (SELECT count(*)=1 FROM scanmeet_room_attendance WHERE room_id=current_room);
 END;

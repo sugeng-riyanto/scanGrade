@@ -147,3 +147,21 @@ capture without the simultaneously configured pruning worker and confirmed
 webhook delivery in staging. No participant data is sent to a spreadsheet or
 storage provider. Reports contain names and connection times, not recordings
 or IP addresses; distribute only to staff with an educational need.
+
+## Shared annotation board candidate
+
+Apply migration 089 in isolated staging and enable `SCANMEET_BOARD_ENABLED`
+for app workers plus `SCANMEET_BOARD_RETENTION_ENABLED` for cleanup on the
+dedicated application worker. Both flags default off. The independently
+rendered whiteboard does not draw on the screen-share stream or on uploaded
+documents. Host and current co-hosts can draw or edit; admitted participants
+observe. Strokes, text, arrows, outlines and solid paths are validated and
+bounded; concurrent stale writes are rejected rather than overwriting
+another editor. Open shared files from the board if collaboration is enabled.
+
+Sharing publishes an explicit copy for 30 days. The room result link points
+to the *last explicitly shared* copy, not in-progress edits. A regular edit
+does not change it. Every result/PDF access requires the current authenticated
+school and room rights; no anonymous access or bearer links. For devices,
+verify touch stylus behavior, external clipboard permission and dark-mode
+contrast in the actual web app, not just a Chrome viewport.

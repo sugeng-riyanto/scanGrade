@@ -11,6 +11,7 @@ from postgrest.exceptions import APIError
 
 from app.services import scanmeet_class_policy as policy
 from app.services import scanmeet_collaboration as collab
+from app.services import scanmeet_board as board
 from app.utils.exam_window import parse_dt
 from app.services.scanmeet_class_media import issue_class_ticket, ready_for_admission
 from app.services.scanmeet_class_sfu import confirmed, dedicated_config
@@ -33,6 +34,11 @@ def class_rooms_enabled():
 
 def collaboration_enabled():
     value = current_app.config.get("SCANMEET_COLLAB_ENABLED", os.environ.get("SCANMEET_COLLAB_ENABLED"))
+    return str(value).lower() in {"true", "yes", "on", "1"}
+
+
+def board_enabled():
+    value = current_app.config.get("SCANMEET_BOARD_ENABLED", os.environ.get("SCANMEET_BOARD_ENABLED"))
     return str(value).lower() in {"true", "yes", "on", "1"}
 
 
@@ -232,6 +238,7 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
                            manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]),
                            media_available=available, can_connect=can_connect, collaborators=collaborators,
                            collaboration_on=can_connect and collaboration_enabled(),
+                           board_on=can_connect and board_enabled(),
                            upload_limit=collab.MAX_BYTES)
 
 
@@ -509,4 +516,135 @@ def download_room_file(db, actor, room, admission, lobby, manage, room_id, file_
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return response
+
+
+def _board_active(room, admission, *, edit=False):
+    if not board_enabled():
+        abort(404)
+    allowed = {"host", "cohost"} if edit else {"host", "cohost", "participant"}
+    if admission not in allowed:
+        abort(403)
+    end = parse_dt(room.get("expires_at"))
+    if room["status"] != "active" or not end or end <= datetime.now(timezone.utc):
+        abort(409)
+
+
+def _board_conflict(exc):
+    if exc.code in {"23505", "P0001"}:
+        return _room_json({"error": "board_changed_or_closed"}, 409)
+    return _room_json({"error": "unavailable"}, 503)
+
+
+def _board_revision(value):
+    return type(value) is int and 0 <= value < 2_147_483_647
+
+
+@rooms_bp.get("/<uuid:room_id>/whiteboard")
+@_entry(detail=True)
+def whiteboard(db, actor, room, admission, lobby, manage, room_id):
+    _board_active(room, admission)
+    known = request.args.get("revision", default=-1, type=int)
+    row = _one(db.table(board.TABLE).select("revision,strokes").eq("room_id", str(room_id)).neq("revision", known))
+    if row:
+        return _room_json({"revision": row["revision"], "strokes": row["strokes"]})
+    if known > 0:
+        return _room_json({"unchanged": True})
+    return _room_json({"revision": 0, "strokes": []})
+
+
+@rooms_bp.post("/<uuid:room_id>/whiteboard")
+@_entry(detail=True)
+@csrf_required
+def update_whiteboard(db, actor, room, admission, lobby, manage, room_id):
+    _board_active(room, admission, edit=True)
+    if request.content_length is None or request.content_length > board.SIZE_LIMIT:
+        return _room_json({"error": "board_limit"}, 413)
+    raw = request.get_json(silent=True)
+    if not isinstance(raw, dict) or not _board_revision(raw.get("revision")):
+        return _room_json({"error": "invalid_board"}, 400)
+    try:
+        strokes = board.validate_strokes(raw.get("strokes"))
+    except (ValueError, OverflowError):
+        return _room_json({"error": "invalid_board"}, 400)
+    expected = raw["revision"]
+    changed = {"revision": expected + 1, "strokes": strokes}
+    try:
+        if expected == 0:
+            db.table(board.TABLE).insert(dict(changed, room_id=str(room_id)), returning="minimal").execute()
+        else:
+            updated = _rows(db.table(board.TABLE).update(changed).eq("room_id", str(room_id))
+                            .eq("revision", expected))
+            if not updated:
+                return _room_json({"error": "board_changed_or_closed"}, 409)
+    except APIError as exc:
+        return _board_conflict(exc)
+    return _room_json({"revision": expected + 1})
+
+
+@rooms_bp.post("/<uuid:room_id>/whiteboard/publish")
+@_entry(detail=True)
+@csrf_required
+def publish_whiteboard(db, actor, room, admission, lobby, manage, room_id):
+    _board_active(room, admission, edit=True)
+    if request.content_length is None or request.content_length > 1024:
+        return _room_json({"error": "invalid_board"}, 413)
+    body = request.get_json(silent=True)
+    expected = body.get("revision") if isinstance(body, dict) else None
+    if not _board_revision(expected) or expected == 0:
+        return _room_json({"error": "invalid_board"}, 400)
+    row = _one(db.table(board.TABLE).select("revision,strokes").eq("room_id", str(room_id)).eq("revision", expected))
+    if not row:
+        return _room_json({"error": "board_changed_or_closed"}, 409)
+    if not row["strokes"]:
+        return _room_json({"error": "empty_board"}, 400)
+    try:
+        updated = _rows(db.table(board.TABLE).update({
+            "result_strokes": row["strokes"], "result_until": (datetime.now(timezone.utc)+timedelta(days=30)).isoformat(),
+        }).eq("room_id", str(room_id)).eq("revision", expected))
+    except APIError as exc:
+        return _board_conflict(exc)
+    if not updated:
+        return _room_json({"error": "board_changed_or_closed"}, 409)
+    link = url_for("scanmeet.rooms.whiteboard_result", room_id=room_id)
+    return _room_json({"url": link})
+
+
+def _board_result(room_id):
+    if not class_rooms_enabled() or not board_enabled():
+        abort(404)
+    db = get_supabase()
+    actor = _actor(db, g.user_id)
+    room = _one(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("id", str(room_id)))
+    if not room or room["school_id"] != actor.school_id or room["status"] not in {"active", "ending", "ended"}:
+        abort(404)
+    if not _enabled_school(db, room["school_id"]):
+        abort(404)
+    lobby = _own_lobby(db, room["id"], actor.id)
+    if _role(db, room, actor, _assignments(db, actor), lobby) not in {"host", "cohost", "participant"}:
+        abort(404)
+    row = _one(db.table(board.TABLE).select("result_strokes,result_until").eq("room_id", str(room_id)))
+    exp = parse_dt(row["result_until"]) if row else None
+    if not exp or exp <= datetime.now(timezone.utc):
+        abort(404)
+    return room, row["result_strokes"]
+
+
+@rooms_bp.get("/<uuid:room_id>/whiteboard/result")
+@login_required
+def whiteboard_result(room_id):
+    room, strokes = _board_result(room_id)
+    response = current_app.make_response(render_template("scanmeet/whiteboard_result.html", room=room, strokes=strokes))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@rooms_bp.get("/<uuid:room_id>/whiteboard/result.pdf")
+@login_required
+def whiteboard_pdf(room_id):
+    room, strokes = _board_result(room_id)
+    response = send_file(board.render_pdf(room["title"], strokes), as_attachment=True, conditional=False,
+                         download_name=f"scanmeet-anotasi-{room_id}.pdf", mimetype="application/pdf")
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response

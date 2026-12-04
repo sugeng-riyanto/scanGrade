@@ -35,6 +35,10 @@ class RoomQuery(Query):
         self.operation, self.payload = "upsert", dict(row)
         return self
 
+    def neq(self, key, value):
+        self.filters.append(lambda row: str(row.get(key)) != str(value))
+        return self
+
     def insert(self, payload, *, returning=None):
         return super().insert(payload)
 
@@ -348,3 +352,36 @@ def test_signed_attendance_receives_only_dedicated_media_and_protects_export(bro
     assert xlsx.status_code == 200 and xlsx.data.startswith(b"PK")
     assert "no-store" in xlsx.headers["Cache-Control"]
     assert client.get(f"{report}/export/pdf").data.startswith(b"%PDF-")
+
+
+def test_whiteboard_permissions_revision_shared_version_and_pdf(browser):
+    app, client, db, sign_in = enable_collaboration(browser, admitted=True)
+    app.config["SCANMEET_BOARD_ENABLED"] = True
+    route = f"{ROOM_ACTIVITY}/whiteboard"
+    marks = [{"tool": "arrow", "color": "#1766be", "width": 4, "points": [[5, 12], [52, 85]]}]
+    sign_in(PUPIL)
+    assert client.get(route).json == {"revision": 0, "strokes": []}
+    assert client.post(route, json={"revision": 0, "strokes": marks}, headers=CSRF).status_code == 403
+    sign_in(VISITOR)
+    assert client.get(route).status_code == 404
+    sign_in(HOST)
+    assert client.post(route, json={"revision": 0, "strokes": marks}).status_code == 403
+    assert client.post(route, json={"revision": 0, "strokes": marks}, headers=CSRF).json == {"revision": 1}
+    assert client.post(route, json={"revision": 8, "strokes": marks}, headers=CSRF).status_code == 409
+    assert client.get(route + "?revision=1").json == {"unchanged": True}
+    link = client.post(route + "/publish", json={"revision": 1}, headers=CSRF).json["url"]
+    assert link == route + "/result"
+    # Later edits do not affect the last explicitly shared snapshot.
+    assert client.post(route, json={"revision": 1, "strokes": []}, headers=CSRF).json == {"revision": 2}
+    assert client.get(route).json["strokes"] == []
+    sign_in(PUPIL)
+    db.rows["scanmeet_class_rooms"][0]["status"] = "ended"
+    result = client.get(link)
+    assert result.status_code == 200 and b"arrow" in result.data
+    export = client.get(link + ".pdf")
+    assert export.data.startswith(b"%PDF-") and "attachment" in export.headers["Content-Disposition"]
+    assert "no-store" in export.headers["Cache-Control"]
+    db.rows["scanmeet_class_lobby"][0]["status"] = "denied"
+    assert client.get(link).status_code == 404
+    sign_in(VISITOR)
+    assert client.get(link + ".pdf").status_code == 404

@@ -12,6 +12,7 @@ from threading import Event
 from app import create_app
 from app.services.scanmeet_class_sfu import RoomProvider, confirmed
 from app.services import scanmeet_attendance as attendance
+from app.services import scanmeet_board as board
 from app.services.live_policy import setting
 from app.services.scanmeet_class_worker import sweep
 from app.utils.auth import get_supabase
@@ -77,9 +78,11 @@ def main():
             def warning(reason):
                 app.logger.warning("Class media operation: %s", reason)
             cleanup = setting(app.config, "SCANMEET_ATTENDANCE_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
+            cleanup_board = setting(app.config, "SCANMEET_BOARD_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
             next_prune = 0.0
+            next_prune_board = 0.0
             def run_once():
-                nonlocal next_prune
+                nonlocal next_prune, next_prune_board
                 db = get_supabase()
                 result = sweep(db, provider, allow_open=allow_open, on_error=warning)
                 if cleanup and monotonic() >= next_prune:
@@ -94,6 +97,18 @@ def main():
                     except Exception as exc:
                         warning("Attendance pruning: " + type(exc).__name__)
                         next_prune = monotonic() + 300
+                if cleanup_board and monotonic() >= next_prune_board:
+                    try:
+                        cutoff = (datetime.now(timezone.utc) - attendance.REPORT_WINDOW).isoformat()
+                        stale = (db.table(board.TABLE).select("room_id").lt("updated_at", cutoff)
+                                 .order("updated_at").limit(100).execute().data or [])
+                        if stale:
+                            db.table(board.TABLE).delete(returning="minimal").in_(
+                                "room_id", [row["room_id"] for row in stale]).lt("updated_at", cutoff).execute()
+                        next_prune_board = monotonic() + (60 if len(stale) == 100 else 3600)
+                    except Exception as exc:
+                        warning("Whiteboard pruning: " + type(exc).__name__)
+                        next_prune_board = monotonic() + 300
                 return result
             def record(result):
                 if result["seen"] or result["failed"] or not args.interval:
