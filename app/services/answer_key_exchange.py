@@ -64,7 +64,21 @@ Return the completed workbook as a downloadable Answer_Key_EN.xlsx file.
 """
 
 PROMPTS = {"id": PROMPT, "en": ENGLISH_PROMPT}
-TEMPLATE_NAMES = {"id": "Template_Kunci.xlsx", "en": "Answer_Key_Template.xlsx"}
+# Keep workbook names/schema stable. These presets change essay output, not grading tokens.
+REFERENCE_OUTPUT = {
+    "ar": ("in Arabic (العربية), using the script as written in the source", "AR"),
+    "zh-Hans": ("in Simplified Chinese (简体中文), not just Pinyin", "ZH-HANS"),
+    "ja": ("in Japanese (日本語)", "JA"),
+    "ko": ("in Korean (한국어)", "KO"),
+    "source": ("in the language and script required by each question; follow its wording when no language is specified", "SOURCE"),
+}
+for code, (instruction, suffix) in REFERENCE_OUTPUT.items():
+    PROMPTS[code] = (
+        ENGLISH_PROMPT.replace("points in English,", f"points {instruction},")
+        .replace("Answer_Key_EN.xlsx", f"Answer_Key_{suffix}.xlsx")
+    )
+TEMPLATE_NAMES = {code: "Answer_Key_Template.xlsx" for code in PROMPTS}
+TEMPLATE_NAMES["id"] = "Template_Kunci.xlsx"
 
 REVISION_FIELDS = ("id", "pdf_url", "total_questions", "question_types", "question_texts",
                    "question_stimuli", "question_pages", "answer_key", "question_rubrics",
@@ -129,7 +143,7 @@ def export_workbook(exam, language="id"):
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = SHEET
-    sheet.append((*HEADERS, "Question options" if language == "en" else "Opsi soal"))
+    sheet.append((*HEADERS, "Opsi soal" if language == "id" else "Question options"))
     sheet.freeze_panes = "D2"
     for column, width in zip("ABCDEF", (23, 14, 24, 70, 52, 65)):
         sheet.column_dimensions[column].width = width
