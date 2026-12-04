@@ -5,15 +5,24 @@ from flask import g
 import pytest
 
 from app.routes import admin_sekolah, teacher
+from tests.unit.test_exam_targets import _Sb
 
 
 @pytest.fixture
 def admin_roster(app, monkeypatch):
     states = set()
-    db = object()
+    db = _Sb({
+        "classes": [
+            {"id": "c1", "school_id": "a"},
+            {"id": "c2", "school_id": "other"},
+        ],
+        "class_subjects": [
+            {"school_id": "a", "subject_id": "closed-subject", "class_id": "c1",
+             "is_active": False},
+        ],
+    })
     monkeypatch.setattr(admin_sekolah, "get_supabase", lambda: db)
     monkeypatch.setattr(admin_sekolah.ta_service, "active_school_year", lambda *_: {"id": "yr"})
-    monkeypatch.setattr(admin_sekolah.sl_service, "mapped_class_ids", lambda *_: {"c1"})
     monkeypatch.setattr(admin_sekolah.sl_service, "roster_with_levels", lambda *_, **__: [
         {"student_id": "p1", "full_name": "Pupil A", "level": "advanced"},
         {"student_id": "p2", "full_name": "Pupil B", "level": "basic"},
@@ -50,7 +59,7 @@ def test_admin_can_uncheck_and_recheck_without_changing_tracks(admin_roster):
     rows = run("GET").json["students"]
     assert [(p["included"], p["level"]) for p in rows] == [(False, "advanced"), (True, "basic")]
     assert run("GET", subject="ag2").json["students"][0]["included"] is True
-    assert run("GET", school="other").json["students"][0]["included"] is True
+    assert run("GET", school="other").status_code == 403
     assert run("POST", {"student_id": "p1", "included": True}).json["included"] is True
     assert run("GET").json["students"][0]["included"] is True
     assert not excluded
@@ -139,4 +148,35 @@ def test_subject_participation_never_updates_a_closed_year(admin_roster, monkeyp
     run, excluded = admin_roster
     monkeypatch.setattr(admin_sekolah.academic_year, "write_refusal", lambda *_: "closed")
     assert run("POST", {"student_id": "p1", "included": False}).status_code == 409
+    assert not excluded
+
+
+def test_default_offering_does_not_need_a_mapping_row(admin_roster):
+    run, excluded = admin_roster
+    assert run("GET").status_code == 200
+    result = run("POST", {"student_id": "p1", "included": False})
+    assert result.status_code == 200 and result.json["included"] is False
+    assert excluded == {("a", "yr", "ag1", "c1", "p1")}
+
+
+def test_closed_or_other_school_class_cannot_change_subject_participation(admin_roster):
+    run, excluded = admin_roster
+    assert run("GET", subject="closed-subject").status_code == 403
+    assert run("POST", {"student_id": "p1", "included": False}, subject="closed-subject").status_code == 403
+    assert run("POST", {"student_id": "p1", "included": False}, cls="c2").status_code == 403
+    assert not excluded
+
+
+def test_offering_read_failure_is_not_treated_as_default_permission(admin_roster, monkeypatch):
+    run, excluded = admin_roster
+    db = admin_sekolah.get_supabase()
+    table = db.table
+
+    def unavailable(name):
+        if name == "class_subjects":
+            raise OSError("mapping unavailable")
+        return table(name)
+
+    monkeypatch.setattr(db, "table", unavailable)
+    assert run("POST", {"student_id": "p1", "included": False}).status_code == 503
     assert not excluded

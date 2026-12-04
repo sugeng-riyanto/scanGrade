@@ -2056,12 +2056,22 @@ def admin_subject_class_roster(subject_id, class_id):
     """Actual participation is independent of a pupil's basic/advanced track."""
     sid = _school_id()
     db = get_supabase()
-    year = ta_service.active_school_year(db, sid) or {}
-    year_id = year.get("id")
-    if class_id not in sl_service.mapped_class_ids(db, sid, subject_id):
-        return jsonify(error="Kelas tidak menawarkan mapel ini."), 403
-    roster = sl_service.roster_with_levels(db, sid, subject_id, class_id, year_id=year_id)
     try:
+        owned = (db.table("classes").select("id").eq("id", class_id)
+                 .eq("school_id", sid).limit(1).execute().data or [])
+        if not owned:
+            return jsonify(error="Kelas tidak tersedia di sekolah ini."), 403
+        # The mapping screen offers a subject by default until the school
+        # explicitly turns that class off. Read the override directly so a
+        # database failure cannot be mistaken for an offered-by-default class.
+        offering = (db.table("class_subjects").select("is_active").eq("school_id", sid)
+                    .eq("subject_id", subject_id).eq("class_id", class_id)
+                    .limit(1).execute().data or [])
+        if any(row.get("is_active") is False for row in offering):
+            return jsonify(error="Kelas tidak menawarkan mapel ini."), 403
+        year = ta_service.active_school_year(db, sid) or {}
+        year_id = year.get("id")
+        roster = sl_service.roster_with_levels(db, sid, subject_id, class_id, year_id=year_id)
         if request.method == "POST":
             payload = request.get_json(silent=True)
             if not isinstance(payload, dict) or type(payload.get("included")) is not bool:
