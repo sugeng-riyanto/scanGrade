@@ -54,7 +54,11 @@ def _text_boxes(pages: Any) -> str:
     if not isinstance(pages, Mapping):
         return ""
     typed: list[str] = []
-    for key in sorted(pages, key=lambda k: str(k)):
+    def page_order(key):
+        label = str(key)
+        return (0, int(label)) if label.isascii() and label.isdigit() and len(label) < 10 else (1, label)
+
+    for key in sorted(pages, key=page_order):
         content = pages[key]
         if not isinstance(content, Mapping):
             continue

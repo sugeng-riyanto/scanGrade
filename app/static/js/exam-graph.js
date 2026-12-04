@@ -116,6 +116,22 @@
 
         return {
             calculator: calculator,
+            snapshot: function () {
+                return new Promise(function (resolve, reject) {
+                    var timer = root.setTimeout(function () { reject(new Error('graph capture timed out')); }, 6000);
+                    try {
+                        calculator.asyncScreenshot({ width: 800, height: 500, showLabels: true }, function (url) {
+                            var image = new root.Image();
+                            image.onload = function () { root.clearTimeout(timer); resolve(image); };
+                            image.onerror = function () { root.clearTimeout(timer); reject(new Error('invalid graph image')); };
+                            image.src = url;
+                        });
+                    } catch (error) {
+                        root.clearTimeout(timer);
+                        reject(error);
+                    }
+                });
+            },
             resize: fit,
             destroy: function () {
                 if (observer) observer.disconnect();
