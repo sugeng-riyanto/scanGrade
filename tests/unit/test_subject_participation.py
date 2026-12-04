@@ -133,3 +133,10 @@ def test_exam_roster_is_available_to_owner_and_same_school_admin(app, monkeypatc
     assert state(run("&exam_id=e")) == {"p1": True, "p2": False}
     ctx.school = "b"
     assert run("&exam_id=e").status_code == 403
+
+
+def test_subject_participation_never_updates_a_closed_year(admin_roster, monkeypatch):
+    run, excluded = admin_roster
+    monkeypatch.setattr(admin_sekolah.academic_year, "write_refusal", lambda *_: "closed")
+    assert run("POST", {"student_id": "p1", "included": False}).status_code == 409
+    assert not excluded

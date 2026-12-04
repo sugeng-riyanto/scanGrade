@@ -261,6 +261,8 @@ EXEMPT = {
     "admin_sekolah_bp /subjects/<subject_id>/delete": "a school subject",
     "admin_sekolah_bp /subjects/<subject_id>/mapping":
         "which classes a subject is offered to; a mapping, not a year's marks",
+    "admin_sekolah_bp /subjects/<subject_id>/classes/<class_id>/roster":
+        "resolves the school's active year and checks write_refusal inline before any participation write",
     "admin_sekolah_bp /subjects/<subject_id>/levels":
         "a pupil's basic/intermediate/advanced track; a label, not a year's marks",
     "admin_sekolah_bp /assessment-periods/save":

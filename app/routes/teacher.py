@@ -1873,9 +1873,14 @@ def exam_roster():
     # A scoped teacher may only draw a roster from their own assigned classes —
     # the same line the write side enforces, since a page is not a guard.
     if assignments_service.is_scoped_role(g.get("user_role")):
-        unassigned = (assignments_service.unassigned_class_ids(
-            supabase, g.user_id, sid, subject_id, class_ids, year_name=(year or {}).get("name"))
-            if subject_id else class_ids)
+        if subject_id:
+            unassigned = assignments_service.unassigned_class_ids(
+                supabase, g.user_id, sid, subject_id, class_ids, year_name=(year or {}).get("name"))
+        else:
+            # Older screens sent only a class. Retain the same-school assigned
+            # class check for them; only a subject/class pair can load defaults.
+            allowed = ta_service.assigned_class_ids(supabase, sid, g.user_id, (year or {}).get("name"))
+            unassigned = set(class_ids) - {str(cid) for cid in allowed}
         if unassigned:
             return jsonify({"error": "Anda tidak ditugaskan untuk kelas terpilih"}), 403
 

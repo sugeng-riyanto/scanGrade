@@ -1009,7 +1009,7 @@
                         {# Per-pupil roster. Everyone in the chosen classes sits the
                            paper by default; a teacher unchecks only the exceptions.
                            The list is loaded on demand so the form stays small. #}
-                        <div id="exam-participants" x-data="examRoster('{{ exam.id if exam else '' }}', {{ (true if roster_locked or sitting_started else false)|tojson }})" x-init="init()" class="mt-4">
+                        <div id="exam-participants" x-data="examRoster('{{ exam.id if exam else '' }}', {{ (true if roster_locked or sitting_started else false)|tojson|forceescape }})" x-init="init()" class="mt-4">
                             <div class="flex items-center justify-between gap-2 mb-1">
                                 <label class="block text-sm font-extrabold text-slate-700" x-text="t('Peserta ujian','Exam participants')"></label>
                                 <span class="text-xs font-bold text-slate-500" x-show="total > 0"
