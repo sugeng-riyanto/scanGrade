@@ -4501,11 +4501,13 @@ def essay_review(exam_id):
         ids = [row["id"] for row in papers[start:start + 100]]
         for offset in range(0, 10000, 500):
             batch = (supabase.table(ai_grading_suggestion.TABLE)
-                     .select("attempt_id,question_index,skor_saran,poin_maks,alasan,anomaly,error_message,model")
-                     .in_("attempt_id", ids).eq("provider", "xlsx").order("id")
+                     .select("id,attempt_id,question_index,skor_saran,poin_maks,alasan,anomaly,error_message,model,status")
+                     .in_("attempt_id", ids).eq("provider", "xlsx").neq("status", "ignored").order("id")
                      .range(offset, offset + 499).execute().data or [])
             for row in batch:
-                imported.setdefault(row["attempt_id"], {})[row["question_index"]] = row
+                imported.setdefault(row["attempt_id"], {})[row["question_index"]] = {
+                    **row, "editable": essay_exchange.editable_ai_fields(row),
+                }
             if len(batch) < 500:
                 break
     display_indexes = indexes
@@ -4515,7 +4517,7 @@ def essay_review(exam_id):
                for i in indexes] if request.args.get("question") else []
     work = {}
     if request.args.get("question", "") and len(indexes) == 1:
-        from app.services.question_types import describe_attempt
+        from app.services.question_types import describe_answer, describe_attempt
         key = str(indexes[0])
         parts = exam_scoring.exam_parts(exam)
         kind = parts.question_types.get(key)
@@ -4525,13 +4527,24 @@ def essay_review(exam_id):
             work[paper["id"]] = {
                 "answer": (essay_answer_text(entry) if is_essay(kind)
                            else describe_attempt(kind, entry, parts.answer_key.get(key))),
+                "key": (ai_grading_suggestion.rubric_of(exam, indexes[0]) if is_essay(kind)
+                        else describe_answer(kind, parts.answer_key.get(key))),
                 "score": essay_exchange.mapping(feedback.get("scores")).get(key),
                 "comment": essay_exchange.mapping(feedback.get("comments")).get(key, ""),
                 "photos": [dict(photo, revision=paper_answer_images.revision(photo))
                            for photo in paper_answer_images.records(feedback, indexes[0])],
+                "revision": essay_exchange.grading_revision(paper.get("teacher_feedback")),
                 "manual_mark": is_essay(kind) or essay_exchange.is_paper_submission(paper),
                 "decision": essay_exchange.mapping(
                     essay_exchange.mapping(feedback.get("grading_decisions")).get(key)),
+            }
+    if not request.args.get("question"):
+        for paper in papers:
+            feedback = essay_exchange.mapping(paper.get("teacher_feedback"))
+            work[paper["id"]] = {
+                "revision": essay_exchange.grading_revision(feedback),
+                "photos": [dict(photo, revision=paper_answer_images.revision(photo))
+                           for photo in paper_answer_images.records(feedback, paper_answer_images.PAPER_PACKET)],
             }
     candidates = []
     if selected and selected.get("pupils"):
@@ -4594,8 +4607,20 @@ def essay_review_package(exam_id):
             full=True, storage=storage)
     except (ValueError, OSError) as exc:
         return jsonify(error=str(exc)), 422
-    response = send_file(package, mimetype="application/zip", as_attachment=True,
-                         download_name=f"Koreksi_Ujian_{exam_id[:8]}.zip")
+    try:
+        length = package.seek(0, io.SEEK_END)
+        package.seek(0)
+        if request.args.get("inline_transfer") == "1" and length > essay_exchange.MAX_INLINE_DOWNLOAD:
+            package.close()
+            return jsonify(error="Paket terlalu besar untuk unduhan dalam halaman."), 413
+        response = send_file(package, mimetype="application/zip", as_attachment=True,
+                             download_name=f"Koreksi_Ujian_{exam_id[:8]}.zip", conditional=False)
+        # FileWrapper closes the anonymous spool on completion or disconnect.
+        # No generated archive is named or retained for a later request.
+        response.content_length = length
+    except BaseException:
+        package.close()
+        raise
     response.cache_control.private = True
     response.cache_control.no_store = True
     return response
@@ -4671,7 +4696,7 @@ def essay_review_add_paper(exam_id):
     if not rows:
         flash("Murid sudah memiliki percobaan untuk ujian ini.", "warning")
     return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,
-                            question=0, _anchor=("paper-" + rows[0]["id"]) if rows else None))
+                            question=request.form.get("question", ""), _anchor=("paper-" + rows[0]["id"]) if rows else None))
 
 
 @teacher_bp.route("/exams/<exam_id>/essay-review/photos/<submission_id>/<int:page>")
@@ -4687,9 +4712,9 @@ def essay_review_photo_original(exam_id, submission_id, page):
     question = request.args.get("question")
     indexes = _essay_exchange_indexes(exam, question)
     sub = next((row for row in papers if row["id"] == submission_id), None)
-    if not selected or not question or len(indexes) != 1 or sub is None:
+    if not selected or (question and len(indexes) != 1) or sub is None:
         return jsonify(error="Foto tidak ditemukan / Photo not found."), 404
-    index = indexes[0]
+    index = indexes[0] if question else paper_answer_images.PAPER_PACKET
     photos = paper_answer_images.records(essay_exchange.mapping(sub.get("teacher_feedback")), index)
     # A stale link must not open a different photo after a concurrent edit.
     if page >= len(photos) or photos[page].get("path") != request.args.get("photo_ref"):
@@ -4719,19 +4744,31 @@ def essay_review_photos(exam_id):
         return error
     indexes = _essay_exchange_indexes(exam, question)
     sub = next((row for row in papers if row["id"] == request.form.get("submission_id")), None)
-    if not selected or not question or len(indexes) != 1 or sub is None:
+    if not selected or (question and len(indexes) != 1) or sub is None:
         return jsonify(error="Jawaban tidak tersedia untuk kelas ini."), 404
-    index = indexes[0]
+    def back():
+        return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,
+                                question=question, _anchor="paper-" + sub["id"]))
+
+    def invalid(message, code=422):
+        if _wants_json():
+            return jsonify(error=message), code
+        flash(message, "error")
+        return back()
+
+    index = indexes[0] if question else paper_answer_images.PAPER_PACKET
     prior = sub.get("teacher_feedback")
     feedback = dict(essay_exchange.mapping(prior))
     images = dict(essay_exchange.mapping(feedback.get("paper_images")))
     previous = paper_answer_images.records(feedback, index)
     files = [file for file in request.files.getlist("photos") if file.filename]
     new = []
+    removed = []
     action = request.form.get("photo_action", "upload")
     if action == "clear":
         images.pop(str(index), None)
-    elif action in ("save_transcript", "retry_ocr"):
+        removed = previous
+    elif action in ("save_transcript", "retry_ocr", "remove", "move_up", "move_down", "replace"):
         ref = request.form.get("photo_ref")
         position = next((i for i, photo in enumerate(previous) if photo.get("path") == ref and ref), None)
         if position is None:
@@ -4739,29 +4776,52 @@ def essay_review_photos(exam_id):
         photo = previous[position]
         if request.form.get("photo_revision") != paper_answer_images.revision(photo):
             return jsonify(error="Transkripsi telah berubah. Muat ulang / Transcript changed. Reload and try again."), 409
-        if action == "save_transcript":
+        if action == "remove":
+            removed = [photo]
+            images[str(index)] = [*previous[:position], *previous[position + 1:]]
+        elif action in ("move_up", "move_down"):
+            other = position + (-1 if action == "move_up" else 1)
+            if not 0 <= other < len(previous):
+                return invalid("Posisi foto tidak tersedia.")
+            ordered = list(previous)
+            ordered[position], ordered[other] = ordered[other], ordered[position]
+            images[str(index)] = ordered
+        elif action == "replace":
+            if len(files) != 1:
+                return invalid("Pilih satu foto pengganti.")
+            try:
+                new = paper_answer_images.store(
+                    supabase, exam, sub["id"], index, files, request.form.get("ocr_language", "subject"))
+            except ValueError as exc:
+                return invalid(str(exc))
+            images[str(index)] = [*previous[:position], new[0], *previous[position + 1:]]
+            removed = [photo]
+        elif action == "save_transcript":
             transcript = request.form.get("transcript", "").strip()
             if len(transcript) > paper_answer_images.MAX_TRANSCRIPT:
                 return jsonify(error="Transkripsi maksimal 12.000 karakter / Transcript exceeds 12,000 characters."), 422
             updated = dict(photo, reviewed_transcript=transcript)
+            images[str(index)] = [*previous[:position], updated, *previous[position + 1:]]
         else:
             try:
                 updated = paper_answer_images.retry(
                     supabase, exam, sub["id"], index, photo, request.form.get("ocr_language", "subject"))
             except ValueError as exc:
-                return jsonify(error=str(exc)), 422
+                return invalid(str(exc))
             except Exception:
                 current_app.logger.warning("Could not retry OCR for a scoped paper answer photo")
                 return jsonify(error="OCR gagal / OCR could not be completed."), 422
-        images[str(index)] = [*previous[:position], updated, *previous[position + 1:]]
+            images[str(index)] = [*previous[:position], updated, *previous[position + 1:]]
     elif action == "upload":
+        if not files:
+            return invalid("Pilih foto dari galeri atau ambil foto dengan kamera sebelum menekan Unggah.")
         if len(previous) + len(files) > paper_answer_images.MAX_IMAGES:
-            return jsonify(error="Maksimal 6 foto per jawaban."), 422
+            return invalid("Maksimal 6 halaman foto. Hapus satu halaman sebelum menambah.")
         try:
             new = paper_answer_images.store(
                 supabase, exam, sub["id"], index, files, request.form.get("ocr_language", "subject"))
         except ValueError as exc:
-            return jsonify(error=str(exc)), 422
+            return invalid(str(exc))
         images[str(index)] = previous + new
     else:
         return jsonify(error="Aksi tidak didukung / Unsupported action."), 422
@@ -4773,11 +4833,10 @@ def essay_review_photos(exam_id):
     if not update.execute().data:
         paper_answer_images.discard(supabase, new)
         return jsonify(error="Jawaban berubah di tab lain. Muat ulang sebelum mencoba lagi."), 409
-    if action == "clear":
-        paper_answer_images.discard(supabase, previous)
+    if removed:
+        paper_answer_images.discard(supabase, removed)
     flash("Lampiran jawaban diperbarui.", "success")
-    return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,
-                            question=question, _anchor="paper-" + sub["id"]))
+    return back()
 
 
 @teacher_bp.route("/exams/<exam_id>/essay-review/mark", methods=["POST"])
@@ -4786,7 +4845,7 @@ def essay_review_photos(exam_id):
 @open_year_required("exam_id")
 def essay_review_mark(exam_id):
     import math
-    from app.services import essay_exchange
+    from app.services import essay_exchange, paper_answer_images
     supabase = get_supabase()
     class_id = request.form.get("class_id")
     question = request.form.get("question")
@@ -4796,10 +4855,15 @@ def essay_review_mark(exam_id):
     indexes = _essay_exchange_indexes(exam, question)
     target = request.form.get("submission_id")
     index = next((i for i, row in enumerate(papers) if row["id"] == target), None)
-    if not selected or index is None or len(indexes) != 1 or question in ("", None):
+    autosave = request.form.get("autosave") == "1"
+    patches = request.form.getlist("photo_ink")
+    ink_only = autosave and bool(patches) and request.form.get("ink_only") == "1"
+    packet = not question and ink_only
+    if not selected or index is None or (not packet and (len(indexes) != 1 or not question)):
         return jsonify(error="Jawaban tidak tersedia untuk kelas ini."), 404
     sub = papers[index]
-    key = str(indexes[0])
+    photo_index = paper_answer_images.PAPER_PACKET if packet else indexes[0]
+    key = str(photo_index)
     is_written = (is_essay(essay_exchange.mapping(exam.get("question_types")).get(key))
                   or essay_exchange.is_paper_submission(sub))
     clear = request.form.get("decision_action") == "clear"
@@ -4809,7 +4873,7 @@ def essay_review_mark(exam_id):
                       or remedial not in essay_exchange.REMEDIAL | {""}):
         return jsonify(error="Kategori atau keputusan remedial tidak valid."), 422
     score = None
-    if is_written and not clear:
+    if is_written and not clear and not ink_only:
         try:
             score = float(request.form.get("score", ""))
         except ValueError:
@@ -4817,6 +4881,11 @@ def essay_review_mark(exam_id):
         if not 0 <= score <= 100:
             return jsonify(error="Nilai final harus antara 0 dan 100 persen."), 422
     prior = sub.get("teacher_feedback")
+    expected = request.form.get("revision")
+    if autosave and (clear or sub.get("is_published")):
+        return jsonify(error="Simpan otomatis hanya tersedia sebelum hasil diterbitkan."), 409
+    if (autosave or expected) and expected != essay_exchange.grading_revision(prior):
+        return jsonify(error="Koreksi berubah di tab lain. Periksa sebelum memuat ulang."), 409
     feedback = dict(essay_exchange.mapping(prior))
     scores = dict(essay_exchange.mapping(feedback.get("scores")))
     comments = dict(essay_exchange.mapping(feedback.get("comments")))
@@ -4827,33 +4896,43 @@ def essay_review_mark(exam_id):
             scores.pop(key, None)
         comments.pop(key, None)
         decisions.pop(key, None)
-    else:
+    elif not ink_only:
         if is_written:
             scores[key] = score
         comments[key] = request.form.get("comment", "")[:4000]
         decisions[key] = {"category": category, "remedial": remedial,
                           "practice": request.form.get("practice", "")[:1000]}
     feedback.update(scores=scores, comments=comments, grading_decisions=decisions)
-    final, objective = exam_scoring.rescore({**sub, "teacher_feedback": feedback},
-                                           parts=exam_scoring.exam_parts(exam))
-    published = sub.get("is_published")
-    if is_written and clear:
-        published = False
-    changes = {"teacher_feedback": feedback, "score": objective, "final_score": final,
-               "status": "published" if published else "graded", "is_published": bool(published)}
+    if patches and not clear:
+        images = dict(essay_exchange.mapping(feedback.get("paper_images")))
+        try:
+            images[key] = paper_answer_images.apply_teacher_ink(
+                paper_answer_images.records(feedback, photo_index), patches)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 422
+        feedback["paper_images"] = images
+    changes = {"teacher_feedback": feedback}
+    if not ink_only:
+        final, objective = exam_scoring.rescore({**sub, "teacher_feedback": feedback},
+                                               parts=exam_scoring.exam_parts(exam))
+        published = sub.get("is_published") and not (is_written and clear)
+        changes.update(score=objective, final_score=final,
+                       status="published" if published else "graded", is_published=bool(published))
     update = (supabase.table("submissions").update(changes)
               .eq("id", sub["id"]).eq("exam_id", exam_id).eq("status", sub["status"]))
     update = (update.is_("teacher_feedback", "null") if prior is None
               else update.eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
     if not update.execute().data:
         return jsonify(error="Nilai telah berubah di tab lain. Muat ulang dan periksa kembali."), 409
-    if is_written and old != score:
+    if is_written and not ink_only and old != score:
         try:
             grading_assist.record_score_change(supabase, sub["id"], indexes[0], g.user_id, old, score)
         except Exception:
             logger.exception("Could not audit exam review mark")
     if sub.get("student_id"):
         cache_delete(f"dash:{sub['student_id']}")
+    if autosave:
+        return jsonify(saved=True, revision=essay_exchange.grading_revision(feedback))
     next_paper = papers[min(index + 1, len(papers) - 1)]
     flash("Keputusan koreksi dihapus." if clear else "Keputusan koreksi tersimpan.", "success")
     return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,
@@ -5403,7 +5482,9 @@ def grade_detail(submission_id):
         # nothing here writes a mark.
         from app.services import ai_grading_suggestion as ai_suggestions
         saved_suggestions = ai_suggestions.for_submission(supabase, submission_id)
+        from app.services.essay_exchange import grading_revision
         return render_template("teacher/grade_detail.html", submission=sub, exam=exam,
+                               grading_revision=grading_revision(sub.get("teacher_feedback")),
                                exam_id=sub["exam_id"], student=student,
                                violation_events=violation_events,
                                ai_suggestions=saved_suggestions,
@@ -5509,13 +5590,32 @@ def override_score(submission_id):
             feedback = json.loads(feedback_raw)
         except json.JSONDecodeError:
             feedback = {}
-    from app.services.essay_exchange import preserve_teacher_metadata
+    from app.services.essay_exchange import grading_revision, mapping, preserve_teacher_metadata
+
+    revision = data.get("revision") if request.is_json else None
+    prior = sub.get("teacher_feedback")
+    if revision is not None and revision != grading_revision(prior):
+        return jsonify(error="Koreksi berubah. Salin perubahan Anda sebelum memuat ulang."), 409
 
     feedback = preserve_teacher_metadata(sub, feedback)
     # Accepted, not trusted. Both screens that post here derive the final from the
     # per-question marks alone (see `_mark_of`); it is written only when the exam
     # cannot be read, which is the one case where nothing better is available.
     posted_final = float(posted) if posted is not None and posted != '' else None
+    update_data = {
+        "status": "graded",
+        "teacher_feedback": feedback,
+    }
+    # If teacher provides penalty override, update it
+    if penalty_override is not None and penalty_override != '':
+        update_data["penalty"] = round(float(penalty_override), 2)
+    update = supabase.table("submissions").update(update_data).eq("id", submission_id)
+    if revision is not None:
+        update = (update.is_("teacher_feedback", "null") if prior is None
+                  else update.eq("teacher_feedback", json.dumps(mapping(prior))))
+    result = update.execute()
+    if revision is not None and not result.data:
+        return jsonify(error="Koreksi berubah. Salin perubahan Anda sebelum memuat ulang."), 409
     # Each per-question mark this edit moves is recorded, with both ends. The
     # previous feedback is the guarded row's — read before the update overwrites it,
     # because after the write the old marks exist only here.
@@ -5529,14 +5629,6 @@ def override_score(submission_id):
                 supabase, submission_id, qi, g.user_id, prior_scores.get(qi), new_val)
     except Exception:
         logger.exception("could not audit the score change for %s", submission_id)
-    update_data = {
-        "status": "graded",
-        "teacher_feedback": feedback,
-    }
-    # If teacher provides penalty override, update it
-    if penalty_override is not None and penalty_override != '':
-        update_data["penalty"] = round(float(penalty_override), 2)
-    supabase.table("submissions").update(update_data).eq("id", submission_id).execute()
     # Recalculate after grading
     try:
         sub_updated = supabase.table("submissions").select("exam_id").eq("id", submission_id).single().execute().data
@@ -5571,7 +5663,8 @@ def override_score(submission_id):
                 {"final_score": final_score_val, "score": objective}
             ).eq("id", submission_id).execute()
     if request.is_json:
-        return jsonify({"success": True, "final_score": final_score_val})
+        return jsonify({"success": True, "final_score": final_score_val,
+                        "revision": grading_revision(feedback)})
     return redirect(request.referrer or "/teacher/results")
 
 
