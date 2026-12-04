@@ -1,16 +1,14 @@
-<!doctype html>
-<html lang="id">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light dark">
-    <title>Latihan Mandarin · ScanGrade</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/hsk-practice.css') }}">
-    <script defer src="{{ url_for('static', filename='js/essay-pinyin-data.js') }}"></script>
-    <script defer src="{{ url_for('static', filename='js/hsk-practice.js') }}"></script>
-</head>
-<body>
-<main data-hsk-practice>
+{% set content_lang = 'id' %}
+{% extends "base.html" %}
+{% block title %}Latihan Mandarin · ScanGrade{% endblock %}
+{% block page_title %}Latihan Mandarin{% endblock %}
+{% block body_class %}sg-hsk-page{% endblock %}
+{% block head_extra %}{{ super() }}
+<link rel="stylesheet" href="{{ asset_v('css/hsk-practice.css') }}">
+{% endblock %}
+{% macro practice() %}
+<article data-hsk-practice>
+
     <header>
         <a href="/">ScanGrade</a>
         <p class="eyebrow">Aksara Mandarin sederhana · <span lang="zh-Hans">简体中文</span></p>
@@ -87,6 +85,13 @@
         </details>
     </section>
     <footer><a href="https://www.chinesetest.cn/HSK?lang=en">Silabus resmi HSK 3.0</a> · Latihan ini terpisah dari mode ujian ScanGrade.</footer>
-</main>
-</body>
-</html>
+</article>
+{% endmacro %}
+{% block content %}{{ practice() }}{% endblock %}
+{% block content_noauth %}
+<main>{{ practice() }}</main>
+{% endblock %}
+{% block scripts %}{{ super() }}
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/hsk-practice.js') }}"></script>
+{% endblock %}
