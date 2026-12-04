@@ -329,7 +329,7 @@ def test_graph_placement_marks_canvas_dirty_and_waits_for_server_ack():
         drawImage(_, x, y, w, h) { assert.equal(x + w, 800); assert.equal(y + h, 1000); },
     };
     const paper = {
-        page: 2, canvasHistory: {}, canvasDirty: {}, canvasData: {}, hasDrawn: {}, _graphRetryTimer: null,
+        page: 2, canvasHistory: {}, canvasDirty: {}, canvasData: {}, hasDrawn: {}, _draftRetryTimer: null,
         pendingGraph: {question: 0, page: 2, source: {width: 600, height: 400}},
         markAnswered() { this.dirty = true; },
         saveCanvasState() { calls.push('history'); },
@@ -351,12 +351,12 @@ def test_graph_placement_marks_canvas_dirty_and_waits_for_server_ack():
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
-def test_throttled_graph_retries_without_claiming_a_save():
+def test_deferred_graph_and_mcq_retry_without_claiming_a_save():
     page = page_text()
-    assert "this._retryThrottledGraph(data)" in method_source(page, "syncToServer")
-    assert "this._retryThrottledGraph(d)" in method_source(page, "syncCanvasToServer")
+    assert "this._retryDeferredDraft(data)" in method_source(page, "syncToServer")
+    assert "this._retryDeferredDraft(d)" in method_source(page, "syncCanvasToServer")
     methods = ",\n".join(method_source(page, name) for name in (
-        "_retryThrottledGraph", "draftAccepted", "graphAnswerStatus",
+        "_retryDeferredDraft", "draftAccepted", "graphAnswerStatus",
     ))
     script = """
     const assert = require('node:assert/strict');
@@ -368,42 +368,52 @@ def test_throttled_graph_retries_without_claiming_a_save():
         timers.push(fn);
         return timers.length;
     };
-    const reply = {saved: true, throttled: true};
+    const reply = {saved: false, throttled: true};
     const paper = {
-        page: 2, dirty: true, syncStatus: 'saving', _graphRetryTimer: null, _graphRetryCount: 0,
+        page: 2, dirty: true, syncStatus: 'saving', _draftRetryTimer: null, _draftRetryCount: 0,
         insertedGraph: {question: 0, page: 2}, canvasDirty: {0: {1: true}}, writes: 0,
         syncToServer() { this.writes++; },
     """ + methods + """
     };
     assert.equal(paper.draftAccepted({ok: true}, reply), false);
-    paper._retryThrottledGraph({saved: true, rev: 1});
+    paper._retryDeferredDraft({saved: true, rev: 1});
     assert.equal(timers.length, 0);
-    paper._retryThrottledGraph(reply);
-    paper._retryThrottledGraph(reply);
+    paper._retryDeferredDraft(reply);
+    paper._retryDeferredDraft(reply);
     assert.equal(timers.length, 1);
     assert.equal(paper.graphAnswerStatus(0), 'pending');
     timers.shift()();
     assert.equal(paper.writes, 1);
-    paper._retryThrottledGraph(reply);
+    paper._retryDeferredDraft(reply);
     timers.shift()();
     assert.equal(paper.writes, 2);
-    paper._retryThrottledGraph(reply);
+    paper._retryDeferredDraft(reply);
     assert.equal(timers.length, 0);
-    paper._graphRetryCount = 0;
-    paper._retryThrottledGraph(reply);
+    paper._draftRetryCount = 0;
+    paper.dirty = false;
+    paper._retryDeferredDraft(reply);
     paper.canvasDirty = {};
     timers.shift()();
     assert.equal(paper.writes, 2);
     paper.canvasDirty = {0: {1: true}};
-    paper._retryThrottledGraph(reply);
+    paper._retryDeferredDraft(reply);
     connection.onLine = false;
     timers.shift()();
     assert.equal(paper.writes, 2);
     connection.onLine = true;
-    paper._retryThrottledGraph(reply);
-    paper.insertedGraph = {question: 0, page: 2};
+    paper._retryDeferredDraft(reply);
+    paper.locked = true;
     timers.shift()();
     assert.equal(paper.writes, 2);
+    paper.locked = false;
+    // A normal MCQ has no inserted graph and no dirty canvas whatsoever.
+    paper.insertedGraph = null;
+    paper.dirty = true;
+    paper.canvasDirty = {};
+    paper._retryDeferredDraft({saved: false, busy: true});
+    assert.equal(timers.length, 1);
+    timers.shift()();
+    assert.equal(paper.writes, 3);
     """
     result = subprocess.run(["node", "-e", script], capture_output=True, encoding="utf-8", timeout=20)
     assert result.returncode == 0, result.stderr
