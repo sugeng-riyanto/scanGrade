@@ -58,6 +58,17 @@
   const editor = panel.dataset.canEdit === 'yes';
   const local = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
   const say = (id, en) => { find('status').textContent = local(id, en); };
+  const zoom = find('zoom');
+  const stage = find('stage');
+  if (zoom && stage) {
+    zoom.addEventListener('click', () => {
+      const enlarged = zoom.getAttribute('aria-pressed') !== 'true';
+      zoom.setAttribute('aria-pressed', String(enlarged));
+      stage.classList.toggle('is-enlarged', enlarged);
+      find('zoom-hint').hidden = !enlarged;
+      if (!enlarged) stage.scrollLeft = 0;
+    });
+  }
   const headers = {Accept: 'application/json'};
   const opts = {credentials: 'same-origin', cache: 'no-store', redirect: 'error'};
   const request = async (url, body) => {

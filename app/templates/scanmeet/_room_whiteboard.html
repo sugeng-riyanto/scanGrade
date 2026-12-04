@@ -1,23 +1,57 @@
+{% macro board_tool(tool, icon, local, english, selected=false) -%}
+<button type="button" data-board-tool="{{ tool }}" aria-pressed="{{ 'true' if selected else 'false' }}">
+  <i class="fas fa-{{ icon }}" aria-hidden="true"></i>
+  <span x-text="t('{{ local }}','{{ english }}')">{{ local }}</span>
+</button>
+{%- endmacro %}
 <details class="card sm-whiteboard-card" id="sm-board-panel" data-sm-whiteboard
   data-live="{{ url_for('scanmeet.rooms.whiteboard', room_id=room.id) }}"
   data-publish="{{ url_for('scanmeet.rooms.publish_whiteboard', room_id=room.id) }}"
   data-can-edit="{{ 'yes' if role in ['host','cohost'] else 'no' }}">
-  <summary x-text="t('Papan anotasi','Annotation board')"></summary>
+  <summary>
+    <span class="sm-board-heading-icon" aria-hidden="true"><i class="fas fa-chalkboard"></i></span>
+    <span class="sm-board-heading">
+      <span class="sm-board-kicker">ScanMeet · <span x-text="t('Kolaborasi','Collaboration')">Kolaborasi</span></span>
+      <span class="sm-board-title" x-text="t('Papan anotasi','Annotation board')"></span>
+    </span>
+    <i class="fas fa-chevron-down sm-board-chevron" aria-hidden="true"></i>
+  </summary>
   <div class="sm-board-inner">
-    <p x-text="t('Papan ini dibagikan kepada peserta rapat, terpisah dari layar yang dipresentasikan.','This board is shared with attendees, separately from the presented screen.')"></p>
+    <div class="sm-board-intro">
+      <p x-text="t('Papan ini dibagikan kepada peserta rapat, terpisah dari layar yang dipresentasikan.','This board is shared with attendees, separately from the presented screen.')"></p>
+      <span class="sm-board-mode"><i class="fas {{ 'fa-pen' if role in ['host','cohost'] else 'fa-eye' }}" aria-hidden="true"></i>
+        {% if role in ['host','cohost'] %}<span x-text="t('Mode edit','Edit mode')">Mode edit</span>
+        {% else %}<span x-text="t('Lihat saja','View only')"></span>{% endif %}
+      </span>
+    </div>
     <input type="hidden" data-board-csrf value="{{ csrf_token() }}">
     {% if role in ['host','cohost'] %}
-    <div class="sm-board-tools" role="group" :aria-label="t('Alat anotasi','Annotation tools')">
-      <button type="button" data-board-tool="pen" aria-pressed="true" x-text="t('Pensil','Pen')"></button>
-      <button type="button" data-board-tool="highlight" aria-pressed="false" x-text="t('Stabilo','Highlighter')"></button>
-      <button type="button" data-board-tool="text" aria-pressed="false" x-text="t('Teks','Text')"></button>
-      <button type="button" data-board-tool="line" aria-pressed="false" x-text="t('Garis','Line')"></button>
-      <button type="button" data-board-tool="arrow" aria-pressed="false" x-text="t('Panah','Arrow')"></button>
-      <button type="button" data-board-tool="box" aria-pressed="false" x-text="t('Kotak','Rectangle')"></button>
-      <button type="button" data-board-tool="ellipse" aria-pressed="false" x-text="t('Lingkaran','Ellipse')"></button>
-      <button type="button" data-board-tool="erase" aria-pressed="false" x-text="t('Hapus objek','Erase object')"></button>
-      <button type="button" data-board-undo disabled>Undo</button>
-      <button type="button" data-board-redo disabled>Redo</button>
+    <div class="sm-board-toolbar">
+      <div class="sm-board-toolset">
+        <span class="sm-board-group-title" x-text="t('Alat inti','Core tools')">Alat inti</span>
+        <div class="sm-board-tools sm-board-grid" role="group" :aria-label="t('Alat inti','Core tools')">
+          {{ board_tool('pen','pen','Pensil','Pen',true) }}
+          {{ board_tool('highlight','highlighter','Stabilo','Highlighter') }}
+          {{ board_tool('text','font','Teks','Text') }}
+          {{ board_tool('erase','eraser','Hapus objek','Erase object') }}
+        </div>
+      </div>
+      <div class="sm-board-toolset">
+        <span class="sm-board-group-title" x-text="t('Bentuk','Shapes')">Bentuk</span>
+        <div class="sm-board-tools sm-board-grid" role="group" :aria-label="t('Bentuk','Shapes')">
+          {{ board_tool('line','minus','Garis','Line') }}
+          {{ board_tool('arrow','arrow-right','Panah','Arrow') }}
+          {{ board_tool('box','square','Kotak','Rectangle') }}
+          {{ board_tool('ellipse','circle','Lingkaran','Ellipse') }}
+        </div>
+      </div>
+      <div class="sm-board-toolset">
+        <span class="sm-board-group-title" x-text="t('Riwayat','History')">Riwayat</span>
+        <div class="sm-board-tools" role="group" :aria-label="t('Riwayat','History')">
+          <button type="button" data-board-undo disabled><i class="fas fa-undo" aria-hidden="true"></i><span x-text="t('Urungkan','Undo')"></span></button>
+          <button type="button" data-board-redo disabled><i class="fas fa-redo" aria-hidden="true"></i><span x-text="t('Ulangi','Redo')"></span></button>
+        </div>
+      </div>
     </div>
     <div class="sm-board-tools">
       <label><span x-text="t('Warna','Color')"></span>
@@ -40,19 +74,39 @@
       </label>
     </div>
     {% endif %}
-    <canvas data-board-surface width="1000" height="560" class="sm-board-surface"
-      :aria-label="t('Papan anotasi bersama','Shared annotation surface')"></canvas>
+    {% if role not in ['host','cohost'] %}
+    <div class="sm-board-tools sm-board-view-controls">
+      <button type="button" data-board-zoom aria-pressed="false" aria-controls="sm-board-stage">
+        <i class="fas fa-search-plus" aria-hidden="true"></i>
+        <span x-text="t('Perbesar papan','Enlarge board')"></span>
+      </button>
+      <p data-board-zoom-hint hidden x-text="t('Geser untuk membaca bagian lain.','Scroll to read other parts.')"></p>
+    </div>
+    {% endif %}
+    <div id="sm-board-stage" class="sm-board-stage" data-board-stage
+      {% if role not in ['host','cohost'] %}tabindex="0" role="region" :aria-label="t('Area papan anotasi','Annotation board area')"{% endif %}>
+      <canvas data-board-surface width="1000" height="560" class="sm-board-surface"
+        :aria-label="t('Papan anotasi bersama','Shared annotation surface')"></canvas>
+    </div>
     {% if role in ['host','cohost'] %}
-    <div class="sm-board-tools">
-      <button type="button" data-board-publish x-text="t('Bagikan versi ini','Share this version')"></button>
-      {% if collaboration_on %}
-      <button type="button" data-board-open-files x-text="t('Buka panel file','Open shared files')"></button>
-      {% endif %}
-      <label data-board-result-label hidden><span x-text="t('Tautan privat hasil','Private result link')"></span>
-        <input data-board-result readonly type="url">
-      </label>
-      <a data-board-result-open hidden href="{{ url_for('scanmeet.rooms.whiteboard_result', room_id=room.id) }}" x-text="t('Buka hasil','Open result')"></a>
-      <button type="button" data-board-copy hidden x-text="t('Salin tautan','Copy link')"></button>
+    <div class="sm-board-post">
+      <div class="sm-board-tools sm-board-actions">
+        {% if collaboration_on %}
+        <button type="button" data-board-open-files><i class="fas fa-folder-open" aria-hidden="true"></i>
+          <span x-text="t('Buka panel file','Open shared files')"></span>
+        </button>
+        {% endif %}
+        <button type="button" data-board-publish class="sm-board-primary"><i class="fas fa-share" aria-hidden="true"></i>
+          <span x-text="t('Bagikan versi ini','Share this version')">Bagikan versi ini</span>
+        </button>
+      </div>
+      <div class="sm-board-tools sm-board-result-tools">
+        <label data-board-result-label hidden><span x-text="t('Tautan privat hasil','Private result link')"></span>
+          <input data-board-result readonly type="url">
+        </label>
+        <a data-board-result-open hidden href="{{ url_for('scanmeet.rooms.whiteboard_result', room_id=room.id) }}" x-text="t('Buka hasil','Open result')"></a>
+        <button type="button" data-board-copy hidden x-text="t('Salin tautan','Copy link')"></button>
+      </div>
     </div>
     <p x-text="t('Peserta yang diterima dapat membuka versi terakhir yang dibagikan selama 30 hari.','Admitted participants can view the last shared version for 30 days.')"></p>
     {% endif %}
