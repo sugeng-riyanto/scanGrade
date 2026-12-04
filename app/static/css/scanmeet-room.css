@@ -71,6 +71,15 @@
 .sm-room-controls button:is(:hover,[aria-expanded=true],[aria-pressed=true]) { border-color: #b6d1ff; }
 .sm-room-controls :is(button,input):focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
 .sm-room-controls label { color: #dce9fa; }
+.sm-room-camera-quality { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .85rem; }
+.sm-room-camera-quality select {
+  min-height: 44px; max-width: 100%; padding: .4rem .55rem;
+  color: #eef4ff; background: #24344d; border: 1px solid #8295b4; border-radius: .55rem;
+}
+.sm-room-camera-quality select:disabled { opacity: .65; }
+.sm-room-camera-quality select:focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
+.sm-room-quality-hint { margin-top: .55rem; color: #dce9fa; font-size: .82rem; }
+
 .sm-room-toolbar-link { display: inline-flex; align-items: center; color: #eef4ff; background: #24344d; border: 1px solid #52627c; border-radius: .55rem; padding: .45rem .65rem; font-weight: 650; }
 .sm-room-toolbar-link:focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
 .sm-room-export { display: inline-flex; min-height: 44px; align-items: center; padding: .45rem .8rem; background: var(--bg-subtle); border: 1px solid var(--border-strong); color: var(--text); border-radius: .6rem; font-weight: 700; }
