@@ -180,3 +180,13 @@ def test_offering_read_failure_is_not_treated_as_default_permission(admin_roster
     monkeypatch.setattr(db, "table", unavailable)
     assert run("POST", {"student_id": "p1", "included": False}).status_code == 503
     assert not excluded
+
+
+def test_participation_checkbox_disables_only_while_save_is_pending():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    markup = (root / "app/templates/admin_sekolah/subjects.html").read_text(encoding="utf-8")
+    # The shipped Alpine evaluates the absent key into an empty attribute
+    # value. For a boolean HTML attribute, merely being present disables it.
+    assert (":disabled=\"participationPending[cid + ':' + st.student_id] === true\"") in markup

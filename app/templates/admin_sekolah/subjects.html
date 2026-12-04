@@ -195,7 +195,7 @@
                                     <template x-for="st in rosters[cid] || []" :key="st.student_id">
                                         <label class="flex items-center gap-2 py-2">
                                             <input type="checkbox" class="w-4 h-4" :checked="st.included"
-                                                   :disabled="participationPending[cid + ':' + st.student_id]"
+                                                   :disabled="participationPending[cid + ':' + st.student_id] === true"
                                                    @change="toggleParticipation(cid, st, $event)">
                                             <span class="text-sm" x-text="st.full_name"></span>
                                         </label>
