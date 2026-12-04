@@ -208,6 +208,9 @@ def _new_room(db, actor, form, *, now):
 @_entry()
 def create(db, actor):
     payload = _new_room(db, actor, request.form, now=datetime.now(timezone.utc))
+    from app.routes.scanmeet_archives import enabled as archives_enabled
+    if archives_enabled():
+        payload["retention_managed"] = True
     created = _rows(db.table("scanmeet_class_rooms").insert(payload))
     if not created:
         abort(503)

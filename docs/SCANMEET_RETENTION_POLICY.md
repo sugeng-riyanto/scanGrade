@@ -1,6 +1,6 @@
 # ScanMeet: day-30 notice, day-31 deletion
 
-Draft policy only. The helper is not wired to room closing, notification delivery, reads or deletion. It does not change or prolong current retention, remove data, or set a release flag. Keep the current chat/file cleanup and board/attendance settings until a new lifecycle is wired and staged.
+Draft runtime integration. Migration 090, archive index/download, private notice outbox/indicator, and worker cleanup are implemented, but SCANMEET_ARCHIVE_RETENTION_ENABLED remains off. Existing rooms are not enrolled. Do not change current deployments until dedicated staging proves the full lifecycle including cache and backup restore.
 
 ## Scope and timing
 
@@ -18,4 +18,4 @@ Scope: chat, shared files, board drafts and results, attendance, generated expor
 
 ## One room ZIP
 
-Generate on authenticated request from one complete consistent room snapshot, with no persisted bundle. Attach one file named like ScanMeet_Arsip_Rapat-Guru_2026-12-04_2000-WIB.zip. Include a generated index, chat export, each permitted shared file, published board PDF and attendance in XLSX/PDF when permitted. Never list denied items in the index. Enforce tenant and per-item membership twice: before opening a source and again at archive response time. Return private no-store, never public/cacheable URLs. No downloads at day 31 regardless of cache state or role. If a permitted row is missing, invalid, or crosses a size limit, do not signal that a partial archive is complete. The pure ZIP builder is not connected to storage or a download route yet.
+Generate on authenticated request from one complete consistent room snapshot, with no persisted bundle. Attach one file named like ScanMeet_Arsip_Rapat-Guru_2026-12-04_2000-WIB.zip. Include a generated index, chat export, each permitted shared file, published board PDF and attendance in XLSX/PDF when permitted. Never list denied items in the index. Enforce tenant and per-item membership twice: before opening a source and again at archive response time. Return private no-store, never public/cacheable URLs. No downloads at day 31 regardless of cache state or role. If a permitted row is missing, invalid, or crosses a size limit, do not signal that a partial archive is complete. The authenticated ScanMeet archive route now uses this builder. Older separate reports retain their original constraints; use the single ZIP for the enrolled archive window. A notice indicator appears in ScanMeet while an authorized private outbox record is current.

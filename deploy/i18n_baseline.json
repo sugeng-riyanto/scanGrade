@@ -1038,6 +1038,12 @@
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
+    },
+    "scanmeet/archives.html": {
+      "pairs": 8,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
     }
   }
 }
