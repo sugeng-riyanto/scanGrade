@@ -35,7 +35,8 @@
   </header>
   {% if can_connect %}
   <div class="sm-room-layout{% if collaboration_on %} sm-room-layout-wide{% endif %}">
-  <section class="card sm-room-video" data-sm-call data-ticket="{{ url_for('scanmeet.rooms.ticket', room_id=room.id) }}">
+  <section class="card sm-room-video" data-sm-call data-ticket="{{ url_for('scanmeet.rooms.ticket', room_id=room.id) }}"
+    data-sdk="{{ asset_v('vendor/livekit/2.23.0/livekit-client.umd.min.js') }}">
     <input type="hidden" value="{{ csrf_token() }}" data-sm-call-csrf>
     <h2 class="sm-room-video-title" x-text="t('Video rapat','Meeting video')"></h2>
     <p class="mt-2 text-surface-600" role="status" data-sm-call-status></p>
@@ -173,7 +174,6 @@
 {% block scripts %}
 <script src="{{ asset_v('js/scanmeet-lobby.js') }}"></script>
 {% if can_connect %}
-<script src="{{ asset_v('vendor/livekit/2.23.0/livekit-client.umd.min.js') }}"></script>
 {% if background_on %}<script src="{{ asset_v('js/scanmeet-background.js') }}"></script>{% endif %}
 <script src="{{ asset_v('js/scanmeet-call.js') }}"></script>
 {% if collaboration_on %}<script src="{{ asset_v('js/scanmeet-collaboration.js') }}"></script>{% endif %}

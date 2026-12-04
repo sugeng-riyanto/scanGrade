@@ -1,7 +1,8 @@
 (() => {
   const root = document.querySelector('[data-sm-call]');
-  const sdk = window.LivekitClient;
   if (!root) return;
+  let sdk = window.LivekitClient;
+  let sdkLoad;
   const lookup = (name) => root.querySelector('[data-sm-' + name + ']');
   const controls = {
     join: lookup('join'), leave: lookup('leave'), camera: lookup('call-camera'),
@@ -12,11 +13,36 @@
   const effects = window.ScanMeetBackground?.install(root);
   const localized = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
   const put = (id, en) => { status.textContent = localized(id, en); };
-  if (!sdk) {
-    controls.join.disabled = true;
-    put('Video tidak tersedia. Muat ulang halaman.', 'Video is unavailable. Reload the page.');
-    return;
+  function loadSdk() {
+    if (sdk?.Room) return Promise.resolve(sdk);
+    if (sdkLoad) return sdkLoad;
+    sdkLoad = new Promise((resolve, reject) => {
+      const source = new URL(root.dataset.sdk, location.href);
+      if (source.origin !== location.origin || !source.pathname.startsWith('/static/vendor/livekit/')) {
+        reject(Error('Invalid meeting asset'));
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = source.href;
+      const finish = (loaded) => {
+        window.clearTimeout(deadline);
+        script.onload = script.onerror = null;
+        if (loaded && window.LivekitClient?.Room) resolve(window.LivekitClient);
+        else { script.remove(); reject(Error('Meeting asset unavailable')); }
+      };
+      const deadline = window.setTimeout(() => finish(false), 45000);
+      script.onload = () => finish(true);
+      script.onerror = () => finish(false);
+      document.head.append(script);
+    }).catch(error => {
+      sdkLoad = undefined;
+      throw error;
+    });
+    return sdkLoad;
   }
+
+  // Respect the browser's explicit data-saver setting. Users may override it here.
+  if (navigator.connection?.saveData === true) controls.audioOnly.checked = true;
 
   let room = null;
   let pending = false;
@@ -77,9 +103,11 @@
     pending = true;
     controls.join.disabled = true;
     window.dispatchEvent(new Event('scanmeet:release-preview'));
-    put('Menghubungkan video…', 'Connecting video…');
+    put('Menghubungkan ke rapat…', 'Connecting to the meeting…');
     let candidate;
     try {
+      sdk = await loadSdk();
+      if (leftPage) return;
       const response = await fetch(root.dataset.ticket, {
         credentials: 'same-origin', method: 'POST', cache: 'no-store', redirect: 'error',
         headers: {'X-CSRF-Token': lookup('call-csrf').value, 'Accept': 'application/json'},
