@@ -11,9 +11,28 @@
   };
   const status = lookup('call-status');
   const tracks = lookup('tracks');
+  const gallery = {
+    empty: lookup('gallery-empty'), nav: lookup('gallery-nav'), prev: lookup('gallery-prev'),
+    next: lookup('gallery-next'), count: lookup('gallery-count'), audio: lookup('audio-tracks'),
+    focus: lookup('share-focus'), caption: lookup('share-caption'), share: lookup('share-media'),
+  };
   const effects = window.ScanMeetBackground?.install(root);
   const localized = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
   const put = (id, en) => { status.textContent = localized(id, en); };
+  const moderation = {
+    menu: lookup('media-menu'), name: lookup('media-name'), mic: lookup('media-microphone'),
+    camera: lookup('media-camera'), close: lookup('media-close'), feedback: lookup('media-feedback'),
+    dialogFeedback: lookup('media-dialog-feedback'),
+  };
+  let moderationUrl;
+  if (root.dataset.moderateMedia && moderation.menu?.showModal && moderation.mic && moderation.camera) {
+    try {
+      const url = new URL(root.dataset.moderateMedia, location.href);
+      if (url.origin === location.origin && /^\/scanmeet\/rooms\/[^/]+\/moderate-media$/.test(url.pathname) &&
+          !url.search && !url.hash) moderationUrl = url.pathname;
+    } catch { /* Misconfigured feature: expose no controls. */ }
+  }
+  let moderationTarget, moderationOpener, moderationRequest;
   function loadSdk() {
     if (sdk?.Room) return Promise.resolve(sdk);
     if (sdkLoad) return sdkLoad;
@@ -46,10 +65,21 @@
   if (navigator.connection?.saveData === true) controls.audioOnly.checked = true;
 
   let room = null;
+  let joined = false;
   let pending = false;
   let leftPage = false;
   const elements = new Map();
   const localVideo = new Map();
+  const tiles = new Map();
+  let participants = new Set();
+  let visibleParticipants = new Set();
+  let focusedShare = null;
+  let page = 0;
+  let pageCount = 1;
+  let pageSize = 0;
+  let queuedRoom;
+  const desktop = window.matchMedia?.('(min-width: 64rem)');
+  const tablet = window.matchMedia?.('(min-width: 48rem)');
   const visible = (live) => {
     controls.join.hidden = live;
     if (controls.sound) controls.sound.hidden = !live || room?.canPlaybackAudio !== false;
@@ -78,32 +108,242 @@
     }
   };
   const remove = (track) => {
-    elements.get(track)?.forEach((element) => element.remove());
+    const record = elements.get(track);
+    if (!record) return;
     elements.delete(track);
-    track.detach().forEach((element) => element.remove());
+    track.detach(record.element);
+    record.element.remove();
   };
-  const attach = (track) => {
-    if (elements.has(track)) return;
+  const isShare = (publication) => publication.source === (sdk.Track.Source?.ScreenShare || 'screen_share');
+  const isCamera = (publication) => !publication.source || publication.source === (sdk.Track.Source?.Camera || 'camera');
+  const wanted = (publication, participant) => participants.has(participant) &&
+    (publication.kind === sdk.Track.Kind.Audio || (!controls.audioOnly.checked &&
+      publication.kind === sdk.Track.Kind.Video && (isShare(publication)
+        ? focusedShare?.publication === publication
+        : isCamera(publication) && visibleParticipants.has(participant))));
+  const destination = (publication, participant) => {
+    if (!wanted(publication, participant)) return null;
+    if (publication.kind === sdk.Track.Kind.Audio) return gallery.audio || root;
+    if (publication.isMuted === true) return null;
+    if (isShare(publication)) return gallery.share || tracks;
+    return tiles.get(participant)?.tile;
+  };
+  const attach = (track, publication, participant) => {
+    const place = destination(publication, participant);
+    if (!place) { remove(track); return; }
+    const previous = elements.get(track);
+    if (previous) {
+      if (previous.element.parentNode !== place) place.append(previous.element);
+      return;
+    }
     const element = track.attach();
     element.autoplay = true;
     if (track.kind === sdk.Track.Kind.Video) {
       element.playsInline = true;
-      element.className = 'w-full rounded-lg';
+      element.setAttribute('aria-hidden', 'true');
     }
-    tracks.append(element);
-    elements.set(track, [element]);
+    if (participant === room.localParticipant) element.muted = true;
+    place.prepend(element);
+    elements.set(track, {element, publication, participant});
   };
-  const subscribe = (publication) => {
-    if (!publication.setSubscribed) return;
-    const wanted = !controls.audioOnly.checked || publication.kind === sdk.Track.Kind.Audio;
-    if (publication.isDesired !== wanted) publication.setSubscribed(wanted);
+  const labelFor = (participant) => {
+    if (participant === room?.localParticipant) return localized('Anda', 'You');
+    // The LiveKit display name is not HTML and the opaque identity is not a name.
+    return (typeof participant.name === 'string' && participant.name.trim().slice(0, 100)) ||
+      localized('Peserta', 'Participant');
+  };
+  const canModerate = (participant) => Boolean(moderationUrl && joined && participants.has(participant) &&
+    participant !== room?.localParticipant && typeof participant.identity === 'string' && participant.identity);
+  const publishing = (participant, source, kind) => [...(participant?.trackPublications?.values() || [])]
+    .some((publication) => publication.source === source && publication.kind === kind && publication.isMuted !== true);
+  const refreshModeration = () => {
+    if (!moderation.menu?.open) return;
+    const busy = Boolean(moderationRequest) || !canModerate(moderationTarget);
+    moderation.mic.disabled = busy || !publishing(moderationTarget, sdk.Track.Source?.Microphone || 'microphone', sdk.Track.Kind.Audio);
+    moderation.camera.disabled = busy || !publishing(moderationTarget, sdk.Track.Source?.Camera || 'camera', sdk.Track.Kind.Video);
+  };
+  const showModeration = (participant, opener) => {
+    if (!canModerate(participant) || moderation.menu.open) return;
+    moderationTarget = participant;
+    moderationOpener = opener;
+    if (moderation.name) moderation.name.textContent = labelFor(participant);
+    if (moderation.feedback) moderation.feedback.textContent = '';
+    if (moderation.dialogFeedback) moderation.dialogFeedback.textContent = '';
+    moderation.menu.showModal();
+    refreshModeration();
+  };
+  async function moderateMedia(action, button) {
+    if (button.disabled || moderationRequest || !canModerate(moderationTarget)) return;
+    const candidate = room;
+    const target = moderationTarget;
+    const request = new AbortController();
+    moderationRequest = request;
+    refreshModeration();
+    if (moderation.dialogFeedback) moderation.dialogFeedback.textContent = localized('Mengirim permintaan…', 'Sending request…');
+    let message, succeeded = false;
+    try {
+      const response = await fetch(moderationUrl, {
+        credentials: 'same-origin', method: 'POST', cache: 'no-store', redirect: 'error', signal: request.signal,
+        headers: {'X-CSRF-Token': lookup('call-csrf').value, 'Content-Type': 'application/json', 'Accept': 'application/json'},
+        body: JSON.stringify({identity: target.identity, action}),
+      });
+      if (response.ok) {
+        const reply = await response.json();
+        if (reply.status === 'already_off') {
+          succeeded = true;
+          message = localized('Media itu sudah berhenti atau tidak sedang dikirim.', 'That media is already off or is no longer being published.');
+        } else if (reply.status === 'muted') {
+          succeeded = true;
+          message = action === 'mute_microphone' ? localized('Mikrofon peserta dibisukan.', 'The participant microphone was muted.') :
+            localized('Kiriman video peserta dihentikan.', 'The participant video publication was stopped.');
+        }
+      } else if ([403,404].includes(response.status)) {
+        message = localized('Kontrol media ini tidak tersedia untuk Anda.', 'This media control is not available to you.');
+      } else if (response.status === 409) {
+        message = localized('Rapat sudah tidak aktif.', 'The meeting is no longer active.');
+      } else if (response.status === 429) {
+        message = localized('Tunggu sebentar sebelum mencoba lagi.', 'Wait a moment before trying again.');
+      }
+    } catch { /* Report failure unless this call was already left. */ }
+    if (moderationRequest !== request || room !== candidate) return;
+    moderationRequest = null;
+    message ||= localized('Media peserta belum dapat dihentikan. Coba lagi.', 'Could not stop participant media. Try again.');
+    if (moderation.menu.open && moderationTarget === target) {
+      if (succeeded) moderation.menu.close();
+      else if (moderation.dialogFeedback) moderation.dialogFeedback.textContent = message;
+    }
+    if (!moderation.menu.open && moderation.feedback) moderation.feedback.textContent = message;
+    refreshModeration();
+  }
+  const rebuildPage = (onPage) => {
+    for (const [participant, tile] of tiles) {
+      if (!visibleParticipants.has(participant)) { tile.tile.remove(); tiles.delete(participant); }
+    }
+    onPage.forEach((participant, index) => {
+      let row = tiles.get(participant);
+      if (!row) {
+        const tile = document.createElement('li');
+        tile.className = 'sm-room-tile';
+        const mark = document.createElement('span');
+        mark.className = 'sm-room-tile-mark';
+        mark.setAttribute('aria-hidden', 'true');
+        const name = document.createElement('span');
+        name.className = 'sm-room-tile-name';
+        name.dir = 'auto';
+        tile.append(mark, name);
+        row = {tile, name, mark};
+        if (canModerate(participant)) {
+          const menu = document.createElement('button');
+          menu.type = 'button';
+          menu.className = 'sm-room-tile-menu';
+          menu.textContent = '⋯';
+          menu.setAttribute('aria-haspopup', 'dialog');
+          if (moderation.menu.id) menu.setAttribute('aria-controls', moderation.menu.id);
+          menu.addEventListener('click', () => showModeration(participant, menu));
+          tile.append(menu);
+          row.menu = menu;
+        }
+        tiles.set(participant, row);
+      }
+      const label = labelFor(participant);
+      if (row.name.textContent !== label) row.name.textContent = label;
+      if (row.name.title !== label) row.name.title = label;
+      if (row.menu) {
+        const controlLabel = localized('Kontrol media untuk ', 'Media controls for ') + label;
+        if (row.menu.title !== controlLabel) row.menu.title = controlLabel;
+        if (row.menu.getAttribute('aria-label') !== controlLabel) row.menu.setAttribute('aria-label', controlLabel);
+      }
+      const initial = Array.from(label)[0]?.toLocaleUpperCase() || '?';
+      if (row.mark.textContent !== initial) row.mark.textContent = initial;
+      if (tracks.children[index] !== row.tile) tracks.insertBefore(row.tile, tracks.children[index] || null);
+    });
+    tracks.hidden = !onPage.length;
+    tracks.dataset.cols = String(Math.min(Math.ceil(Math.sqrt(onPage.length)) || 1, desktop?.matches ? 4 : tablet?.matches ? 3 : 2));
+    if (gallery.empty) gallery.empty.hidden = !!onPage.length;
   };
   const refreshSubscriptions = () => {
-    room?.remoteParticipants.forEach((participant) => participant.trackPublications.forEach(subscribe));
+    if (!room || !joined) return;
+    const remotes = [...room.remoteParticipants.values()];
+    // Keep existing join order. SDK map iteration is only used to discover arrivals.
+    const present = new Set([room.localParticipant, ...remotes]);
+    const ordered = [...participants].filter((participant) => present.has(participant));
+    const carried = new Set(ordered);
+    present.forEach((participant) => { if (!carried.has(participant)) ordered.push(participant); });
+    const oldFirst = [...visibleParticipants][0];
+    const newSize = desktop?.matches ? 16 : tablet?.matches ? 9 : 4;
+    if (pageSize && pageSize !== newSize && ordered.includes(oldFirst)) page = Math.floor(ordered.indexOf(oldFirst) / newSize);
+    pageSize = newSize;
+    pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
+    page = Math.min(Math.max(0, page), pageCount - 1);
+    const onPage = ordered.slice(page * pageSize, (page + 1) * pageSize);
+    participants = new Set(ordered);
+    visibleParticipants = new Set(onPage);
+    const remotePublications = remotes.flatMap((participant) =>
+      [...participant.trackPublications.values()].map((publication) => ({publication, participant})));
+    const localPublications = [...localVideo.values()].map((publication) => ({publication, participant: room.localParticipant}));
+    const shares = [...localPublications, ...remotePublications].filter(({publication}) =>
+      isShare(publication) && publication.kind === sdk.Track.Kind.Video && publication.isMuted !== true);
+    // Keep a currently focused share through page switches and competing shares.
+    focusedShare = controls.audioOnly.checked ? null :
+      (shares.find(({publication}) => publication === focusedShare?.publication) || shares[0] || null);
+    rebuildPage(onPage);
+    if (gallery.focus) gallery.focus.hidden = !focusedShare;
+    if (gallery.caption && focusedShare) gallery.caption.textContent =
+      localized('Layar dibagikan oleh ', 'Screen shared by ') + labelFor(focusedShare.participant);
+    if (gallery.nav) gallery.nav.hidden = !onPage.length;
+    if (gallery.prev) gallery.prev.disabled = page === 0;
+    if (gallery.next) gallery.next.disabled = page === pageCount - 1;
+    if (gallery.count) {
+      const range = (page * pageSize + 1) + '–' + (page * pageSize + onPage.length);
+      const count = localized('Halaman ', 'Page ') + (page + 1) + '/' + pageCount + ' · ' + range +
+        localized(' dari ', ' of ') + ordered.length;
+      if (gallery.count.textContent !== count) gallery.count.textContent = count;
+    }
+    const all = [...remotePublications, ...localPublications];
+    const currentPublications = new Set(all.map(({publication}) => publication));
+    for (const [track, {publication, participant}] of elements) {
+      if (!currentPublications.has(publication) || !destination(publication, participant)) remove(track);
+    }
+    // Unsubscribe from the departing page before requesting the newly visible cameras.
+    for (const next of [false, true]) {
+      for (const {publication, participant} of remotePublications) {
+        if (wanted(publication, participant) === next && publication.isDesired !== next) publication.setSubscribed?.(next);
+      }
+    }
+    for (const {publication, participant} of all) {
+      if (publication.track && destination(publication, participant)) attach(publication.track, publication, participant);
+    }
+    refreshModeration();
+  };
+  const queueGallery = (candidate) => {
+    if (!joined || room !== candidate || queuedRoom === candidate) return;
+    queuedRoom = candidate;
+    queueMicrotask(() => {
+      if (queuedRoom === candidate) queuedRoom = null;
+      if (room === candidate && joined) refreshSubscriptions();
+    });
   };
   const reset = () => {
     for (const track of elements.keys()) remove(track);
     localVideo.clear();
+    tiles.clear();
+    tracks.replaceChildren();
+    tracks.hidden = true;
+    participants.clear();
+    visibleParticipants.clear();
+    focusedShare = null;
+    page = pageSize = 0;
+    pageCount = 1;
+    joined = false;
+    moderationRequest?.abort();
+    moderationRequest = null;
+    moderationTarget = null;
+    moderationOpener = null;
+    if (moderation.menu?.open) moderation.menu.close();
+    if (moderation.feedback) moderation.feedback.textContent = '';
+    if (gallery.focus) gallery.focus.hidden = true;
+    if (gallery.empty) gallery.empty.hidden = false;
+    if (gallery.nav) gallery.nav.hidden = true;
     room = null;
     visible(false);
     effects?.stopPreview();
@@ -129,26 +369,33 @@
       if (leftPage) return;
       candidate = new sdk.Room({adaptiveStream: true, dynacast: true});
       room = candidate;
-      candidate.on(sdk.RoomEvent.TrackPublished, subscribe);
+      for (const event of ['ParticipantConnected', 'ParticipantDisconnected', 'ParticipantNameChanged',
+        'TrackPublished', 'TrackUnpublished', 'TrackMuted', 'TrackUnmuted']) {
+        if (sdk.RoomEvent[event]) candidate.on(sdk.RoomEvent[event], () => queueGallery(candidate));
+      }
       candidate.on(sdk.RoomEvent.AudioPlaybackStatusChanged, () => {
         if (room === candidate && controls.sound) controls.sound.hidden = candidate.canPlaybackAudio !== false;
       });
-      candidate.on(sdk.RoomEvent.TrackSubscribed, attach);
-      candidate.on(sdk.RoomEvent.TrackUnsubscribed, remove);
+      candidate.on(sdk.RoomEvent.TrackSubscribed, (track, publication, participant) => {
+        if (room === candidate && joined) attach(track, publication, participant);
+      });
+      candidate.on(sdk.RoomEvent.TrackUnsubscribed, (track) => {
+        if (room === candidate) remove(track);
+      });
       candidate.on(sdk.RoomEvent.LocalTrackPublished, (publication) => {
-        if (publication.track && publication.kind === sdk.Track.Kind.Video) {
-          localVideo.set(publication.trackSid, publication.track);
-          attach(publication.track);
-          elements.get(publication.track).forEach((element) => { element.muted = true; });
-        }
+        if (room !== candidate) return;
+        if (publication.kind === sdk.Track.Kind.Video) localVideo.set(publication.trackSid, publication);
+        queueGallery(candidate);
         syncButtons();
       });
       candidate.on(sdk.RoomEvent.LocalTrackUnpublished, (publication) => {
-        const track = localVideo.get(publication.trackSid);
+        if (room !== candidate) return;
+        const track = localVideo.get(publication.trackSid)?.track;
         if (track) {
           remove(track);
-          localVideo.delete(publication.trackSid);
         }
+        localVideo.delete(publication.trackSid);
+        queueGallery(candidate);
         syncButtons();
       });
       candidate.on(sdk.RoomEvent.Reconnecting, () => {
@@ -170,6 +417,7 @@
         await candidate.disconnect();
         return;
       }
+      joined = true;
       refreshSubscriptions();
       visible(true);
       put('Tersambung. Kamera dan mikrofon mati.', 'Connected. Camera and microphone are off.');
@@ -257,6 +505,20 @@
     });
   }
   controls.join.addEventListener('click', join);
+  moderation.close?.addEventListener('click', () => moderation.menu.close());
+  moderation.menu?.addEventListener('close', () => {
+    if (moderation.menu.open) return;
+    if (moderationOpener?.isConnected) moderationOpener.focus();
+    moderationTarget = null;
+    moderationOpener = null;
+  });
+  moderation.mic?.addEventListener('click', () => moderateMedia('mute_microphone', moderation.mic));
+  moderation.camera?.addEventListener('click', () => moderateMedia('stop_camera', moderation.camera));
+  gallery.prev?.addEventListener('click', () => { if (page > 0) { page--; refreshSubscriptions(); } });
+  gallery.next?.addEventListener('click', () => { if (page < pageCount - 1) { page++; refreshSubscriptions(); } });
+  for (const breakpoint of [desktop, tablet]) breakpoint?.addEventListener?.('change', () => queueGallery(room));
+  const languageObserver = new MutationObserver(() => queueGallery(room));
+  languageObserver.observe(document.documentElement, {attributes: true, attributeFilter: ['lang']});
   controls.audioOnly.addEventListener('change', async () => {
     refreshSubscriptions();
     if (!controls.audioOnly.checked || !room) { syncButtons(); return; }
