@@ -4,6 +4,9 @@
 {% block content %}
 <div class="space-y-8" data-scanmeet-offers>
   <header class="card p-6 md:p-10 text-center space-y-5"><span class="inline-flex items-center gap-2 text-primary-600 text-sm font-extrabold"><i class="fas fa-video" aria-hidden="true"></i> ScanMeet</span><h1 class="text-3xl md:text-4xl font-extrabold text-surface-900" x-text="t('Pengawasan tenang. Durasi yang pas.','Confident supervision. The right duration.')"></h1><p class="max-w-2xl mx-auto text-surface-500" x-text="t('Satu kelas hingga 40 peserta, termasuk guru. Pilih masa berlaku bulanan atau tahunan; satu ruang aktif per sekolah.','A classroom of up to 40 participants, including the teacher. Choose monthly or annual validity; one active room per school.')"></p><div class="flex flex-wrap justify-center gap-4 text-sm text-surface-600"><span><i class="fas fa-shield-halved text-primary-500 mr-2" aria-hidden="true"></i><span x-text="t('Kamera siswa terisolasi','Pupil cameras stay isolated')"></span></span><span><i class="fas fa-microphone text-primary-500 mr-2" aria-hidden="true"></i><span x-text="t('Mikrofon dengan izin guru','Teacher-approved microphones')"></span></span><span><i class="fas fa-clipboard-check text-primary-500 mr-2" aria-hidden="true"></i><span x-text="t('Ujian tetap berjalan','Exams keep running')"></span></span></div></header>
+  <a class="card flex min-h-[44px] items-center gap-2 p-4 font-bold text-primary-700" href="{{ url_for('scanmeet.broadcast_guide') }}">
+    <i class="fas fa-book" aria-hidden="true"></i><span x-text="t('Panduan resmi ScanMeet','Official ScanMeet guide')"></span>
+  </a>
   {% if meetings_active %}
   {% if meeting_pilot %}
   <p class="card p-4 text-surface-700" x-text="t('Uji coba rapat aktif. Paket ujian tidak berubah.','The meeting pilot is active. Your exam package is unchanged.')"></p>

@@ -17,7 +17,11 @@
       {% endif %}
       <span class="sm-room-chip" x-text="t('Ruang privat','Private room')"></span>
     </div>
+    <div class="flex flex-wrap gap-x-4">
     <a class="text-primary-700 underline" href="{{ url_for('scanmeet.offers') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')"></a>
+    <a class="inline-flex min-h-[44px] items-center text-primary-700 underline"
+       href="{{ url_for('scanmeet.broadcast_guide') }}" x-text="t('Panduan resmi','Official guide')"></a>
+    </div>
     <h1 class="sm-room-title">{{ room.title }}</h1>
     <p class="mt-2 text-surface-600">{{ time_label }}</p>
     {% if room.status == 'active' and room.participant_limit %}

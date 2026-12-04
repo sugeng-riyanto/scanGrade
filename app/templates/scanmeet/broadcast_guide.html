@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Panduan ScanMeet · ScanGrade{% endblock %}
+{% block page_title %}Panduan ScanMeet{% endblock %}
+{% block content %}
+<article class="mx-auto max-w-4xl space-y-4" data-scanmeet-broadcast-guide data-audience="{{ audience }}">
+  <header class="card p-5 md:p-8 space-y-3">
+    <a class="inline-flex min-h-[44px] items-center gap-2 text-primary-700 underline" href="{{ url_for('scanmeet.offers') }}">
+      <i class="fas fa-arrow-left" aria-hidden="true"></i><span x-text="t('Kembali ke ScanMeet','Back to ScanMeet')"></span>
+    </a>
+    <p class="text-sm font-bold text-primary-700" x-text="t('Panduan resmi ScanMeet','Official ScanMeet guide')"></p>
+    <h1 class="text-2xl md:text-3xl font-extrabold text-surface-900" x-text="t('YouTube Live dan rekaman lokal','YouTube Live and local recordings')"></h1>
+    <p class="text-surface-700" x-text="t('Panduan ini dapat dibaca semua akun yang masuk. Pengaturan siaran di ruang rapat hanya untuk host dan co-host.','All signed-in accounts can read this guide. In-room broadcast settings are for hosts and co-hosts only.')"></p>
+    <nav class="flex flex-wrap gap-2" :aria-label="t('Bagian panduan','Guide sections')">
+      <a href="#peran-scanmeet" class="inline-flex min-h-[44px] items-center rounded-lg border border-surface-200 px-3 text-primary-700" x-text="t('Peran Anda','Your role')"></a>
+      <a href="#opsi-obs" class="inline-flex min-h-[44px] items-center rounded-lg border border-surface-200 px-3 text-primary-700">OBS</a>
+      <a href="#opsi-studio" class="inline-flex min-h-[44px] items-center rounded-lg border border-surface-200 px-3 text-primary-700">YouTube Studio</a>
+      <a href="#rekaman-lokal" class="inline-flex min-h-[44px] items-center rounded-lg border border-surface-200 px-3 text-primary-700" x-text="t('Rekaman MP4','MP4 recording')"></a>
+    </nav>
+  </header>
+  <section id="peran-scanmeet" class="card p-5 md:p-8 space-y-2">
+    {% if audience == 'teacher' %}
+    <h2 class="text-lg font-extrabold text-surface-900" x-text="t('Untuk guru','For teachers')"></h2>
+    <p class="text-surface-700" x-text="t('Siapkan tab materi yang aman, cek audio, dan beri tahu kelas sebelum siaran. Jika Anda ditunjuk sebagai host atau co-host, buka menu YouTube Live di ruang rapat.','Prepare a safe presentation tab, check audio, and notify the class before broadcasting. If you are assigned as host or co-host, open YouTube Live in the meeting room.')"></p>
+    {% elif audience == 'admin' %}
+    <h2 class="text-lg font-extrabold text-surface-900" x-text="t('Untuk pengelola','For administrators')"></h2>
+    <p class="text-surface-700" x-text="t('Tentukan siapa yang boleh menyiarkan dan materi mana yang boleh terlihat. Akses admin tidak otomatis menjadikan Anda host.','Decide who may broadcast and which material may be shown. Admin access does not automatically make you a host.')"></p>
+    {% else %}
+    <h2 class="text-lg font-extrabold text-surface-900" x-text="t('Untuk peserta','For participants')"></h2>
+    <p class="text-surface-700" x-text="t('Gunakan tautan tontonan yang dibagikan penyelenggara. Tautan undangan ruang, chat kelas, dan hasil peserta bersifat terpisah dari siaran.','Use the viewing link shared by the organizer. Meeting invitations, class chat, and participant results are separate from the broadcast.')"></p>
+    {% endif %}
+  </section>
+  <section id="opsi-obs" class="card p-5 md:p-8 space-y-2">
+    <h2 class="text-lg font-extrabold text-surface-900" x-text="t('OBS untuk slide, Whiteboard, dan audio acara','OBS for slides, whiteboard, and event audio')"></h2>
+    <ol class="ml-5 list-decimal space-y-2 text-surface-700">
+      <li x-text="t('Di YouTube Studio pilih Live streaming dengan metode encoder. Di OBS pilih YouTube RTMPS.','In YouTube Studio choose live streaming with an encoder. In OBS choose YouTube RTMPS.')"></li>
+      <li x-text="t('Tangkap hanya jendela atau materi yang diizinkan. Periksa mixer dan pastikan chat, identitas peserta, dan data privat tidak ikut tampil.','Capture only an approved window or presentation. Check the mixer and keep chat, participant identities, and private data off screen.')"></li>
+      <li x-text="t('Gunakan profil 720p untuk tulisan kecil atau Whiteboard. Pilih 480p untuk seminar bicara atau uplink yang terbatas. Angka awal dapat disalin dari menu YouTube Live di ruang.','Use 720p for small text or whiteboards. Choose 480p for a talk or limited upload bandwidth. Copy starting values from the in-room YouTube Live menu.')"></li>
+      <li x-text="t('Masukkan stream key hanya di OBS. Periksa pratinjau dan audiens di Studio, lalu mulai dan hentikan siaran secara manual.','Enter the stream key only in OBS. Check the Studio preview and audience, then start and stop the stream manually.')"></li>
+    </ol>
+  </section>
+  <section id="opsi-studio" class="card p-5 md:p-8 space-y-2">
+    <h2 class="text-lg font-extrabold text-surface-900" x-text="t('YouTube Studio Webcam tanpa OBS','YouTube Studio Webcam without OBS')"></h2>
+    <p class="text-surface-700" x-text="t('Pilih Webcam jika cukup satu presenter. Untuk latihan pilih Privat. Saat siaran webcam berjalan, jika opsi tersedia, bagikan hanya tab yang diizinkan dan cek audio tab. Video dan audio semua peserta tidak otomatis digabung.','Choose Webcam for a single presenter. Use Private for rehearsals. Once the webcam stream is live, use screen sharing if available for an approved tab only and check its audio. Participant video and audio are not automatically mixed.')"></p>
+  </section>
+  <section id="rekaman-lokal" class="card p-5 md:p-8 space-y-2">
+    <h2 class="text-lg font-extrabold text-surface-900" x-text="t('Setelah acara: siapkan MP4 untuk unggah manual','After the event: prepare an MP4 for manual upload')"></h2>
+    <p class="text-surface-700" x-text="t('Simpan sumber rekaman lokal. Gunakan MP4 H.264 dengan audio AAC; pilih 720p untuk materi atau 480p untuk pembicara. Pertahankan laju frame sumber dan tonton ulang sebelum mengunggah.','Keep the original local recording. Use H.264 MP4 with AAC audio; choose 720p for materials or 480p for talking heads. Preserve the source frame rate and review the recording before upload.')"></p>
+    <p class="text-surface-700" x-text="t('Server ScanMeet bukan penyimpanan audio, video, rekaman, atau stream key YouTube. Host menyimpan hasil rekaman di perangkatnya; jika diunggah, arsipnya dikelola oleh YouTube.','The ScanMeet server does not store meeting audio, video, recordings, or YouTube stream keys. Hosts keep recordings on their devices; YouTube manages any archive uploaded there.')"></p>
+    <p class="text-surface-700" x-text="t('Panduan ini tidak mengaktifkan perekaman di ScanMeet dan tidak menyiarkan atau mengunggah otomatis.','This guide does not enable in-app recording or automatically stream or upload.')"></p>
+    <div class="flex flex-wrap gap-x-4">
+      <a class="inline-flex min-h-[44px] items-center text-primary-700 underline" href="https://support.google.com/youtube/answer/2853702?hl=id" target="_blank" rel="noopener noreferrer" x-text="t('Setelan encoder YouTube','YouTube encoder settings')"></a>
+      <a class="inline-flex min-h-[44px] items-center text-primary-700 underline" href="https://support.google.com/youtube/answer/9228389?hl=id" target="_blank" rel="noopener noreferrer" x-text="t('Panduan webcam YouTube','YouTube webcam guide')"></a>
+      <a class="inline-flex min-h-[44px] items-center text-primary-700 underline" href="https://support.google.com/youtube/answer/1722171?hl=id" target="_blank" rel="noopener noreferrer" x-text="t('Format unggahan YouTube','YouTube upload format')"></a>
+    </div>
+  </section>
+</article>
+{% endblock %}

@@ -1032,6 +1032,12 @@
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
+    },
+    "scanmeet/broadcast_guide.html": {
+      "pairs": 26,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
     }
   }
 }
