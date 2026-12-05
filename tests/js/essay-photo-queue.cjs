@@ -1,0 +1,63 @@
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const { JSDOM } = require('jsdom');
+function form(id, count, next) {
+    return `<article id="paper-${id}" data-pupil-card><form action="/upload" data-photo-queue data-saved-count="${count}">
+      <input name="submission_id" value="${id}"><input type="file" data-photo-picker name="photos" capture="environment">
+      <input type="file" data-photo-picker name="photos" multiple><ol data-photo-pending hidden></ol>
+      <p data-photo-selection-status></p><p data-photo-saved></p><p data-file-status></p>
+      <button name="photo_action" value="upload">Upload</button>
+      ${next ? `<button hidden name="photo_action" value="upload" data-photo-next="paper-${next}">Save and next</button>` : ""}</form></article>`;
+}
+const {window: w} = new JSDOM(form('first', 2, 'second') + form('second', 0),
+    {url: 'https://scan.example.invalid', runScripts: 'outside-only'});
+const posts = [];
+let seq = 0, reply = [422, {error: 'unsupported'}];
+w.URL.createObjectURL = () => 'blob:https://scan.example.invalid/' + (++seq);
+w.URL.revokeObjectURL = () => {};
+w.sgEssayTransferStatus = (node, state) => { node.textContent = state; };
+w.sgT = (_id, en) => en;
+w.fetch = async (url, {body, headers}) => {
+    assert.equal(url, 'https://scan.example.invalid/upload');
+    assert.equal(headers.Accept, 'application/json');
+    posts.push([body.get('submission_id'), body.getAll('photos').map(file => file.name)]);
+    if (!reply) throw Error('network');
+    return {ok: reply[0] === 200, status: reply[0], json: async () => reply[1]};
+};
+w.eval(fs.readFileSync('app/static/js/essay-photo-queue.js', 'utf8'));
+const [a, b] = w.document.forms;
+function pick(f, picker, ...files) {
+    const el = f.querySelectorAll('[data-photo-picker]')[picker];
+    Object.defineProperty(el, 'files', {configurable: true, value: files.map(([name, type]) => new w.File(['x'], name, {type}))});
+    el.dispatchEvent(new w.Event('change', {bubbles: true}));
+}
+const names = f => [...f.querySelectorAll('[data-photo-pending] li span')].map(x => x.textContent);
+const submit = async (f, advance = false) => {
+    f.dispatchEvent(new w.SubmitEvent('submit', {bubbles: true, cancelable: true, submitter: f.querySelector(advance ? '[data-photo-next]' : '[value=upload]')}));
+    await new Promise(resolve => setImmediate(resolve));
+};
+(async () => {
+    pick(a, 0, ['one.jpg', 'image/jpeg']);
+    pick(a, 0, ['two.jpg', 'image/jpeg']);
+    pick(a, 1, ['three.png', 'image/png'], ['bad.heic', 'image/heic']);
+    pick(b, 1, ['other.webp', 'image/webp']);
+    assert.deepEqual(names(a), ['one.jpg', 'two.jpg', 'three.png']);
+    a.querySelector('li button').click();
+    assert.equal(a.querySelector('[data-photo-next]').hidden, false);
+    await submit(a, true);
+    assert.equal(w.location.hash, '');
+    assert.deepEqual(posts[0], ['first', ['two.jpg', 'three.png']]);
+    assert.deepEqual(names(a), ['two.jpg', 'three.png']);
+    reply = [200, {saved: 2, total: 4}];
+    await submit(a, true);
+    assert.equal(w.location.hash, '', 'unsaved photos in another queue prevent reload');
+    assert.deepEqual(names(a), []);
+    assert.deepEqual(names(b), ['other.webp']);
+    reply = null;
+    await submit(b);
+    await submit(b);
+    assert.equal(posts.length, 3);
+    assert.deepEqual(names(b), ['other.webp']);
+    assert.equal(b.querySelector('[value=upload]').disabled, true);
+    console.log('Photo queue regression passed');
+})().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => w.close());

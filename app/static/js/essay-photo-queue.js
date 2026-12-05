@@ -1,0 +1,128 @@
+(() => {
+    'use strict';
+    const show = window.sgEssayTransferStatus;
+    if (!window.fetch || !window.FormData || !window.AbortController || !window.URL?.createObjectURL || !show) return;
+    const t = (id, en) => window.sgT ? window.sgT(id, en) : id;
+    const queues = [];
+    const pending = () => queues.some(check => check());
+    const confirmLeave = event => {
+        if (!pending()) return;
+        event.preventDefault();
+        event.returnValue = '';
+    };
+    for (const form of document.querySelectorAll('[data-photo-queue]')) {
+        const pickers = [...form.querySelectorAll('[data-photo-picker]')];
+        const list = form.querySelector('[data-photo-pending]');
+        const selection = form.querySelector('[data-photo-selection-status]');
+        const badge = form.querySelector('[data-photo-saved]');
+        const status = form.querySelector('[data-file-status]');
+        const upload = form.querySelector('[data-photo-stay], [name="photo_action"][value="upload"]:not([data-photo-next])');
+        const next = form.querySelector('[data-photo-next]');
+        const nextCard = next && document.getElementById(next.dataset.photoNext);
+        if (nextCard?.matches('[data-pupil-card]') && form.closest('[data-pupil-card]') !== nextCard) {
+            next.hidden = false;
+            if (upload) {
+                upload.classList.remove('bg-primary-600', 'text-white');
+                upload.classList.add('border');
+            }
+        }
+        const clear = form.querySelector('[name="photo_action"][value="clear"]');
+        let saved = Number(form.dataset.savedCount);
+        if (pickers.length !== 2 || !list || !status || !selection || !badge || !upload || !Number.isInteger(saved) || saved < 0 || saved > 6) continue;
+        const pages = [];
+        let busy = false, unknown = false;
+        queues.push(() => busy || pages.length > 0);
+        form.dataset.photoQueueReady = '1';
+        function render(note = '') {
+            list.replaceChildren();
+            pages.forEach((page, index) => {
+                const li = document.createElement('li');
+                const image = document.createElement('img');
+                image.src = page.url; image.alt = ''; image.decoding = 'async';
+                const caption = document.createElement('strong');
+                caption.textContent = t('Halaman', 'Page') + ' ' + (saved + index + 1);
+                const name = document.createElement('span');
+                name.textContent = page.file.name;
+                const remove = document.createElement('button');
+                remove.type = 'button'; remove.disabled = busy;
+                remove.textContent = t('Keluarkan dari antrean', 'Remove from queue');
+                remove.setAttribute('aria-label', remove.textContent + ' · ' + caption.textContent);
+                remove.addEventListener('click', () => {
+                    URL.revokeObjectURL(pages.splice(index, 1)[0].url);
+                    render();
+                    (list.querySelectorAll('button')[index] || pickers[0]).focus();
+                });
+                li.append(image, caption, name, remove);
+                list.append(li);
+            });
+            list.hidden = !pages.length;
+            const slots = Math.max(0, 6 - saved - pages.length);
+            selection.textContent = [pages.length + ' ' + t('foto siap', 'photos ready'),
+                slots + ' ' + t('slot kosong', 'slots left'), note].filter(Boolean).join(' · ');
+            for (const picker of pickers) picker.disabled = busy || unknown || slots === 0;
+            upload.disabled = busy || unknown || !pages.length;
+            if (next) next.disabled = upload.disabled;
+            if (clear) clear.disabled = busy || unknown;
+            window.removeEventListener('beforeunload', confirmLeave);
+            if (pending()) window.addEventListener('beforeunload', confirmLeave);
+        }
+        for (const picker of pickers) picker.addEventListener('change', () => {
+            const files = [...picker.files];
+            picker.value = '';
+            if (busy || unknown) return;
+            let note = '';
+            for (const file of files) {
+                if (saved + pages.length >= 6) { note = t('Batas 6 halaman tercapai.', 'Six-page limit reached.'); break; }
+                const allowed = file.type ? /^(image\/(jpeg|png|webp))$/i.test(file.type) : /\.(jpe?g|png|webp)$/i.test(file.name);
+                if (!allowed || !file.size || file.size > 4 * 1024 * 1024) {
+                    note = t('Foto yang tidak sesuai dilewati. Pakai JPG, PNG, atau WebP, maksimal 4 MB.', 'Unsupported photos were skipped. Use JPG, PNG, or WebP up to 4 MB.');
+                } else pages.push({file, url: URL.createObjectURL(file)});
+            }
+            render(note);
+        });
+        form.addEventListener('submit', async event => {
+            if (event.defaultPrevented || event.submitter?.value === 'clear') return;
+            event.preventDefault();
+            if (busy || unknown || !pages.length) return;
+            const body = new FormData(form);
+            body.delete('photos');
+            body.set('photo_action', 'upload');
+            pages.forEach(({file}) => body.append('photos', file, file.name));
+            const count = pages.length;
+            busy = true; render();
+            show(status, 'busy', t('Mengunggah halaman jawaban…', 'Uploading answer pages…'));
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 120000);
+            let reload = false;
+            const advance = nextCard && event.submitter === next;
+            try {
+                const res = await fetch(form.action, {method: 'POST', body, headers: {Accept: 'application/json'},
+                    credentials: 'same-origin', redirect: 'error', signal: controller.signal});
+                const data = await res.json().catch(() => null);
+                if (res.ok && data?.saved === count && Number.isInteger(data.total) && data.total >= count && data.total <= 6) {
+                    saved = data.total;
+                    for (const {url} of pages.splice(0)) URL.revokeObjectURL(url);
+                    badge.textContent = saved + ' / 6 ' + t('tersimpan','saved');
+                    show(status, 'success', t('Foto tersimpan.', 'Photos saved.'));
+                    reload = true;
+                } else if (data?.error && [400, 413, 422].includes(res.status)) {
+                    show(status, 'error', data.error);
+                } else throw new Error('Unconfirmed upload');
+            } catch {
+                unknown = true;
+                show(status, 'error', t('Status belum pasti. Muat ulang dan periksa foto tersimpan sebelum mencoba lagi.', 'Status is uncertain. Reload and check saved photos before trying again.'));
+            } finally {
+                clearTimeout(timer);
+                busy = false; render();
+            }
+            if (!reload) return;
+            if (pending() || !form.dispatchEvent(new Event('essay-photo-before-reload', {bubbles: true, cancelable: true}))) {
+                show(status, 'success', t('Foto tersimpan. Selesaikan perubahan lain sebelum memuat ulang atau berpindah.', 'Photos saved. Finish other edits before refreshing or switching pupils.'));
+                return;
+            }
+            if (advance) history.replaceState(history.state, '', '#' + nextCard.id);
+            window.location.reload();
+        });
+        render();
+    }
+})();
