@@ -8,14 +8,16 @@ from app.services.paper_answer_images import PAPER_PACKET, valid_path
 
 
 @dataclass(frozen=True)
-class FinalReportReceipt:
+class FinalReportPublication:
+    """Server publication for the exact durable result and photo-set revisions."""
+
     school_id: str
     exam_id: str
     submission_id: str
     student_id: str
     report_revision: str
     photo_revision: str
-    opened_at: datetime
+    published_at: datetime
 
 
 @dataclass(frozen=True)
@@ -33,28 +35,28 @@ def _aware(value):
     return isinstance(value, datetime) and value.utcoffset() is not None
 
 
-def plan(*, receipt, school_id, exam_id, submission_id, student_id,
+def plan(*, publication, school_id, exam_id, submission_id, student_id,
          report_revision, photo_revision, now, school_opt_in=False,
          durable_report_verified=False, review_on_hold=True):
     """Return no lifecycle plan unless the exact current result qualifies.
 
     A missing plan never authorizes deletion or a timed closure of the existing
-    manual ZIP. The caller must obtain receipt and policy state server-side.
+    manual ZIP. The caller must obtain publication and policy state server-side.
     """
-    if (not isinstance(receipt, FinalReportReceipt) or school_opt_in is not True
+    if (not isinstance(publication, FinalReportPublication) or school_opt_in is not True
             or durable_report_verified is not True or review_on_hold is not False
-            or not _aware(now) or not _aware(receipt.opened_at)):
+            or not _aware(now) or not _aware(publication.published_at)):
         return None
     expected = (school_id, exam_id, submission_id, student_id, report_revision, photo_revision)
     if (not all(isinstance(item, str) and item for item in expected)
-            or expected != (receipt.school_id, receipt.exam_id, receipt.submission_id,
-                            receipt.student_id, receipt.report_revision, receipt.photo_revision)):
+            or expected != (publication.school_id, publication.exam_id, publication.submission_id,
+                            publication.student_id, publication.report_revision, publication.photo_revision)):
         return None
     now = now.astimezone(timezone.utc)
-    opened = receipt.opened_at.astimezone(timezone.utc)
-    if opened > now:
+    published = publication.published_at.astimezone(timezone.utc)
+    if published > now:
         return None
-    expires = opened + timedelta(days=21)
+    expires = published + timedelta(days=21)
     reminder = expires - timedelta(days=3)
     return RetentionPlan(exam_id, submission_id, reminder, expires, reminder <= now < expires,
                          now < expires, now >= expires)
