@@ -1,6 +1,6 @@
 {% macro board_tool(tool, icon, local, english, selected=false) -%}
 <button type="button" data-board-tool="{{ tool }}" aria-pressed="{{ 'true' if selected else 'false' }}">
-  <i class="fas fa-{{ icon }}" aria-hidden="true"></i>
+  <i class="{{ icon }}" aria-hidden="true"></i>
   <span x-text="t('{{ local }}','{{ english }}')">{{ local }}</span>
 </button>
 {%- endmacro %}
@@ -30,19 +30,19 @@
       <div class="sm-board-toolset">
         <span class="sm-board-group-title" x-text="t('Alat inti','Core tools')">Alat inti</span>
         <div class="sm-board-tools sm-board-grid" role="group" :aria-label="t('Alat inti','Core tools')">
-          {{ board_tool('pen','pen','Pensil','Pen',true) }}
-          {{ board_tool('highlight','highlighter','Stabilo','Highlighter') }}
-          {{ board_tool('text','font','Teks','Text') }}
-          {{ board_tool('erase','eraser','Hapus objek','Erase object') }}
+          {{ board_tool('pen','fas fa-pen','Pensil','Pen',true) }}
+          {{ board_tool('highlight','fas fa-highlighter','Stabilo','Highlighter') }}
+          {{ board_tool('text','fas fa-font','Teks','Text') }}
+          {{ board_tool('erase','fas fa-eraser','Hapus objek','Erase object') }}
         </div>
       </div>
       <div class="sm-board-toolset">
         <span class="sm-board-group-title" x-text="t('Bentuk','Shapes')">Bentuk</span>
         <div class="sm-board-tools sm-board-grid" role="group" :aria-label="t('Bentuk','Shapes')">
-          {{ board_tool('line','minus','Garis','Line') }}
-          {{ board_tool('arrow','arrow-right','Panah','Arrow') }}
-          {{ board_tool('box','square','Kotak','Rectangle') }}
-          {{ board_tool('ellipse','circle','Lingkaran','Ellipse') }}
+          {{ board_tool('line','fas fa-minus','Garis','Line') }}
+          {{ board_tool('arrow','fas fa-arrow-right','Panah','Arrow') }}
+          {{ board_tool('box','fas fa-square','Kotak','Rectangle') }}
+          {{ board_tool('ellipse','fas fa-circle','Lingkaran','Ellipse') }}
         </div>
       </div>
       <div class="sm-board-toolset">
