@@ -72,6 +72,13 @@
       <button hidden type="button" data-sm-sound class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Putar audio','Enable audio')"></button>
       <button hidden type="button" data-sm-leave class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Keluar sendiri','Leave for me')"></button>
     </div>
+    {% if role in ['host','cohost'] %}
+    <div data-sm-preview-entry hidden class="sm-presenter-entry">
+      <button type="button" data-sm-preview-toggle aria-controls="sm-presenter-preview" aria-expanded="false" aria-describedby="sm-presenter-capture-warning"
+              x-text="t('Pratinjau peserta','Audience preview')"></button>
+      <p id="sm-presenter-capture-warning" x-text="t('Bagikan tab atau jendela materi saja. Jika berbagi layar penuh atau tab ScanMeet, kontrol pribadi bisa ikut terlihat.','Share only the material’s tab or window. Sharing your entire screen or the ScanMeet tab can reveal private controls.')"></p>
+    </div>
+    {% endif %}
     <div class="sm-room-view-tools" data-sm-view-tools hidden role="group" :aria-label="t('Tampilan pribadi','Personal view')">
       <details class="sm-lesson-personal">
         <summary x-text="t('Tampilan saya','My view')"></summary>
@@ -158,11 +165,6 @@
     <p class="sm-room-quality-hint" role="status" aria-live="polite" data-sm-camera-resolution hidden></p>
     </details>
     {% if role in ['host','cohost'] %}
-    <div data-sm-preview-entry hidden class="sm-presenter-entry">
-      <button type="button" data-sm-preview-toggle aria-controls="sm-presenter-preview" aria-expanded="false"
-              x-text="t('Pratinjau peserta','Audience preview')"></button>
-      <p x-text="t('Bagikan tab atau jendela materi saja. Jika berbagi layar penuh atau tab ScanMeet, kontrol pribadi bisa ikut terlihat.','Share only the material’s tab or window. Sharing your entire screen or the ScanMeet tab can reveal private controls.')"></p>
-    </div>
     <section id="sm-presenter-preview" data-sm-preview-panel hidden class="sm-presenter-preview" aria-labelledby="sm-presenter-preview-title">
       <header>
         <h3 id="sm-presenter-preview-title" x-text="t('Pratinjau peserta','Audience preview')"></h3>
