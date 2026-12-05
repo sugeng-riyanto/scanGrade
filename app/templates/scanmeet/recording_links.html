@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Tautan rekaman ScanMeet{% endblock %}
+{% block page_title %}Tautan rekaman ScanMeet{% endblock %}
+{% block content %}
+<main class="mx-auto max-w-3xl min-w-0 space-y-4">
+<section class="card space-y-4 p-4 md:p-6">
+  <a class="inline-flex min-h-[44px] items-center underline" href="{{ url_for('scanmeet.recordings.index') if room else url_for('scanmeet.rooms.index') }}">Kembali</a>
+  <h1 class="text-xl font-bold">Tautan rekaman ScanMeet</h1>
+  {% if not room %}
+    <p>Menampilkan rapat terbaru yang sudah selesai dan boleh Anda akses.</p>
+    {% for meeting in meetings %}
+      <a class="block min-h-[44px] break-words rounded-lg border p-3 underline" href="{{ url_for('scanmeet.recordings.detail', room_id=meeting.id) }}">{{ meeting.title }}</a>
+    {% else %}<p>Belum ada rapat selesai yang bisa Anda akses.</p>{% endfor %}
+  {% else %}
+    <h2 class="break-words font-semibold">{{ room.title }}</h2>
+    {% if record %}
+      <a class="inline-flex min-h-[44px] items-center underline" href="{{ record.drive_url }}" target="_blank" rel="noopener noreferrer">Buka video di Google Drive (tab baru)</a>
+      {% if record.public_id and host %}
+        <p><a class="inline-flex min-h-[44px] items-center underline" href="{{ url_for('scanmeet.recordings.public', public_id=record.public_id) }}" target="_blank" rel="noopener noreferrer">Buka tautan publik ScanMeet (tab baru)</a>. Salin alamatnya dari tab baru untuk membagikan.</p>
+      {% endif %}
+    {% else %}<p>Belum ada tautan video.</p>{% endif %}
+    <p>ScanMeet menyimpan tautan, bukan video. Atur siapa yang boleh menonton di Google Drive. Menyembunyikan atau menghapus tautan di ScanMeet tidak mencabut akses Drive atau salinan tautan yang sudah dibagikan.</p>
+    {% if edit %}
+      {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+      <form method="post" class="grid min-w-0 gap-4">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="revision" value="{{ record.revision if record else '' }}">
+        <input type="hidden" name="action" value="save">
+        <label class="block">Tautan file video Google Drive
+          <input name="drive_url" class="block min-h-[44px] w-full rounded-lg border px-3" type="url" maxlength="512" required value="{{ record.drive_url if record else '' }}">
+        </label>
+        {% if host %}
+        <fieldset class="grid gap-2">
+          <legend>Siapa yang dapat membuka tautan dari ScanMeet?</legend>
+          <label class="flex min-h-[44px] items-center gap-2"><input type="radio" name="visibility" value="private" {% if not record or record.visibility != 'public' %}checked{% endif %}> Peserta rapat yang diizinkan</label>
+          <label class="flex min-h-[44px] items-center gap-2"><input type="radio" name="visibility" value="public" {% if record and record.visibility == 'public' %}checked{% endif %}> Siapa saja yang punya tautan publik ScanMeet</label>
+          <label class="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="confirm_public" value="yes"> Saya berwenang membagikan tautan ini untuk publik dan paham bahwa tautan bisa diteruskan.</label>
+        </fieldset>
+        {% else %}<input type="hidden" name="visibility" value="private"><p>Hanya host yang dapat membagikan tautan untuk publik.</p>{% endif %}
+        <button class="btn btn-primary min-h-[44px]" type="submit">Simpan tautan</button>
+      </form>
+      {% if record %}
+      <form method="post">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="revision" value="{{ record.revision }}">
+        <button name="action" value="delete" class="btn btn-secondary min-h-[44px]" type="submit">Cabut tautan dari ScanMeet</button>
+      </form>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</section>
+</main>
+{% endblock %}

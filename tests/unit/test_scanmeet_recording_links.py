@@ -1,0 +1,160 @@
+from types import SimpleNamespace
+
+import pytest
+
+from app.services.scanmeet_recording_links import can_edit, drive_video_url
+
+DRIVE = "https://drive.google.com/file/d/SyntheticVideo_A1/view"
+
+
+@pytest.mark.parametrize("suffix", ["", "?usp=sharing", "?usp=drive_link"])
+def test_normalizes_google_drive_file_link(suffix):
+    assert drive_video_url(DRIVE + suffix) == DRIVE
+
+
+def test_preserves_only_drive_resource_key():
+    assert drive_video_url(DRIVE + "?usp=sharing&resourcekey=0-abc") == DRIVE + "?resourcekey=0-abc"
+
+
+@pytest.mark.parametrize("value", [
+    "http://drive.google.com/file/d/SyntheticVideo_A1/view",
+    "https://drive.google.com.example/file/d/SyntheticVideo_A1/view",
+    "https://drive.google.com:443/file/d/SyntheticVideo_A1/view",
+    "https://drive.google.com@example.test/file/d/SyntheticVideo_A1/view",
+    "https://drive.google.com/drive/folders/SyntheticVideo_A1",
+    DRIVE.replace("SyntheticVideo_A1", "%2fSyntheticVideo_A1"),
+    DRIVE + "#fragment", DRIVE + "?redirect=https://example.test", DRIVE + "\n",
+    DRIVE + "?resourcekey=a&resourcekey=b",
+])
+def test_rejects_non_file_and_unsafe_link_forms(value):
+    with pytest.raises(ValueError):
+        drive_video_url(value)
+
+
+def test_current_cohost_can_only_manage_own_private_record_host_any():
+    private = {"created_by": "a", "visibility": "private"}
+    public = dict(private, visibility="public")
+    assert can_edit("cohost", "a", None)
+    assert can_edit("cohost", "a", private)
+    assert not can_edit("cohost", "a", public)
+    assert not can_edit("cohost", "b", private)
+    assert not can_edit("participant", "a", private)
+    assert not can_edit("lobby", "a", private)
+    assert can_edit("host", "b", private)
+    assert can_edit("host", "b", public)
+
+from app.routes import scanmeet_recordings
+from tests.unit.test_scanmeet_room_routes import (
+    ADMIN, OTHER_CLASS, HOST, PUPIL, ROOM, VISITOR, RoomQuery, browser,
+)
+
+PATH = f"/scanmeet/recordings/room/{ROOM}"
+CSRF = "valid-test-csrf"
+
+
+def save(client, **overrides):
+    return client.post(PATH, data={"_csrf_token": CSRF, "action": "save", "revision": "",
+                                   "drive_url": DRIVE, **overrides})
+
+
+@pytest.fixture
+def recordings(browser, monkeypatch):
+    app, client, db, sign_in = browser
+    events = []
+    monkeypatch.setattr(scanmeet_recordings, "get_supabase", lambda: db)
+    monkeypatch.setattr(scanmeet_recordings, "log_activity",
+                        lambda action, entity, room, **metadata: events.append((action, metadata)))
+    return app, client, db, sign_in, events
+
+
+def test_post_meeting_link_visibility_confirmation_revocation(recordings):
+    app, client, db, sign_in, events = recordings
+    sign_in(HOST)
+    assert client.get(PATH).status_code == 404
+    app.config["SCANMEET_RECORDING_LINKS_ENABLED"] = True
+    assert save(client).status_code == 404
+    db.rows["scanmeet_class_rooms"][0].update(status="ended", ended_at="2026-12-05T00:00:00+00:00")
+    assert save(client, _csrf_token="invalid").status_code == 403
+    assert save(client, visibility="public").status_code == 400
+    assert save(client).status_code == 303
+    current = db.rows["scanmeet_recording_links"][0]
+    assert current["visibility"] == "private" and current["public_id"] is None
+    headers = client.get(PATH).headers
+    assert "no-store" in headers["Cache-Control"]
+    assert headers["Referrer-Policy"] == "no-referrer"
+
+    for identity in (PUPIL, VISITOR):
+        sign_in(identity)
+        assert client.get(PATH).status_code == 404
+    db.rows["scanmeet_class_lobby"].append(
+        dict(room_id=ROOM, user_id=PUPIL, status="admitted", invited_at=None, cohost_granted_at=None))
+    sign_in(PUPIL)
+    assert DRIVE.encode() in client.get(PATH).data
+    assert save(client, revision=current["revision"]).status_code == 403
+    assert b"Tautan rekaman" in client.get("/scanmeet/rooms").data
+    db.rows["profiles"][1]["class_id"] = OTHER_CLASS
+    assert client.get(PATH).status_code == 404
+
+    sign_in(HOST)
+    assert save(client, revision="stale").status_code == 409
+    assert save(client, revision=current["revision"], visibility="public", confirm_public="yes").status_code == 303
+    public_url = "/scanmeet/recordings/public/" + current["public_id"]
+    guest = app.test_client()
+    public_page = guest.get(public_url)
+    assert public_page.status_code == 200
+    assert DRIVE.encode() in public_page.data and b"Private synthetic class" not in public_page.data
+    assert "no-store" in public_page.headers["Cache-Control"]
+    assert "noindex" in public_page.headers["X-Robots-Tag"]
+    assert save(client, revision=current["revision"], visibility="private").status_code == 303
+    assert guest.get(public_url).status_code == 404
+    assert DRIVE not in str(events)
+    assert [action for action, _ in events] == ["create", "update", "update"]
+
+
+def test_revoked_cohost_cannot_manage_own_private_link(recordings):
+    app, client, db, sign_in, _ = recordings
+    app.config["SCANMEET_RECORDING_LINKS_ENABLED"] = True
+    db.rows["scanmeet_class_rooms"][0].update(status="ended", ended_at="2026-12-05T00:00:00+00:00")
+    grant = dict(room_id=ROOM, user_id=ADMIN, status="admitted", invited_at="2026-12-01",
+                 cohost_granted_at="2026-12-01")
+    db.rows["scanmeet_class_lobby"].append(grant)
+    sign_in(ADMIN)
+    assert save(client, visibility="public", confirm_public="yes").status_code == 403
+    assert save(client).status_code == 303
+    row = db.rows["scanmeet_recording_links"][0]
+    assert row["created_by"] == ADMIN
+    grant["cohost_granted_at"] = None
+    assert save(client, revision=row["revision"]).status_code == 403
+    sign_in(HOST)
+    assert save(client, revision=row["revision"]).status_code == 303
+
+def test_delete_revokes_scanmeet_public_link(recordings, monkeypatch):
+    app, client, db, sign_in, events = recordings
+    app.config["SCANMEET_RECORDING_LINKS_ENABLED"] = True
+    db.rows["scanmeet_class_rooms"][0].update(status="ended", ended_at="2026-12-05T00:00:00+00:00")
+    original = RoomQuery.execute
+
+    def delete(query):
+        query.operation = "delete"
+        return query
+
+    def execute(query):
+        if query.operation != "delete":
+            return original(query)
+        source = db.rows[query.name]
+        removed = [row for row in source if all(matches(row) for matches in query.filters)]
+        source[:] = [row for row in source if row not in removed]
+        return SimpleNamespace(data=removed)
+
+    monkeypatch.setattr(RoomQuery, "delete", delete, raising=False)
+    monkeypatch.setattr(RoomQuery, "execute", execute)
+    sign_in(HOST)
+    assert save(client, visibility="public", confirm_public="yes").status_code == 303
+    row = db.rows["scanmeet_recording_links"][0]
+    guest = app.test_client()
+    public_url = "/scanmeet/recordings/public/" + row["public_id"]
+    assert guest.get(public_url).status_code == 200
+    assert client.post(PATH, data={"action": "delete", "revision": row["revision"], "_csrf_token": CSRF}).status_code == 303
+    assert not db.rows["scanmeet_recording_links"]
+    assert guest.get(public_url).status_code == 404
+    assert events[-1] == ("delete", {"old_data": {"visibility": "public"}, "new_data": None})
