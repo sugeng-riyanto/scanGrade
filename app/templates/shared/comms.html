@@ -3,6 +3,43 @@
 {# No chart script here: base.html already loads the local vendored Chart.js, and a
    second copy from the CDN replaced window.Chart and reset its defaults — which is
    where the dark-mode label colours live, so the read-state charts fell back to #666. #}
+{% block body_class %}{% if g.user_role == 'admin_sekolah' %}sg-admin-comms{% endif %}{% endblock %}
+{% block head_extra %}
+{% if g.user_role == 'admin_sekolah' %}
+<style>
+    /* A column-flex child with shrink-0 was taller than the fixed-height chat
+       workspace. Bound both panes and let only their inner lists scroll, so
+       the shared, in-flow legal footer cannot bisect the contacts on phones. */
+    .sg-admin-comms .sg-comms-workspace {
+        height: max(400px, calc(100vh - 280px));
+        height: max(400px, calc(100dvh - 280px));
+    }
+    .sg-admin-comms .sg-comms-panel,
+    .sg-admin-comms .sg-comms-scroller {
+        min-height: 0;
+        min-width: 0;
+    }
+    .sg-admin-comms .sg-comms-fixed-row {
+        flex-shrink: 0;
+    }
+    @media (max-width: 767px) {
+        .sg-admin-comms .sg-comms-workspace {
+            height: max(300px, calc(100vh - 245px - env(safe-area-inset-bottom, 0px)));
+            height: max(300px, calc(100dvh - 245px - env(safe-area-inset-bottom, 0px)));
+        }
+        .sg-admin-comms .sg-comms-panel {
+            flex: 1 1 0%;
+        }
+    }
+    /* The admin bar can grow when its unread badge wraps below the label. */
+    @media (max-width: 1023px) {
+        body.sg-admin-comms .sg-app-main {
+            border-bottom-width: calc(5rem + env(safe-area-inset-bottom, 0px));
+        }
+    }
+</style>
+{% endif %}
+{% endblock %}
 {% block content %}
 <div x-data="{
     activeTab: 'chat',
@@ -562,15 +599,15 @@
     </div>
 
     <!-- CHAT TAB (WhatsApp-style) -->
-    <div x-show="activeTab==='chat'" class="flex flex-col md:flex-row gap-0 md:gap-4" style="height: calc(100vh - 280px); min-height: 400px;">
+    <div x-show="activeTab==='chat'" class="sg-comms-workspace flex flex-col md:flex-row gap-0 md:gap-4"{% if g.user_role != 'admin_sekolah' %} style="height: calc(100vh - 280px); min-height: 400px;"{% endif %}>
 
         <!-- LEFT: Contact list -->
-        <div class="w-full md:w-[350px] shrink-0 bg-white rounded-2xl border border-surface-100 shadow-sm flex flex-col overflow-hidden"
+        <div class="sg-comms-panel w-full md:w-[350px] shrink-0 bg-white rounded-2xl border border-surface-100 shadow-sm flex flex-col overflow-hidden"
              :class="selectedPercakapan ? 'hidden md:flex' : 'flex'">
-            <div class="p-3 border-b border-surface-100">
+            <div class="sg-comms-fixed-row p-3 border-b border-surface-100">
                 <input type="text" x-model="searchChat" :placeholder="t('Cari kontak...','Search contacts...')" class="w-full px-3 py-2.5 bg-surface-50 border-0 rounded-lg text-sm text-surface-700 placeholder:text-surface-400">
             </div>
-            <div class="flex-1 overflow-y-auto">
+            <div class="sg-comms-scroller flex-1 overflow-y-auto"{% if g.user_role == 'admin_sekolah' %} tabindex="0" role="region" :aria-label="t('Daftar kontak','Contact list')"{% endif %}>
                 <template x-for="c in filteredContacts" :key="c.id">
                     <div @click="openContact(c)" class="px-4 py-3 flex items-center gap-3 cursor-pointer hover:bg-surface-50 transition border-b border-surface-50"
                          :class="selectedPercakapan===c.conversation_id ? 'bg-primary-50' : ''">
@@ -602,13 +639,13 @@
         </div>
 
         <!-- RIGHT: Chat panel -->
-        <div class="flex-1 flex flex-col bg-white rounded-2xl border border-surface-100 shadow-sm overflow-hidden"
+        <div class="sg-comms-panel flex-1 flex flex-col bg-white rounded-2xl border border-surface-100 shadow-sm overflow-hidden"
              :class="selectedPercakapan ? 'flex' : 'hidden md:flex'">
 
             <!-- When conversation selected -->
-            <div x-show="selectedPercakapan" class="flex-1 flex flex-col overflow-hidden">
+            <div x-show="selectedPercakapan" class="sg-comms-panel flex-1 flex flex-col overflow-hidden">
                 <!-- Chat header -->
-                <div class="px-4 py-3 border-b border-surface-200 flex items-center gap-3 bg-surface-50">
+                <div class="sg-comms-fixed-row px-4 py-3 border-b border-surface-200 flex items-center gap-3 bg-surface-50">
                     <button @click="selectedPercakapan=null; pesanList=[]" class="md:hidden text-surface-500 hover:text-surface-700"><i class="fas fa-arrow-left text-lg"></i></button>
                     <div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold shrink-0 shadow-sm" :class="roleColor(getContactById(selectedPercakapan)?.role)" x-text="getContactById(selectedPercakapan)?.initial || '?'"></div>
                     <div class="flex-1 min-w-0">
@@ -617,7 +654,7 @@
                     </div>
                 </div>
                 <!-- Messages -->
-                <div x-ref="pesanContainer" class="flex-1 overflow-y-auto px-4 py-3 space-y-1" style="background-color:#efeae2">
+                <div x-ref="pesanContainer" class="sg-comms-scroller flex-1 overflow-y-auto px-4 py-3 space-y-1" style="background-color:#efeae2">
                     <div x-show="pesanList.length===0" class="flex items-center justify-center h-full">
                         <p class="text-sm text-surface-400" x-text="t('Belum ada pesan. Kirim pesan pertama!','No messages yet. Send the first one!')"></p>
                     </div>
@@ -648,7 +685,7 @@
                     </template>
                 </div>
                 <!-- Input -->
-                <div class="px-4 py-3 border-t border-surface-200 bg-surface-50">
+                <div class="sg-comms-fixed-row px-4 py-3 border-t border-surface-200 bg-surface-50">
                     <div class="flex items-end gap-2 bg-white rounded-xl border border-surface-200 px-3 py-2">
                         <textarea x-model="newMessage" rows="1" class="flex-1 border-0 focus:ring-0 text-surface-800 text-sm resize-none outline-none max-h-24 bg-transparent" :placeholder="t('Ketik pesan...','Type a message...')" @keydown.enter.prevent="sendMessage()"></textarea>
                         <button @click="sendMessage()" :disabled="sending||!newMessage.trim()" class="shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-all"
