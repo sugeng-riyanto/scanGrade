@@ -34,7 +34,7 @@ def test_xlsx_and_pdf_render_and_names_cannot_create_spreadsheet_formulas():
         ev("teacher", "PA_1", "participant_joined", 0),
         ev("teacher", "PA_1", "participant_left", 16),
     ], {"teacher": "=test"})
-    wb = load_workbook(attend.export_xlsx("=not a formula", rows))
+    wb = load_workbook(attend.export_xlsx("=not a formula", rows, language="id"))
     sheet = wb["Kehadiran"]
     assert sheet["A2"].data_type == "s" and sheet["A4"].data_type == "s"
     assert sheet["A4"].value == "=test" and sheet["E4"].value == 16
@@ -75,7 +75,7 @@ def test_export_charts_and_timeline_keep_formula_like_names_as_text():
         ev("p", "PA_X", "participant_joined", 2), ev("p", "PA_X", "participant_left", 8),
     ], {"p": "=test"})
     view = attend.report_visuals(rows, {"started_at": WHEN, "ended_at": WHEN + timedelta(minutes=10), "status": "ended"})
-    wb = load_workbook(attend.export_xlsx("Kelas", rows, visuals=view))
+    wb = load_workbook(attend.export_xlsx("Kelas", rows, visuals=view, language="id"))
     assert wb["Linimasa"]["A2"].data_type == "s" and wb["Linimasa"]["A2"].value == "=test"
     assert wb["Linimasa"]["D2"].value == 6
     assert len(wb["Grafik koneksi"]._charts) == 1
@@ -89,7 +89,7 @@ def test_exports_add_summary_freeze_filter_repeat_rows_and_wib_window():
     ], {"a": "+synthetic-A", "b": "@synthetic-B"})
     visuals = attend.report_visuals(rows, {"status": "active", "started_at": WHEN},
                                       now=WHEN + timedelta(minutes=10))
-    wb = load_workbook(attend.export_xlsx("=not a formula", rows, visuals=visuals))
+    wb = load_workbook(attend.export_xlsx("=not a formula", rows, visuals=visuals, language="id"))
     sheet = wb["Kehadiran"]
     assert sheet.freeze_panes == "C4"
     assert sheet.auto_filter.ref == "A3:F5"
@@ -114,7 +114,43 @@ def test_pdf_paginates_long_roster_without_changing_source_semantics():
     ], {str(i): f"Murid sintetis {i+1}" for i in range(90)})
     visuals = attend.report_visuals(rows, {"started_at": WHEN, "status": "ended",
                                            "ended_at": WHEN + timedelta(minutes=10)})
-    pdf = attend.export_pdf("Kelas contoh & <judul panjang>", rows, visuals=visuals).read()
+    pdf = attend.export_pdf("Kelas contoh & <judul panjang>", rows, visuals=visuals, language="id").read()
     assert len(re.findall(rb"/Type /Page\b", pdf)) >= 5
     assert b"/Title (ScanMeet | Laporan kehadiran)" in pdf
     assert visuals["peak"] == 90 and all(row["minutes"] == 7 for row in rows)
+
+
+def test_attendance_export_defaults_to_english_without_changing_raw_values():
+    from zipfile import ZipFile
+
+    rows = attend.derive_attendance([
+        ev("a", "1", "participant_joined", 0), ev("a", "1", "participant_left", 8),
+        ev("b", "2", "participant_joined", 2), ev("c", "3", "participant_joined", 3),
+    ], {"a": "=Guru", "b": "Peserta"})
+    visuals = attend.report_visuals(rows, {"status": "active", "started_at": WHEN},
+                                      now=WHEN + timedelta(minutes=10))
+    for opts in ({}, {"language": "en"}, {"language": "unrecognized"}):
+        report = attend.export_xlsx("Judul asli", rows, visuals=visuals, **opts)
+        wb = load_workbook(report)
+        assert wb.sheetnames == ["Attendance", "Summary", "Notes", "Timeline", "Connection chart"]
+        sheet = wb["Attendance"]
+        assert sheet["A2"].value == "Judul asli" and sheet["A4"].value == "=Guru"
+        assert sheet["A4"].data_type == "s"
+        assert sheet["B4"].value == "Confirmed" and sheet["B5"].value == "Partial"
+        assert sheet["A5"].value == "Peserta" and sheet["A6"].value == "Participant"
+        assert sheet["D5"].value == "—" and sheet["E5"].value is None
+        assert sheet["C4"].value == "04/12/2026 07:00:00"
+        assert sheet.oddFooter.right.text == "Page &P / &N"
+        assert wb["Summary"]["A5"].value == "Recorded participants"
+        assert wb["Summary"]["B5"].value == 3
+        assert wb["Notes"]["A2"].value.startswith("Source: ScanMeet")
+        with ZipFile(report) as archive:
+            assert b"Peak concurrent participants by interval (WIB)" in archive.read("xl/charts/chart1.xml")
+        pdf = attend.export_pdf("Judul asli", rows, visuals=visuals, **opts).read()
+        assert b"/Title (ScanMeet | Attendance report)" in pdf
+    id_report = load_workbook(attend.export_xlsx("Judul asli", rows, visuals=visuals, language="id"))
+    assert id_report["Kehadiran"]["B5"].value == "Parsial"
+    assert id_report["Kehadiran"]["A6"].value == "Peserta"
+    assert id_report["Ringkasan"]["A5"].value == "Peserta tercatat"
+    pdf = attend.export_pdf("Judul asli", rows, visuals=visuals, language="id").read()
+    assert b"/Title (ScanMeet | Laporan kehadiran)" in pdf
