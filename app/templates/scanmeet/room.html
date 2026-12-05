@@ -157,6 +157,32 @@
     <p id="sm-camera-quality-hint" class="sm-room-quality-hint" x-text="t('Pilih saat kamera mati. Resolusi menyesuaikan kemampuan kamera; efek latar memakai mode ringan.','Choose while the camera is off. Resolution depends on the camera; background effects use a lighter mode.')"></p>
     <p class="sm-room-quality-hint" role="status" aria-live="polite" data-sm-camera-resolution hidden></p>
     </details>
+    {% if role in ['host','cohost'] %}
+    <div data-sm-preview-entry hidden class="sm-presenter-entry">
+      <button type="button" data-sm-preview-toggle aria-controls="sm-presenter-preview" aria-expanded="false"
+              x-text="t('Pratinjau peserta','Audience preview')"></button>
+      <p x-text="t('Bagikan tab atau jendela materi saja. Jika berbagi layar penuh atau tab ScanMeet, kontrol pribadi bisa ikut terlihat.','Share only the material’s tab or window. Sharing your entire screen or the ScanMeet tab can reveal private controls.')"></p>
+    </div>
+    <section id="sm-presenter-preview" data-sm-preview-panel hidden class="sm-presenter-preview" aria-labelledby="sm-presenter-preview-title">
+      <header>
+        <h3 id="sm-presenter-preview-title" x-text="t('Pratinjau peserta','Audience preview')"></h3>
+        <button type="button" data-sm-preview-hide x-text="t('Sembunyikan','Hide')"></button>
+      </header>
+      <div class="sm-presenter-media" data-sm-preview-media>
+        <p data-sm-preview-placeholder role="status"></p>
+      </div>
+      <div class="sm-presenter-status" role="status" aria-atomic="true">
+        <span data-sm-preview-mic></span><span data-sm-preview-camera></span>
+      </div>
+      <p x-text="t('Status dari perangkat Anda, bukan konfirmasi penerimaan setiap peserta.','Status from your device, not confirmation that each participant is receiving it.')"></p>
+      <div class="sm-presenter-tools" role="group" :aria-label="t('Posisi dan ukuran','Position and size')">
+        <button type="button" data-sm-preview-move :aria-label="t('Geser pratinjau (tombol panah)','Move preview (arrow keys)')">↔</button>
+        <button type="button" data-sm-preview-shrink :aria-label="t('Perkecil pratinjau','Shrink preview')">−</button>
+        <button type="button" data-sm-preview-grow :aria-label="t('Perbesar pratinjau','Enlarge preview')">+</button>
+        <button type="button" data-sm-preview-resize :aria-label="t('Seret untuk ubah ukuran','Drag to resize')">↘</button>
+      </div>
+    </section>
+    {% endif %}
     <div data-sm-audio-tracks hidden></div>
     {% if media_moderation_on and role in ['host','cohost'] %}
     <dialog id="sm-room-media-menu" class="sm-room-media-dialog" data-sm-media-menu aria-labelledby="sm-room-media-menu-name">
