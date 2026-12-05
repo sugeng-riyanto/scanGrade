@@ -10,6 +10,19 @@ notice describes the intended rule and says deadlines and automatic removal
 are not active. Preview images are metadata-free copies built on demand, never
 persisted. Teacher review originals are unchanged.
 
+## Isolated publication-proof component
+
+`app/services/paper_photo_publication_proof.py` builds a deterministic minimum
+report snapshot from the exact pupil-scoped, released submission, approved
+transcripts and scoped photo inventory. Out-of-scope, duplicate or malformed keys
+and missing reviewed transcripts reject the whole snapshot. The report serializes
+without image keys, raw OCR or teacher ink; changes to ink still invalidate the
+photo revision. It needs separate verified durability because text alone may not
+preserve a graph or a correction written over the image. Its scheduled-view
+adapter is exercised with synthetic data and composes with the shared
+`FinalReportPublication` planner from #144; it is not connected to a live route.
+An unmatched, missing, or held record gives no scheduled view.
+
 ## Persist the final revision and actual teacher publication time
 
 Before production enablement:
