@@ -4558,7 +4558,21 @@ def essay_review(exam_id):
                 "rubric": ai_grading_suggestion.rubric_of(exam, i),
                 "page": essay_exchange.mapping(exam.get("question_pages")).get(str(i))}
                for i in indexes] if request.args.get("question") else []
+    all_questions = _essay_exchange_indexes(exam, "")
     work = {}
+
+    def photo_fields(feedback, selected_index):
+        images = paper_answer_images.records(feedback, selected_index)
+        counts = paper_answer_images.scope_counts(feedback, all_questions)
+        return {
+            "photos": [dict(photo, revision=paper_answer_images.revision(photo)) for photo in images],
+            "photo_scope_revision": paper_answer_images.scope_revision(images),
+            "other_photo_scopes": [{"question": "" if index == paper_answer_images.PAPER_PACKET else index,
+                                    "number": None if index == paper_answer_images.PAPER_PACKET else index + 1,
+                                    "count": count}
+                                   for index, count in counts.items() if index != selected_index],
+        }
+
     if request.args.get("question", "") and len(indexes) == 1:
         from app.services.question_types import describe_answer, describe_attempt
         key = str(indexes[0])
@@ -4574,8 +4588,7 @@ def essay_review(exam_id):
                         else describe_answer(kind, parts.answer_key.get(key))),
                 "score": essay_exchange.mapping(feedback.get("scores")).get(key),
                 "comment": essay_exchange.mapping(feedback.get("comments")).get(key, ""),
-                "photos": [dict(photo, revision=paper_answer_images.revision(photo))
-                           for photo in paper_answer_images.records(feedback, indexes[0])],
+                **photo_fields(feedback, indexes[0]),
                 "revision": essay_exchange.grading_revision(paper.get("teacher_feedback")),
                 "manual_mark": is_essay(kind) or essay_exchange.is_paper_submission(paper),
                 "decision": essay_exchange.mapping(
@@ -4586,8 +4599,7 @@ def essay_review(exam_id):
             feedback = essay_exchange.mapping(paper.get("teacher_feedback"))
             work[paper["id"]] = {
                 "revision": essay_exchange.grading_revision(feedback),
-                "photos": [dict(photo, revision=paper_answer_images.revision(photo))
-                           for photo in paper_answer_images.records(feedback, paper_answer_images.PAPER_PACKET)],
+                **photo_fields(feedback, paper_answer_images.PAPER_PACKET),
             }
     candidates = []
     if selected and selected.get("pupils"):
@@ -4600,6 +4612,7 @@ def essay_review(exam_id):
         candidates.sort(key=lambda row: row.get("full_name") or "")
     return render_template("teacher/essay_review.html", exam=exam, classes=classes,
                            selected=selected, papers=papers, indexes=indexes, context=context, candidates=candidates,
+                           photo_max_bytes=paper_answer_images.MAX_BYTES, photo_max_mb=paper_answer_images.MAX_MB,
                            question=request.args.get("question", ""),
                            essay_indexes=essay_exchange.questions(exam),
                            question_indexes=range(int(exam.get("total_questions") or 0)),
@@ -4809,6 +4822,8 @@ def essay_review_photos(exam_id):
     removed = []
     action = request.form.get("photo_action", "upload")
     if action == "clear":
+        if request.form.get("photo_scope_revision") != paper_answer_images.scope_revision(previous):
+            return jsonify(error="Daftar foto berubah. Muat ulang sebelum menghapus semua / Photo list changed. Reload before clearing all."), 409
         images.pop(str(index), None)
         removed = previous
     elif action in ("save_transcript", "retry_ocr", "remove", "move_up", "move_down", "replace"):
@@ -4878,11 +4893,21 @@ def essay_review_photos(exam_id):
         return jsonify(error="Jawaban berubah di tab lain. Muat ulang sebelum mencoba lagi."), 409
     if removed:
         paper_answer_images.discard(supabase, removed)
-    flash("Lampiran jawaban diperbarui.", "success")
-    if action == "upload" and _wants_json():
-        response = jsonify(saved=len(new), total=len(previous) + len(new))
-        response.headers["Cache-Control"] = "no-store"
-        return response
+    if action == "upload":
+        drafts = sum(photo.get("ocr_status") == "draft" and bool((photo.get("transcript") or "").strip())
+                     for photo in new)
+        if drafts == len(new):
+            flash("Foto tersimpan. Draf hasil baca siap ditinjau.", "success")
+        elif drafts:
+            flash(f"Foto tersimpan. Draf hasil baca tersedia untuk {drafts}/{len(new)} foto.", "success")
+        else:
+            flash("Foto tersimpan. Belum ada draf hasil baca; tinjau foto asli atau coba OCR ulang.", "warning")
+        if _wants_json():
+            response = jsonify(saved=len(new), total=len(previous) + len(new), ocr_drafts=drafts)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+    else:
+        flash("Lampiran jawaban diperbarui.", "success")
     return back()
 
 
