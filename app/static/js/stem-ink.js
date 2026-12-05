@@ -5,7 +5,7 @@
     const glyphs = {
         '0': ['503 202 013 006 027 508 827 909 907 903 702 503'],
         '1': ['204 503 508', '502 508'],
-        '2': ['102 400 700 901 903 605 107 008 908'],
+        '2': ['102 400 700 901 903 605 107 008 908', '201 303 304 205 006 007 507 906'],
         '3': ['101 800 903 704 504 805 907 709 109'],
         '4': ['601 203 005 907;704 709', '601 105 805;702 709'],
         '5': ['900 200 104 504 805 907 709 109'],
@@ -15,7 +15,7 @@
         '9': ['806 505 205 003 102 400 700 902 904 706 309'],
         '+': ['005 905;500 509'],
         '−': ['005 905'],
-        '=': ['003 903;006 906'],
+        '=': ['003 903;006 906', '003 402 902;206 405 605 806'],
         '×': ['001 908;901 008'],
         '/': ['901 008'],
         '÷': ['105 805;401 501;409 509'],
@@ -25,9 +25,12 @@
         'y': ['001 205 605;803 607 409'],
         'a': ['806 603 303 105 107 309 609 807;803 809'],
         'b': ['101 109 509 807 805 503 203'],
-        'm': ['109 104 303 504 509;504 703 904 909'],
+        'm': ['109 104 303 504 509;504 703 904 909', '009 201 104;104 200 303 405 506 604 702 802 904 909', '009 001 301 403 405 501 601 801 903 909'],
         'v': ['103 509 903'],
         't': ['501 507 609 809;204 804'],
+        'c': ['803 602 402 203 105 107 309 609 809', '901 701 502 203 005 007 209 509 909'],
+        'E': ['901 101 109 909;104 704', '101 106 208 409 609 908;001 402 801;104 404 704',
+            '101 105 107 308 509 707 909;001 201 500 800;105 304 603'],
         'F': ['109 101 901;104 704'],
         'Δ': ['501 009 909 501'],
         'π': ['103 903;403 309;703 709'],
@@ -93,7 +96,7 @@
             top: Math.min(b.top, y), bottom: Math.max(b.bottom, y),
         }), {left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity});
     }
-    function lineDraft(strokes) {
+    function lineDraft(strokes, raisedDigits = false) {
         const groups = [];
         for (const item of strokes.filter(s => s.length).map(stroke => ({stroke, ...bounds(stroke)}))
             .sort((a, b) => a.left - b.left)) {
@@ -102,14 +105,31 @@
             // Keep even narrowly separated neighboring characters independent.
             if (last && item.left <= last.right + .007) {
                 last.right = Math.max(last.right, item.right);
+                last.top = Math.min(last.top, item.top);
+                last.bottom = Math.max(last.bottom, item.bottom);
                 last.strokes.push(item.stroke);
-            } else groups.push({right: item.right, strokes: [item.stroke]});
+            } else groups.push({...item, strokes: [item.stroke]});
         }
-        return groups.slice(0, 24).map(group => group.strokes.length > 8 ? '□' : recognize(group.strokes)).join('') + (groups.length > 24 ? '□' : '');
+        const digits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+        const chars = groups.slice(0, 24).map(group => group.strokes.length > 8 ? '□' : recognize(group.strokes));
+        return chars.map((char, i) => {
+            if (!raisedDigits || !/^[0-9]$/.test(char) || !i) return char;
+            const group = groups[i];
+            const prev = groups[i - 1];
+            const height = prev.bottom - prev.top;
+            if (!/^[a-zA-Z0-9θπΔ)]$/.test(chars[i - 1]) || height < .08) return char;
+            // Preserve the exponent only on clear geometric evidence. A small
+            // numeral on the baseline is not an exponent; never solve the draft.
+            const elevated = group.bottom < prev.bottom - height * .35 &&
+                group.top < prev.top - height * .12 &&
+                group.bottom - group.top <= height * .72 &&
+                group.left - prev.right < height * .65;
+            return elevated ? digits[Number(char)] : char;
+        }).join('') + (groups.length > 24 ? '□' : '');
     }
     function transcribe(strokes, structure) {
         if (!strokes.length) return {first: '', second: ''};
-        if (structure !== 'fraction') return {first: lineDraft(strokes), second: ''};
+        if (structure !== 'fraction') return {first: lineDraft(strokes, structure === 'line'), second: ''};
         const rows = strokes.filter(s => s.length).map(stroke => ({stroke, ...bounds(stroke)}));
         const bars = rows.filter(row => row.right - row.left >= .16 &&
             row.right - row.left > (row.bottom - row.top) * 7)

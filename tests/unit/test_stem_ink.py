@@ -56,6 +56,40 @@ def test_written_equation_is_a_correctable_draft_only():
     subprocess.run([NODE, "-e", code, str(JS)], check=True)
 
 
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_handwritten_stem_transcription_uses_geometry_not_formula_completion():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {transcribe, component} = require(process.argv[1]);
+    // Synthetic strokes, deliberately slanted and split where hands lift.
+    const E = [[[.13,.25],[.13,.47],[.15,.65],[.23,.74],[.34,.73],[.55,.59]],
+        [[.10,.26],[.28,.23],[.43,.16]],[[.15,.58],[.26,.46],[.37,.44]]];
+    const equals = [[[.68,.42],[.84,.40],[1.01,.39]],[[.73,.57],[.82,.54],[.95,.55]]];
+    const m = [[[1.23,.61],[1.25,.33]],[[1.24,.42],[1.29,.35],[1.33,.38],[1.35,.55],
+        [1.38,.39],[1.43,.34],[1.48,.38],[1.51,.61]]];
+    const c = [[[1.85,.34],[1.77,.33],[1.68,.36],[1.60,.43],[1.58,.50],[1.62,.56],
+        [1.72,.60],[1.89,.60]]];
+    const two = [[[1.98,.23],[1.98,.20],[2.02,.21],[2.03,.24],[2.00,.29],[1.97,.38],
+        [2.07,.35],[2.16,.33]]];
+    const strokes = [...E,...equals,...m,...c,...two];
+    assert.equal(transcribe(strokes,'line').first, 'E=mc²');
+    assert.equal(transcribe([...m,...c,...two],'line').first, 'mc²');
+    assert.equal(transcribe([...c,...two.map(s => s.map(([x,y]) => [x,y+.23]))],'line').first,'c2');
+    assert.equal(transcribe(strokes.slice(0,-1),'line').first,'E=mc');
+    assert.equal(transcribe([...c,[[2.01,.25]]],'line').first,'c□');
+    const state = component();
+    state.strokes = strokes;
+    state.guessInk();
+    assert.equal(state.draft,'E=mc²');
+    assert.equal(state.inserted,false);
+    state.editDraft();
+    state.draft = 'E = mc^2';
+    state.guessInk();
+    assert.equal(state.draft,'E = mc^2');
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
 def test_controls_use_current_essay_writer_and_are_local():
     form = (ROOT / "app/templates/student/take_exam.html").read_text(encoding="utf-8")
     partial = (ROOT / "app/templates/student/_stem_ink.html").read_text(encoding="utf-8")
