@@ -1541,7 +1541,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                             <button type="button" class="tap-44 px-2.5 text-[11px] font-bold"
                                     x-show="qKind(i) === 'essay'" :aria-controls="'paper-equation-' + i"
                                     @click="const panel = document.getElementById('paper-equation-' + i); const pad = panel?.querySelector('details'); if (pad) { pad.open = true; pad.scrollIntoView({block: 'nearest'}); pad.querySelector('summary')?.focus({preventScroll: true}) }">
-                                <i class="fas fa-square-root-variable mr-1" aria-hidden="true"></i><span x-text="t('Tulis rumus','Write equation')"></span>
+                                <i class="fas fa-square-root-variable mr-1" aria-hidden="true"></i><span x-text="t('Rumus anotasi','Equation annotation')"></span>
                             </button>
                             <template x-if="antiCheat.allow_calculator">
                                 <button type="button" @click="toggleGraph()" :class="showGraph ? 'bg-emerald-100 ring-2 ring-emerald-400' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Buka grafik','Open the graph')"><i class="fas fa-chart-line mr-1"></i><span x-text="t('Grafik','Graph')"></span></button>
@@ -5348,7 +5348,7 @@ function examApp(duration, totalQ) {
         // box goes through `addTextBoxAt`, and every way of opening one through
         // `focusTextBox` — including the Teks tool, which is why the toolbar under
         // it is never grey on the press.
-        addTextBoxAt(i, xPct, yPct) {
+        addTextBoxAt(i, xPct, yPct, focus = true) {
             const p = this.page - 1;
             if (!this.textBoxes[i]) this.textBoxes[i] = {};
             if (!this.textBoxes[i][p]) this.textBoxes[i][p] = [];
@@ -5369,7 +5369,7 @@ function examApp(duration, totalQ) {
             // No `markAnswered` here: a box with nothing in it is not an answer,
             // and the tool press that places it must not tick the question on the
             // rail. `onTextBoxInput` marks it the moment there is text.
-            this.$nextTick(() => this.focusTextBox(i, this.activeBox[i]));
+            if (focus) this.$nextTick(() => this.focusTextBox(i, this.activeBox[i]));
             return this.activeBox[i];
         },
         focusTextBox(i, bi, attempt) {
@@ -6288,22 +6288,35 @@ function examApp(duration, totalQ) {
             return text.replace(/([_^])([+-]?\d+)/g, (_, marker, digits) =>
                 Array.from(digits, digit => scripts[marker]['0123456789+-'.indexOf(digit)]).join(''));
         },
-        insertStemDraft(i, draft) {
+        stemDraftText(i, draft) {
             const text = typeof draft === 'string' ? draft.trim().slice(0, 240) : '';
             if (!text || text.includes('□') || this.paperBlocked || this.submitted ||
-                this.currentQ !== i || this.qKind(i) !== 'essay') return false;
+                this.currentQ !== i || this.qKind(i) !== 'essay') return '';
+            return text;
+        },
+        insertStemDraft(i, draft) {
+            const text = this.stemDraftText(i, draft);
+            if (!text || (this.essayMode[i] || (this.isCanvasEssay(i) ? 'canvas' : 'text')) !== 'text') return false;
             const target = this.essayTarget(i);
-            if (target.el && target.el.getClientRects().length && window.SGEssayEditor) {
-                return this.runEssayCommand(i, (el, api) => api.insertText(el, text)) === true;
-            }
-            // Canvas-only papers store this as their ordinary text box, never
-            // as HTML taken from the scratch field or as a second answer type.
-            const boxList = (this.textBoxes[i] || {})[this.page - 1] || [];
-            const nextY = Math.min(.80, .08 + boxList.length * .07);
-            const bi = this.addTextBoxAt(i, .06, nextY);
+            if (!target.el || !target.el.getClientRects().length || !window.SGEssayEditor) return false;
+            return this.runEssayCommand(i, (el, api) => text.split(/\r?\n/).every((line, n) =>
+                (!n || api.lineBreak(el)) && (!line || api.insertText(el, line)))) === true;
+        },
+        insertStemAnnotation(i, draft) {
+            const text = this.stemDraftText(i, draft);
+            if (!text) return false;
+            // A pupil's existing text-box overlay always stays separate from
+            // the teacher-authored question. Store each line as text, with
+            // only editor line-break nodes created by the application.
+            const boxes = (this.textBoxes[i] || {})[this.page - 1] || [];
+            const nextY = Math.min(.80, .08 + boxes.length * .07);
+            const bi = this.addTextBoxAt(i, .06, nextY, false);
             const box = this.textBoxes[i][this.page - 1][bi];
             const escaped = document.createElement('span');
-            escaped.textContent = text;
+            text.split(/\r?\n/).forEach((line, n) => {
+                if (n) escaped.append(document.createElement('br'));
+                escaped.append(document.createTextNode(line));
+            });
             box.text = text;
             box.html = escaped.innerHTML;
             this.onTextBoxInput(i);

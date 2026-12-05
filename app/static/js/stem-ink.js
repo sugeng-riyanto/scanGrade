@@ -127,8 +127,24 @@
             return elevated ? digits[Number(char)] : char;
         }).join('') + (groups.length > 24 ? '□' : '');
     }
+    // Multiline mode has three visible writing lanes. Keep each glyph intact:
+    // if a stroke crosses a guide, mark affected rows uncertain instead of
+    // moving pieces between equations or guessing a missing character.
+    function multilineDraft(strokes) {
+        const rows = [[], [], []], ambiguous = [false, false, false];
+        const lane = y => Math.max(0, Math.min(rows.length - 1, Math.floor(y * rows.length)));
+        for (const stroke of strokes) {
+            if (!stroke.length) continue;
+            const {top, bottom} = bounds(stroke), first = lane(top), last = lane(bottom);
+            if (first === last) rows[first].push(stroke);
+            else for (let k = first; k <= last; k += 1) ambiguous[k] = true;
+        }
+        return rows.map((row, i) => lineDraft(row, true) + (ambiguous[i] ? '□' : ''))
+            .filter(Boolean).join('\n');
+    }
     function transcribe(strokes, structure) {
         if (!strokes.length) return {first: '', second: ''};
+        if (structure === 'multiline') return {first: multilineDraft(strokes), second: ''};
         if (structure !== 'fraction') return {first: lineDraft(strokes, structure === 'line'), second: ''};
         const rows = strokes.filter(s => s.length).map(stroke => ({stroke, ...bounds(stroke)}));
         const bars = rows.filter(row => row.right - row.left >= .16 &&
@@ -150,9 +166,10 @@
         }
         return {first: '□', second: '□'};
     }
-    function component() {
+    function component(options = {}) {
         return {
-            mode: 'math',
+            autoDetect: options.auto !== false,
+            insertedTarget: '',
             structure: 'line',
             second: '',
             guessSecond: '',
@@ -168,18 +185,29 @@
             get notation() {
                 const a = this.draft.trim(), b = this.second.trim();
                 if (!a || this.unknown || (this.splitInk && !b)) return '';
+                if (this.structure === 'multiline') return a;
                 if (this.structure === 'fraction') return '(' + a + ') / (' + b + ')';
                 if (this.structure === 'power') return '(' + a + ')^(' + b + ')';
                 if (this.structure === 'subscript') return '(' + a + ')_(' + b + ')';
                 if (this.structure === 'root') return '√(' + a + ')';
                 return a;
             },
+            toggleAutoDetect() {
+                this.autoDetect = !this.autoDetect;
+                clearTimeout(this.recognitionTimer); this.recognitionTimer = null;
+                if (this.autoDetect) this.guessInk();
+                else {
+                    this.guess = '';
+                    this.guessSecond = '';
+                }
+            },
             guessInk() {
                 clearTimeout(this.recognitionTimer); this.recognitionTimer = null;
+                this.inserted = false;
+                if (!this.autoDetect || this.pointer !== null) return;
                 const result = transcribe(this.strokes, this.structure);
                 this.guess = result.first;
                 this.guessSecond = result.second;
-                this.inserted = false;
                 if (!this.manual) this.useGuess();
             },
             undoInk() {
@@ -245,7 +273,7 @@
                 this.pointer = null;
                 const canvas = event.currentTarget, stroke = this.strokes[this.strokes.length - 1];
                 if (stroke?.length === 1) this.drawInk(canvas.getContext('2d'), canvas, stroke);
-                this.recognitionTimer = setTimeout(() => this.guessInk(), 250);
+                if (this.autoDetect) this.recognitionTimer = setTimeout(() => this.guessInk(), 250);
             },
         };
     }
