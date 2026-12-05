@@ -1532,7 +1532,7 @@ def result_detail(submission_id):
     supabase = get_supabase()
     try:
         res = supabase.table("submissions") \
-            .select("id, exam_id, student_id, answers, score, max_score, violations, penalty, final_score, status, is_published, started_at, submitted_at, graded_at, teacher_feedback, exams(id, title, subject, subject_id, answer_key, question_types, question_scoring, total_questions, pdf_page_urls, anti_cheat_enabled, penalty_per_violation, total_points)") \
+            .select("id, exam_id, student_id, answers, score, max_score, violations, penalty, final_score, status, is_published, started_at, submitted_at, graded_at, teacher_feedback, exams(id, school_id, title, subject, subject_id, answer_key, question_types, question_scoring, total_questions, pdf_page_urls, anti_cheat_enabled, penalty_per_violation, total_points)") \
             .eq("id", submission_id) \
             .eq("student_id", g.user_id) \
             .single() \
@@ -1596,9 +1596,65 @@ def result_detail(submission_id):
                            "ignored": _part["ignored"]}
 
     student_name = g.user_name or g.user_email or ""
-    return render_template("student/result_detail.html", submission=submission,
-                           student_name=student_name, released=released,
-                           penalty_summary=penalty_summary)
+    answer_photos = []
+    if current_app.config.get("STUDENT_PAPER_PHOTOS_PREVIEW") is True:
+        from app.services.student_paper_photos import available_photos
+
+        answer_photos = available_photos(submission, viewer_id=g.user_id,
+                                         viewer_role=g.get("user_role"),
+                                         viewer_school_id=g.get("user_school_id"))
+    response = make_response(render_template(
+        "student/result_detail.html", submission=submission, student_name=student_name,
+        released=released, penalty_summary=penalty_summary, answer_photos=answer_photos,
+    ))
+    if answer_photos:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@student_bp.route("/results/<submission_id>/photos/<asset_id>")
+@login_required
+def result_paper_photo(submission_id, asset_id):
+    """Resolve the opaque selector against this student's current result."""
+    from flask import send_file
+    from app.services import paper_answer_images
+    from app.services.student_paper_photos import find_photo, pupil_image
+
+    if (current_app.config.get("STUDENT_PAPER_PHOTOS_PREVIEW") is not True
+            or g.get("user_role") != "murid" or not g.get("user_school_id")):
+        abort(404)
+    supabase = get_supabase()
+    try:
+        submission = row_or_none(supabase.table("submissions")
+            .select("id,exam_id,student_id,status,is_published,teacher_feedback,exams(id,school_id,total_questions)")
+            .eq("id", submission_id).eq("student_id", g.user_id).maybe_single().execute())
+        photo = None
+        if submission and str(submission.get("id")) == submission_id:
+            photo = find_photo(
+                submission, asset_id, viewer_id=g.user_id, viewer_role=g.user_role,
+                viewer_school_id=g.user_school_id,
+            )
+    except Exception:
+        current_app.logger.warning("Could not authorize a result photo")
+        photo = None
+    if not photo:
+        abort(404)
+    index, path = photo
+    try:
+        raw, _ = paper_answer_images.original(
+            supabase, submission["exam_id"], submission["id"], index, {"path": path})
+        stream = pupil_image(raw)
+    except (ValueError, OSError):
+        abort(404)
+    except Exception:
+        current_app.logger.warning("Could not open an authorized result photo")
+        abort(404)
+    response = send_file(stream, mimetype="image/jpeg", download_name="lembar-jawaban.jpg",
+                         conditional=False, max_age=0, etag=False)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    return response
 
 
 @student_bp.route("/results/<submission_id>/print")

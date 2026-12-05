@@ -285,6 +285,29 @@
             </div>
         </div>
 
+        {% if released and answer_photos|default([]) and not is_hidden %}
+        <section class="no-print rounded-xl border p-4 mb-5" aria-labelledby="answer-photo-heading">
+            <h2 id="answer-photo-heading" class="text-base font-extrabold"
+                x-text="lang==='en'?'Answer sheet photos':'Foto lembar jawaban'">Foto lembar jawaban</h2>
+            <p class="mt-1 text-sm" role="note"
+               x-text="lang==='en'?'Keep a copy if needed. The intended policy removes photos on day 22 after you first open the final result. The intended reminder is three days before deletion. Automatic removal and reminders are not active yet. Your grade and feedback stay available.':'Simpan salinan jika perlu. Aturan yang disiapkan menghapus foto pada hari ke-22 sejak kamu pertama membuka hasil final. Pengingat direncanakan tiga hari sebelumnya. Hapus otomatis dan pengingat belum aktif. Nilai dan umpan balik tetap tersedia.'">Simpan salinan jika perlu. Aturan yang disiapkan menghapus foto pada hari ke-22 sejak kamu pertama membuka hasil final. Pengingat direncanakan tiga hari sebelumnya. Hapus otomatis dan pengingat belum aktif. Nilai dan umpan balik tetap tersedia.</p>
+            <ul class="mt-2 flex flex-wrap gap-2">
+                {% for photo in answer_photos %}
+                <li>
+                    <a class="inline-flex items-center rounded-lg border px-3 py-3 text-sm font-bold"
+                       href="{{ url_for('student.result_paper_photo', submission_id=submission.id, asset_id=photo.asset_id) }}"
+                       target="_blank" rel="noopener noreferrer">
+                        {% if photo.question_number is not none %}
+                        <span x-text="lang==='en'?'Question':'Soal'">Soal</span>&nbsp;{{ photo.question_number }}&nbsp;·&nbsp;
+                        {% endif %}
+                        <span x-text="lang==='en'?'Page':'Lembar'">Lembar</span>&nbsp;{{ photo.page_number }}
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+
         <!-- PRINT: Summary table -->
         {% if released and answers is mapping and total_q > 0 %}
         <div class="print-only" style="display:none;">
