@@ -451,3 +451,93 @@ def test_youtube_menu_is_host_or_cohost_only_and_has_no_stream_key_field(browser
     assert b'data-sm-youtube-settings' not in client.get(ROOM_ACTIVITY).data
     sign_in(VISITOR)
     assert client.get(ROOM_ACTIVITY).status_code == 404
+
+
+def _hub_join(client, locator):
+    return client.post("/scanmeet/rooms/join",
+                       data={"_csrf_token": "valid-test-csrf", "locator": locator})
+
+
+def test_private_hub_schedule_and_invite_are_role_aware(browser):
+    _app, client, db, sign_in = browser
+    sign_in(HOST)
+    page = client.get("/scanmeet/rooms")
+    assert page.status_code == 200
+    assert b'id="scanmeet-create"' in page.data
+    assert b'data-room-code="' + ROOM.encode() + b'"' in page.data
+    assert b'<table' in page.data and b'<time datetime=' in page.data
+    sign_in(PUPIL)
+    page = client.get("/scanmeet/rooms")
+    assert b"Private synthetic class" in page.data
+    assert b'id="scanmeet-create"' not in page.data
+    assert b"data-room-code" not in page.data
+    assert b'id="scanmeet-locator"' in page.data
+
+
+def test_private_hub_locators_recheck_school_class_and_preserve_lobby(browser):
+    _app, client, db, sign_in = browser
+    path = f"/scanmeet/rooms/{ROOM}"
+    sign_in(PUPIL)
+    for locator in (ROOM, f"http://localhost{path}"):
+        result = _hub_join(client, locator)
+        assert result.status_code == 303 and result.location == path
+    assert not db.rows["scanmeet_class_lobby"]
+    assert client.post("/scanmeet/rooms/join", data={"locator": ROOM}).status_code == 403
+    db.rows["profiles"][1]["class_id"] = OTHER_CLASS
+    assert _hub_join(client, ROOM).status_code == 404
+    assert b"Private synthetic class" not in client.get("/scanmeet/rooms").data
+    sign_in(VISITOR)
+    assert _hub_join(client, f"http://localhost{path}").status_code == 404
+
+
+@pytest.mark.parametrize("other_origin", [
+    "https://other.example.invalid", "//localhost", "https://localhost",
+    "http://localhost.other.example.invalid", "http://localhost@other.example.invalid",
+    "http://localhost:9443",
+])
+def test_private_hub_rejects_external_or_protocol_relative_invitations(browser, other_origin):
+    _app, client, _db, sign_in = browser
+    sign_in(PUPIL)
+    response = _hub_join(client, f"{other_origin}/scanmeet/rooms/{ROOM}")
+    assert response.status_code == 303
+    assert response.location == "/scanmeet/rooms?join_error=format#scanmeet-join"
+    assert b'aria-invalid="true"' in client.get(response.location).data
+
+
+def test_private_hub_platform_admin_is_invite_only(browser):
+    _app, client, db, sign_in = browser
+    operator = str(uuid4())
+    db.rows["profiles"].append(profile(operator, "super_admin", None))
+    sign_in(operator)
+    page = client.get("/scanmeet/rooms")
+    assert page.status_code == 200 and b'id="scanmeet-locator"' in page.data
+    assert b"Private synthetic class" not in page.data and b'id="scanmeet-create"' not in page.data
+    assert _hub_join(client, ROOM).status_code == 404
+    db.rows["scanmeet_class_lobby"].append(dict(
+        room_id=ROOM, user_id=operator, invited_at="2026-12-01T00:00:00Z",
+        status="waiting", requested_at=None, cohost_granted_at=None))
+    assert _hub_join(client, ROOM).status_code == 303
+    assert db.rows["scanmeet_class_lobby"][0]["status"] == "waiting"
+    assert not db.rows["scanmeet_class_lobby"][0]["requested_at"]
+    db.rows["scanmeet_school_entitlements"][0]["class_mode_enabled"] = False
+    assert _hub_join(client, ROOM).status_code == 404
+
+
+def test_scanmeet_landing_opens_hub_only_for_enabled_school(browser, monkeypatch):
+    app, client, db, sign_in = browser
+    monkeypatch.setattr(scanmeet, "get_supabase", lambda: db)
+    original = auth._apply_session
+
+    def apply(session, token):
+        original(session, token)
+        g.user_school_id = SCHOOL
+        g.user_name = "Synthetic Staff"
+
+    monkeypatch.setattr(auth, "_apply_session", apply)
+    sign_in(HOST)
+    response = client.get("/scanmeet")
+    assert response.status_code == 302 and response.location == "/scanmeet/rooms"
+    assert client.get("/scanmeet/packages").status_code == 200
+    db.rows["scanmeet_school_entitlements"][0]["class_mode_enabled"] = False
+    assert client.get("/scanmeet").status_code == 200
+    assert client.get("/scanmeet/rooms").status_code == 404

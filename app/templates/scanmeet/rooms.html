@@ -2,16 +2,32 @@
 {% block title %}ScanMeet{% endblock %}
 {% block page_title %}ScanMeet{% endblock %}
 {% block content %}
-<div class="mx-auto max-w-4xl space-y-5">
+<div class="mx-auto max-w-4xl space-y-5" data-scanmeet-hub>
   <header class="card p-5 md:p-8">
-    <a class="text-primary-700 underline" href="{{ url_for('scanmeet.offers') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')"></a>
-    <h1 class="mt-3 text-2xl font-bold text-surface-900" x-text="t('Jadwal rapat sekolah','School meetings')"></h1>
-    {% if attendance_on %}<a class="mt-2 inline-flex min-h-[44px] items-center underline" href="{{ url_for('scanmeet_attendance.index') }}" x-text="t('Riwayat kehadiran','Attendance history')"></a>{% endif %}
-    <p class="mt-2 text-surface-600" x-text="t('Hanya rapat yang boleh Anda akses yang muncul di sini.','See only meetings you have access to.')"></p>
+    <h1 class="text-2xl font-bold text-surface-900">ScanMeet</h1>
+    <p class="mt-2 text-surface-600" x-text="t('Rapat privat untuk sekolah dan kelas.','Private meetings for your school and classes.')">Rapat privat untuk sekolah dan kelas.</p>
+    <div class="mt-3 flex flex-wrap gap-3">
+      <a class="min-h-[44px] inline-flex items-center font-semibold text-primary-700 underline" href="{{ url_for('scanmeet.offers') }}" x-text="t('Paket ScanMeet','ScanMeet plans')">Paket ScanMeet</a>
+      {% if attendance_on %}<a class="min-h-[44px] inline-flex items-center underline" href="{{ url_for('scanmeet_attendance.index') }}" x-text="t('Riwayat kehadiran','Attendance history')">Riwayat kehadiran</a>{% endif %}
+      {% if can_staff or can_school or classes %}<a class="min-h-[44px] inline-flex items-center font-semibold text-primary-700 underline" href="#scanmeet-create" x-text="t('Buat rapat baru','Create a meeting')">Buat rapat baru</a>{% endif %}
+    </div>
   </header>
+  <section class="card p-5 md:p-8" id="scanmeet-join" aria-labelledby="scanmeet-join-title">
+    <h2 class="text-xl font-bold text-surface-900" id="scanmeet-join-title" x-text="t('Gabung dari undangan','Join from an invitation')">Gabung dari undangan</h2>
+    <p class="mt-2 text-sm text-surface-600" id="scanmeet-join-help" x-text="t('Tempel tautan ScanMeet atau kode rapat lengkap. Kode bukan izin masuk; akses dan lobi tetap diperiksa.','Paste a ScanMeet link or the full meeting code. A code does not grant entry; access and the lobby are still checked.')">Tempel tautan ScanMeet atau kode rapat lengkap. Kode bukan izin masuk; akses dan lobi tetap diperiksa.</p>
+    <form class="mt-4" method="post" action="{{ url_for('scanmeet.rooms.join') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <label class="block text-sm font-semibold" for="scanmeet-locator" x-text="t('Tautan undangan atau kode rapat','Invitation link or meeting code')">Tautan undangan atau kode rapat</label>
+      <div class="mt-1 flex flex-wrap items-start gap-2">
+        <input class="min-h-[44px] min-w-[44px] flex-1 rounded-lg border border-surface-200 bg-surface-50 px-3" id="scanmeet-locator" name="locator" type="text" required maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="scanmeet-join-help{% if join_error %} scanmeet-join-error{% endif %}"{% if join_error %} aria-invalid="true"{% endif %}>
+        <button type="submit" class="btn btn-primary min-h-[44px]" x-text="t('Buka undangan','Open invitation')">Buka undangan</button>
+      </div>
+      {% if join_error %}<p class="mt-2 text-sm font-semibold text-red-700" role="alert" id="scanmeet-join-error" x-text="t('Gunakan tautan undangan dari ScanGrade ini atau kode rapat lengkap.','Use an invitation from this ScanGrade site or the full meeting code.')">Gunakan tautan undangan dari ScanGrade ini atau kode rapat lengkap.</p>{% endif %}
+    </form>
+  </section>
   {% if can_staff or can_school or classes %}
-  <section class="card p-5 md:p-8">
-    <h2 class="text-xl font-bold text-surface-900" x-text="t('Jadwalkan rapat','Schedule a meeting')"></h2>
+  <section class="card p-5 md:p-8" id="scanmeet-create" aria-labelledby="scanmeet-create-title">
+    <h2 class="text-xl font-bold text-surface-900" id="scanmeet-create-title" x-text="t('Buat rapat baru','Create a meeting')">Buat rapat baru</h2>
     <form method="post" action="{{ url_for('scanmeet.rooms.create') }}" class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2" x-data="{kind:''}">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
       <label class="space-y-1">
@@ -44,16 +60,60 @@
     </form>
   </section>
   {% endif %}
-  <section class="card p-5 md:p-8" :aria-label="t('Daftar jadwal','Meeting schedule')">
-    <h2 class="text-xl font-bold text-surface-900" x-text="t('Rapat mendatang','Upcoming meetings')"></h2>
-    {% for room in rooms %}
-    <a class="mt-3 block min-h-[44px] min-w-[44px] break-words rounded-lg border border-surface-200 p-3 hover:bg-surface-50" href="{{ url_for('scanmeet.rooms.detail', room_id=room.id) }}">
-      <span class="block font-bold text-surface-900">{{ room.title }}</span>
-      <span class="text-sm text-surface-600">{{ room.time_label }}</span>
-    </a>
+  {% if not invite_only %}
+  <section class="card p-5 md:p-8" aria-labelledby="scanmeet-schedule-title">
+    <h2 class="text-xl font-bold text-surface-900" id="scanmeet-schedule-title" x-text="t('Jadwal rapat','Meeting schedule')">Jadwal rapat</h2>
+    <p class="mt-2 text-sm text-surface-600" x-text="t('Hanya menampilkan rapat yang dapat Anda buka. Waktu ditampilkan dalam WIB.','Only meetings you can open are listed. Times are shown in WIB.')">Hanya menampilkan rapat yang dapat Anda buka. Waktu ditampilkan dalam WIB.</p>
+    {% if rooms %}
+    {% set kinds = {'staff': ('Rapat staf', 'Staff meeting'), 'class': ('Rapat kelas', 'Class meeting'), 'school': ('Rapat sekolah', 'School meeting')} %}
+    <table class="mt-4 w-full text-left text-sm" style="table-layout: fixed;" aria-labelledby="scanmeet-schedule-title">
+      <thead><tr class="border-b border-surface-200 text-surface-600">
+        <th class="py-2" scope="col" x-text="t('Rapat dan waktu','Meeting and time')">Rapat dan waktu</th>
+        <th class="py-2" style="width: clamp(4rem, 11vw, 7rem);" scope="col" x-text="t('Aksi','Action')">Aksi</th>
+      </tr></thead>
+      <tbody>
+      {% for room in rooms %}
+        {% set kind = kinds[room.room_kind] %}
+        <tr class="border-b border-surface-200">
+          <td class="py-3 pr-3 align-top">
+            <strong class="block break-words text-surface-900">{{ room.title }}</strong>
+            <span class="block text-surface-600"><span x-text="t({{ kind[0]|tojson|forceescape }},{{ kind[1]|tojson|forceescape }})">{{ kind[0] }}</span> · <time datetime="{{ room.scheduled_at }}">{{ room.time_label }}</time></span>
+            {% if room.status == 'active' %}<span class="block font-semibold text-primary-700" x-text="t('Berlangsung','In progress')">Berlangsung</span>{% endif %}
+            {% if room.can_share %}
+            <details class="mt-1" data-scanmeet-invite data-room-code="{{ room.id }}" data-room-path="{{ room.room_url }}" data-room-title="{{ room.title }}" data-room-time="{{ room.time_label }}">
+              <summary class="min-h-[44px] cursor-pointer py-3 font-semibold text-primary-700"><span x-text="t('Siapkan undangan','Prepare invitation')">Siapkan undangan</span></summary>
+              <div class="space-y-2 text-surface-600">
+                <label class="block"><span x-text="t('Catatan undangan (opsional, tidak disimpan)','Invitation note (optional, not saved)')">Catatan undangan (opsional, tidak disimpan)</span>
+                  <input type="text" data-invite-note maxlength="240" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-200 bg-surface-50 px-2">
+                </label>
+                <label class="block"><span x-text="t('Teks undangan','Invitation text')">Teks undangan</span>
+                  <textarea data-invite-text readonly rows="6" class="mt-1 w-full rounded-lg border border-surface-200 bg-surface-50 p-2"></textarea>
+                </label>
+                <div class="flex flex-wrap gap-2">
+                  <button class="btn btn-secondary min-h-[44px]" type="button" data-invite-copy x-text="t('Salin teks','Copy text')">Salin teks</button>
+                  <button class="btn btn-secondary min-h-[44px]" type="button" data-invite-share hidden x-text="t('Bagikan','Share')">Bagikan</button>
+                </div>
+                <p data-invite-status class="text-sm" role="status" aria-live="polite"></p>
+                <span hidden data-invite-kind x-text="t({{ kind[0]|tojson|forceescape }},{{ kind[1]|tojson|forceescape }})">{{ kind[0] }}</span>
+                <span hidden data-invite-label="time" x-text="t('Waktu','Time')">Waktu</span>
+                <span hidden data-invite-label="code" x-text="t('Kode rapat','Meeting code')">Kode rapat</span>
+                <span hidden data-invite-label="policy" x-text="t('Masuk dengan akun ScanGrade. Aturan akses dan lobi tetap berlaku.','Sign in with ScanGrade. Access and lobby rules still apply.')">Masuk dengan akun ScanGrade. Aturan akses dan lobi tetap berlaku.</span>
+                <span hidden data-invite-label="copied" x-text="t('Teks undangan disalin.','Invitation text copied.')">Teks undangan disalin.</span>
+                <span hidden data-invite-label="fallback" x-text="t('Salin teks yang dipilih.','Copy the selected text.')">Salin teks yang dipilih.</span>
+              </div>
+            </details>
+            {% endif %}
+          </td>
+          <td class="py-3 align-top"><a class="inline-flex min-h-[44px] items-center font-semibold text-primary-700 underline" href="{{ room.room_url }}" :aria-label="t('Buka rapat','Open meeting') + ': ' + $el.dataset.title" data-title="{{ room.title }}" x-text="t('Buka','Open')">Buka</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
     {% else %}
-    <p class="mt-3 text-surface-600" x-text="t('Belum ada rapat yang tersedia.','No meetings are available yet.')"></p>
-    {% endfor %}
+    <p class="mt-3 text-surface-600" x-text="t('Belum ada rapat yang tersedia.','No meetings are available yet.')">Belum ada rapat yang tersedia.</p>
+    {% endif %}
   </section>
+  {% endif %}
 </div>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/scanmeet-hub.js') }}?v={{ asset_v('js/scanmeet-hub.js') }}" defer></script>{% endblock %}

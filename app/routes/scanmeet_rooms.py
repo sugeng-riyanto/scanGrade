@@ -4,7 +4,8 @@ from functools import wraps
 from hmac import compare_digest
 from io import BytesIO
 import os
-from urllib.parse import unquote
+import re
+from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template, request, send_file, url_for
@@ -28,6 +29,8 @@ ROOM_TYPES = ("staff", "class", "school")
 ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by,expires_at,media_ready_at,media_health_at,participant_limit"
 LOBBY_FIELDS = "user_id,status,requested_at,invited_at,cohost_granted_at"
 WIB = timezone(timedelta(hours=7), "WIB")
+HUB_ROLES = policy.STAFF | {policy.STUDENT, policy.PLATFORM_ADMIN}
+ROOM_CODE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE | re.ASCII)
 
 
 def class_rooms_enabled():
@@ -115,7 +118,27 @@ def _role(db, room, actor, assignments, lobby):
     )
 
 
-def _entry(detail=False):
+def _room_access(db, actor, room_id):
+    room = _one(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("id", str(room_id)))
+    if not room or room["room_kind"] not in ROOM_TYPES or room["status"] not in {"scheduled", "active"}:
+        abort(404)
+    if actor.school_id != room["school_id"] and actor.role != policy.PLATFORM_ADMIN:
+        abort(404)
+    lobby = _own_lobby(db, room["id"], actor.id)
+    if actor.role == policy.PLATFORM_ADMIN and not (lobby and lobby["invited_at"]):
+        abort(404)
+    if not _enabled_school(db, room["school_id"]):
+        abort(404)
+    assignments = _assignments(db, actor)
+    admission = _role(db, room, actor, assignments, lobby)
+    manage = policy.can_manage_schedule(actor, _room_policy(db, room, actor),
+                                        assigned_to_class=room["class_id"] in assignments)
+    if admission is None and not manage:
+        abort(404)
+    return room, admission, lobby, manage
+
+
+def _entry(detail=False, *, hub=False):
     def outer(view):
         @wraps(view)
         @login_required
@@ -124,35 +147,64 @@ def _entry(detail=False):
                 abort(404)
             db = get_supabase()
             actor = _actor(db, g.user_id)
-            if not detail:
-                if not _enabled_school(db, actor.school_id):
-                    abort(404)
-                return view(db, actor, *args, **kwargs)
-            room_id = str(kwargs["room_id"])
-            room = _one(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("id", room_id))
-            if not room or room["room_kind"] not in ROOM_TYPES or room["status"] not in {"scheduled", "active"}:
+            if detail:
+                access = _room_access(db, actor, kwargs["room_id"])
+                return view(db, actor, *access, *args, **kwargs)
+            if hub and actor.role not in HUB_ROLES:
                 abort(404)
-            if actor.school_id != room["school_id"] and actor.role != policy.PLATFORM_ADMIN:
+            invite_only = hub and actor.role == policy.PLATFORM_ADMIN
+            if not invite_only and not _enabled_school(db, actor.school_id):
                 abort(404)
-            lobby = _own_lobby(db, room_id, actor.id)
-            if actor.role == policy.PLATFORM_ADMIN and not (lobby and lobby["invited_at"]):
-                abort(404)
-            if not _enabled_school(db, room["school_id"]):
-                abort(404)
-            assignments = _assignments(db, actor)
-            admission = _role(db, room, actor, assignments, lobby)
-            manage = policy.can_manage_schedule(actor, _room_policy(db, room, actor),
-                                                assigned_to_class=room["class_id"] in assignments)
-            if admission is None and not manage:
-                abort(404)
-            return view(db, actor, room, admission, lobby, manage, *args, **kwargs)
+            return view(db, actor, *args, **kwargs)
         return inner
     return outer
 
 
+def _join_room_id(locator, origin, route_for):
+    """Parse a room locator without fetching or redirecting to the supplied URL."""
+    value = str(locator or "").strip()
+    if not value or len(value) > 512 or re.search(r"[\x00-\x20\x7f]", value):
+        return None
+    if ROOM_CODE.fullmatch(value):
+        return UUID(value)
+    try:
+        link, here = urlsplit(value), urlsplit(origin)
+        if (link.scheme not in {"http", "https"} or link.scheme != here.scheme
+                or link.netloc.lower() != here.netloc.lower()
+                or link.query or link.fragment or link.username or link.password):
+            return None
+    except ValueError:
+        return None
+    code = link.path.rsplit("/", 1)[-1]
+    if not ROOM_CODE.fullmatch(code):
+        return None
+    room_id = UUID(code)
+    return room_id if link.path.lower() == route_for(room_id).lower() else None
+
+
+def _detail_url(room_id):
+    return url_for("scanmeet.rooms.detail", room_id=room_id)
+
+
+@rooms_bp.post("/join")
+@_entry(hub=True)
+@csrf_required
+def join(db, actor):
+    room_id = _join_room_id(request.form.get("locator"), request.host_url, _detail_url)
+    if room_id is None:
+        return redirect(url_for("scanmeet.rooms.index", join_error="format") + "#scanmeet-join", code=303)
+    # The code is a locator, not an invitation record, an approval, or a token.
+    # Verify the same fresh membership and lobby policy as on a direct room link.
+    _room_access(db, actor, room_id)
+    return redirect(_detail_url(room_id), code=303)
+
+
 @rooms_bp.get("")
-@_entry()
+@_entry(hub=True)
 def index(db, actor):
+    if actor.role == policy.PLATFORM_ADMIN:
+        return render_template("scanmeet/rooms.html", invite_only=True,
+                               join_error=request.args.get("join_error") == "format")
     assignments = _assignments(db, actor)
     candidates = _rows(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("school_id", actor.school_id)
                        .in_("room_kind", list(ROOM_TYPES)).in_("status", ["scheduled", "active"])
@@ -164,8 +216,10 @@ def index(db, actor):
                      .in_("room_id", [r["id"] for r in candidates]))}
     visible = []
     for room in candidates:
-        if actor.role == policy.SCHOOL_ADMIN or _role(db, room, actor, assignments, own_lobby.get(room["id"])):
-            visible.append({**room, "time_label": _time_label(room["scheduled_at"])})
+        admission = _role(db, room, actor, assignments, own_lobby.get(room["id"]))
+        if actor.role == policy.SCHOOL_ADMIN or admission:
+            visible.append({**room, "time_label": _time_label(room["scheduled_at"]),
+                            "room_url": _detail_url(room["id"]), "can_share": admission == "host"})
     can_staff = actor.role in policy.STAFF
     can_school = actor.role == policy.SCHOOL_ADMIN
     classes = []
@@ -176,7 +230,8 @@ def index(db, actor):
         classes = _rows(query.order("name").limit(100))
     from app.routes.scanmeet_attendance import enabled as attendance_enabled
     return render_template("scanmeet/rooms.html", attendance_on=attendance_enabled() and actor.role in policy.STAFF, rooms=visible, classes=classes,
-                           can_staff=can_staff, can_school=can_school)
+                           can_staff=can_staff, can_school=can_school,
+                           join_error=request.args.get("join_error") == "format")
 
 
 def _time_label(value):
