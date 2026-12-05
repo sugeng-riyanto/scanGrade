@@ -84,3 +84,26 @@ def test_zero_packet_count_links_to_saved_question_photos():
     assert "Foto lembar utuh" in page
     assert 'data-photo-saved-number>0</span> / 6' in page
     assert "question=0#paper-s" in page and "(2)" in page
+
+
+def test_pupil_photo_badge_distinguishes_all_scopes_from_current_scope():
+    from pathlib import Path
+    from jinja2 import Environment
+
+    template = (Path(__file__).resolve().parents[2] /
+                "app/templates/teacher/essay_review.html").read_text(encoding="utf-8")
+    start = template.index('        {% for paper in papers %}')
+    end = template.index('                <div class="flex flex-wrap gap-2 items-center">', start)
+    context = {
+        "work": {"a": {"photo_total": 4}, "b": {"photo_total": 0}},
+        "papers": [{"id": "a", "profiles": {"full_name": "A"}},
+                   {"id": "b", "profiles": {"full_name": "B"}}],
+        "server_id": True,
+    }
+    page = Environment(autoescape=True).from_string(template[start:end] + "{% endfor %}").render(**context)
+    assert 'data-pupil-photo-badge data-total="4">' in page
+    assert 'data-pupil-photo-badge data-total="0" hidden' in page
+    start = template.index('                        {% for pupil in papers %}')
+    end = template.index('                        {% endfor %}', start) + len('                        {% endfor %}')
+    picker = Environment(autoescape=True).from_string(template[start:end]).render(**context)
+    assert '· 📷 4' in picker and '📷 0' not in picker

@@ -84,6 +84,23 @@
         return t('Foto tersimpan. Draf hasil baca tersedia untuk sebagian foto:',
             'Photos saved. OCR drafts available for some photos:') + ' ' + drafts + '/' + count + '.';
     }
+    function updatePupilPhotoBadge(form, added) {
+        const card = form.closest('[data-pupil-card]');
+        const badge = card?.querySelector('[data-pupil-photo-badge]');
+        if (!badge || added <= 0) return;
+        const total = Number(badge.dataset.total) + added;
+        if (!Number.isSafeInteger(total)) return;
+        badge.dataset.total = String(total);
+        badge.querySelector('[data-pupil-photo-number]').textContent = String(total);
+        badge.hidden = false;
+        const pupil = form.elements.namedItem('submission_id')?.value;
+        const option = [...(document.querySelector('[data-pupil-select]')?.options || [])]
+            .find(item => item.value === pupil);
+        if (option?.dataset.pupilOptionBase) {
+            option.dataset.pupilPhotoTotal = String(total);
+            option.textContent = option.dataset.pupilOptionBase + ' · 📷 ' + total;
+        }
+    }
     const queues = [];
     const pending = () => queues.some(check => check());
     const confirmLeave = event => {
@@ -214,6 +231,7 @@
                 });
                 const data = res.data;
                 if (res.ok && data?.saved === count && Number.isInteger(data.total) && data.total >= count && data.total <= 6) {
+                    updatePupilPhotoBadge(form, data.total - saved);
                     saved = data.total;
                     for (const {url} of pages.splice(0)) URL.revokeObjectURL(url);
                     form.dataset.savedCount = String(saved);

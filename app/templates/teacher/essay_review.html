@@ -211,7 +211,9 @@
                     <span class="sr-only" x-text="t('Pilih murid','Choose pupil')">{{ 'Pilih murid' if server_id else 'Choose pupil' }}</span>
                     <select data-pupil-select class="tap-44 w-full border rounded px-2">
                         {% for pupil in papers %}
-                        <option value="{{ pupil.id }}">{{ loop.index }}/{{ papers|length }} · {{ (pupil.profiles or {}).full_name or '—' }}</option>
+                        {% set photo_total = work.get(pupil.id, {}).get('photo_total', 0) %}
+                        {% set label = loop.index ~ '/' ~ papers|length ~ ' · ' ~ ((pupil.profiles or {}).full_name or '—') %}
+                        <option value="{{ pupil.id }}" data-pupil-option-base="{{ label }}" data-pupil-photo-total="{{ photo_total }}">{{ label }}{% if photo_total %} · 📷 {{ photo_total }}{% endif %}</option>
                         {% endfor %}
                     </select>
                 </label>
@@ -228,7 +230,15 @@
         <article id="paper-{{ paper.id }}" data-pupil-card class="border-t pt-3 space-y-2" style="scroll-margin-top: 5rem">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                    <h3 class="font-bold">{{ (paper.profiles or {}).full_name or '—' }}</h3>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="font-bold">{{ (paper.profiles or {}).full_name or '—' }}</h3>
+                        {% set photo_total = work.get(paper.id, {}).get('photo_total', 0) %}
+                        <span class="sg-photo-count" data-pupil-photo-badge data-total="{{ photo_total }}"{% if not photo_total %} hidden{% endif %}>
+                            <i class="fas fa-camera" aria-hidden="true"></i>
+                            <span data-pupil-photo-number>{{ photo_total }}</span>
+                            <span x-text="t('foto tersimpan','photos saved')">{{ 'foto tersimpan' if server_id else 'photos saved' }}</span>
+                        </span>
+                    </div>
                     {% if paper.submitted_at %}<time class="text-xs" datetime="{{ paper.submitted_at }}">{{ paper.submitted_at[:10] }} · {{ paper.id[:6] }}</time>{% endif %}
                 </div>
                 <div class="flex flex-wrap gap-2 items-center">
