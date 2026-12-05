@@ -35,7 +35,4 @@ def material_label(canonical_url):
 
 
 def can_edit(role, actor_id, record):
-    return role == "host" or (
-        role == "cohost" and (record is None or
-                              (record["created_by"] == actor_id and record["visibility"] == "private"))
-    )
+    return role in {"host", "cohost"} and (record is None or record["created_by"] == actor_id)

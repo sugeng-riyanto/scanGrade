@@ -7,6 +7,7 @@ from flask import Blueprint, abort, current_app, g, redirect, render_template, r
 from postgrest.exceptions import APIError
 
 from app.routes import scanmeet_rooms as rooms
+from app.services import scanmeet_class_policy as policy
 from app.services.audit_service import log_activity
 from app.services.scanmeet_recording_links import can_edit, drive_material_url, material_label
 from app.utils.auth import get_supabase, login_required
@@ -45,6 +46,14 @@ def _role(db, actor, room, assignments):
     return rooms._role(db, room, actor, assignments, lobby)
 
 
+def _active_owner_role(db, room, owner_id):
+    owner = rooms._one(db.table("profiles").select("id,role,school_id,class_id,status").eq("id", owner_id))
+    if not owner or owner["status"] != "active" or owner["school_id"] != room["school_id"]:
+        return None
+    member = policy.Member(owner["id"], owner["role"], owner["school_id"], owner["class_id"])
+    return _role(db, member, room, rooms._assignments(db, member))
+
+
 def _context(room_id):
     _on()
     db = get_supabase()
@@ -56,6 +65,15 @@ def _context(room_id):
     if role not in {"host", "cohost", "participant"}:
         abort(404)
     row = rooms._one(db.table(_TABLE).select(_FIELDS).eq("room_id", str(room_id)))
+    if row:
+        if row["created_by"] == actor.id:
+            if role not in {"host", "cohost"}:
+                abort(404)
+            owner_role = role
+        else:
+            owner_role = _active_owner_role(db, room, row["created_by"])
+        row = dict(row, suspended=owner_role not in {"host", "cohost"} or
+                   (row["visibility"] == "public" and owner_role != "host"))
     return db, actor, room, role, row
 
 
@@ -92,8 +110,11 @@ def index():
 
 
 def _screen(room, role, actor, row, error="", status=200):
-    return render_template("scanmeet/recording_links.html", room=room, record=row,
-                           material_kind=material_label(row["drive_url"]) if row else None,
+    suspended = bool(row and row["suspended"])
+    visible = None if suspended and not can_edit(role, actor.id, row) else row
+    return render_template("scanmeet/recording_links.html", room=room, record=visible,
+                           material_kind=material_label(visible["drive_url"]) if visible else None,
+                           suspended=suspended and role == "host",
                            edit=can_edit(role, actor.id, row), host=(role == "host"), error=error), status
 
 
@@ -120,7 +141,7 @@ def mutate(room_id):
         if not row:
             abort(404)
         action = "delete"
-        changed = db.table(_TABLE).delete().eq("room_id", str(room_id)).eq("revision", expected).execute().data
+        changed = db.table(_TABLE).delete().eq("room_id", str(room_id)).eq("created_by", actor.id).eq("revision", expected).execute().data
         visibility = None
     elif operation == "save":
         visibility = form.get("visibility", "private")
@@ -143,7 +164,7 @@ def mutate(room_id):
                   "revision": str(uuid4()), "updated_at": datetime.now(timezone.utc).isoformat()}
         if row:
             action = "update"
-            changed = db.table(_TABLE).update(values).eq("room_id", str(room_id)).eq("revision", expected).execute().data
+            changed = db.table(_TABLE).update(values).eq("room_id", str(room_id)).eq("created_by", actor.id).eq("revision", expected).execute().data
         else:
             action = "create"
             try:
@@ -165,12 +186,14 @@ def mutate(room_id):
 def public(public_id):
     _on()
     db = get_supabase()
-    row = rooms._one(db.table(_TABLE).select("room_id,drive_url").eq("public_id", str(public_id))
+    row = rooms._one(db.table(_TABLE).select("room_id,drive_url,created_by").eq("public_id", str(public_id))
                      .eq("visibility", "public"))
     if not row:
         abort(404)
     room = _room(db, row["room_id"])
-    if not rooms._enabled_school(db, room["school_id"]):
+    if not rooms._enabled_school(db, room["school_id"]) or (
+        row["created_by"] != room["host_id"] or _active_owner_role(db, room, row["created_by"]) != "host"
+    ):
         abort(404)
     # Intentionally expose neither school, meeting title, room ID, nor uploader.
     return render_template("scanmeet/recording_public.html", drive_url=row["drive_url"],

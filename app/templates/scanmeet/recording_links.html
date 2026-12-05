@@ -14,13 +14,19 @@
   {% else %}
     <h2 class="break-words font-semibold">{{ room.title }}</h2>
     {% if record %}
+      <details class="rounded-lg border px-3 py-2">
+        <summary class="min-h-[44px] cursor-pointer py-3">Pratinjau tautan</summary>
+        <p>Jenis tautan: {{ material_kind }} Google Drive. Pratinjau tidak memuat isi dan tidak menjamin izin akses di Drive.</p>
+      </details>
       <a class="inline-flex min-h-[44px] items-center underline" href="{{ record.drive_url }}" target="_blank" rel="noopener noreferrer">Buka {{ material_kind }} di Google Drive (tab baru)</a>
       {% if record.public_id and host %}
         <p><a class="inline-flex min-h-[44px] items-center underline" href="{{ url_for('scanmeet.recordings.public', public_id=record.public_id) }}" target="_blank" rel="noopener noreferrer">Buka tautan publik ScanMeet (tab baru)</a>. Salin alamatnya dari tab baru untuk membagikan.</p>
       {% endif %}
+    {% elif suspended %}<p>Tautan disembunyikan karena penyemat tidak lagi berwenang mengelolanya.</p>
     {% else %}<p>Belum ada tautan materi.</p>{% endif %}
     <p>ScanMeet hanya menyimpan satu tautan per rapat, bukan file atau isi foldernya. Atur siapa yang boleh membuka materi di Google Drive. Menyembunyikan atau menghapus tautan di ScanMeet tidak mencabut akses Drive atau salinan tautan yang sudah dibagikan.</p>
     {% if edit %}
+      <p>Hanya penyemat yang masih menjadi host atau cohost yang dapat mengubah atau mencabut tautan ini.</p>
       {% if error %}<p role="alert">{{ error }}</p>{% endif %}
       <form method="post" class="grid min-w-0 gap-4">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">

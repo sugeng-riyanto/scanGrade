@@ -34,17 +34,19 @@ def test_rejects_non_file_and_unsafe_link_forms(value):
         drive_material_url(value)
 
 
-def test_current_cohost_can_only_manage_own_private_record_host_any():
+def test_only_the_original_host_or_current_cohost_can_manage_link():
     private = {"created_by": "a", "visibility": "private"}
     public = dict(private, visibility="public")
     assert can_edit("cohost", "a", None)
     assert can_edit("cohost", "a", private)
-    assert not can_edit("cohost", "a", public)
+    assert can_edit("cohost", "a", public)  # May withdraw their own link; route prevents cohost publication.
     assert not can_edit("cohost", "b", private)
     assert not can_edit("participant", "a", private)
     assert not can_edit("lobby", "a", private)
-    assert can_edit("host", "b", private)
-    assert can_edit("host", "b", public)
+    assert can_edit("host", "a", private)
+    assert can_edit("host", "a", public)
+    assert not can_edit("host", "b", private)
+    assert not can_edit("host", "b", public)
 
 from app.routes import scanmeet_recordings
 from tests.unit.test_scanmeet_room_routes import (
@@ -126,10 +128,17 @@ def test_revoked_cohost_cannot_manage_own_private_link(recordings):
     assert save(client).status_code == 303
     row = db.rows["scanmeet_recording_links"][0]
     assert row["created_by"] == ADMIN
-    grant["cohost_granted_at"] = None
-    assert save(client, revision=row["revision"]).status_code == 403
     sign_in(HOST)
-    assert save(client, revision=row["revision"]).status_code == 303
+    assert DRIVE.encode() in client.get(PATH).data
+    assert save(client, revision=row["revision"]).status_code == 403
+    assert client.post(PATH, data={"action": "delete", "revision": row["revision"], "_csrf_token": CSRF}).status_code == 403
+    sign_in(ADMIN)
+    grant["cohost_granted_at"] = None
+    assert client.get(PATH).status_code == 404
+    assert save(client, revision=row["revision"]).status_code == 404
+    sign_in(HOST)
+    assert DRIVE.encode() not in client.get(PATH).data
+    assert save(client, revision=row["revision"]).status_code == 403
 
 def test_delete_revokes_scanmeet_public_link(recordings, monkeypatch):
     app, client, db, sign_in, events = recordings
@@ -191,8 +200,14 @@ def test_folder_public_replacement_requires_confirmation_and_rotates_old_link(re
     assert save(client, confirm_public="yes", **change).status_code == 303
     assert row["drive_url"] == FOLDER
     assert guest.get(old_public_url).status_code == 404
-    assert b"Buka folder di Google Drive" in client.get(PATH).data
+    private_body = client.get(PATH).data
+    assert b"Buka folder di Google Drive" in private_body
+    assert b"Pratinjau tautan" in private_body and b'target="_blank" rel="noopener noreferrer"' in private_body
+    assert b"<iframe" not in private_body
     new_public_url = "/scanmeet/recordings/public/" + row["public_id"]
     assert b"Buka folder di Google Drive" in guest.get(new_public_url).data
+    db.rows["profiles"][0]["status"] = "inactive"
+    assert guest.get(new_public_url).status_code == 404
+    db.rows["profiles"][0]["status"] = "active"
     assert save(client, revision=row["revision"], visibility="private", drive_url=FOLDER).status_code == 303
     assert guest.get(new_public_url).status_code == 404
