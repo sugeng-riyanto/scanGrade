@@ -142,3 +142,71 @@ def test_multiline_auto_detect_is_opt_in_and_keeps_each_row():
     assert.equal(state.notation,'');
     """
     subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_basic_chemistry_geometry_keeps_case_digits_and_ambiguity():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {recognize, transcribe, component} = require(process.argv[1]);
+    const H = [
+        [[.55,.17],[.54,.28],[.55,.41],[.55,.53]],
+        [[.84,.16],[.84,.29],[.83,.42],[.83,.54]],
+        [[.55,.34],[.67,.35],[.83,.35]],
+    ];
+    const N = [
+        [[.08,.54],[.08,.36],[.09,.16]],
+        [[.09,.17],[.17,.24],[.27,.37],[.42,.52]],
+        [[.42,.53],[.42,.33],[.43,.17]],
+    ];
+    const three = [
+        [[.90,.46],[.95,.43],[1.02,.43],[1.06,.48],[1.01,.51],[.97,.52],
+            [1.04,.54],[1.07,.59],[1.02,.63],[.96,.64],[.90,.62]],
+    ];
+    const two = [
+        [[.91,.48],[.94,.45],[1.00,.44],[1.06,.47],[1.07,.50],[1.02,.54],[.96,.57],
+            [.91,.62],[.90,.63],[1.08,.63]],
+    ];
+    const rounded = [[[1.37,.17],[1.27,.19],[1.21,.25],[1.18,.35],[1.21,.46],[1.27,.51],
+        [1.40,.52],[1.47,.44],[1.50,.33],[1.47,.24],[1.40,.17],[1.37,.17]]];
+    const narrow = [[[1.34,.16],[1.28,.20],[1.23,.29],[1.22,.38],[1.25,.47],[1.31,.53],
+        [1.39,.51],[1.43,.45],[1.45,.35],[1.43,.24],[1.38,.17],[1.34,.16]]];
+    const arrow = [
+        [[.15,.36],[.35,.36],[.54,.35]],[[.42,.25],[.53,.35],[.42,.45]]
+    ];
+    const lift = (strokes, dy) => strokes.map(line => line.map(([x,y]) => [x,y+dy]));
+    const shift = (strokes, dx) => strokes.map(line => line.map(([x,y]) => [x+dx,y]));
+    const lowerH = [
+        [[.30,.12],[.29,.28],[.28,.55]],
+        [[.29,.38],[.33,.32],[.38,.29],[.45,.30],[.50,.36],[.50,.54]],
+    ];
+    const handwriting = strokes => strokes.map((line,k) => line.map(([x,y],i) =>
+        [x + (y-.36)*.07 + Math.sin(i+k*2)*.004, .04 + y*.91 + Math.cos(i*1.5+k)*.003]).reverse()).reverse();
+    for (const style of [strokes => strokes, handwriting]) {
+        assert.equal(recognize(style(H)), 'H');
+        assert.equal(recognize(style(N)), 'N');
+        assert.equal(recognize(style(arrow)), '→');
+        assert.ok(['h','□'].includes(recognize(style(lowerH))), 'a lowercase arch is not uppercase H');
+        assert.equal(recognize(style(rounded)), '□', 'a round loop never chooses O or zero');
+        assert.equal(recognize(style(narrow)), '□', 'a narrow loop remains ambiguous too');
+        assert.deepEqual(transcribe(style([...N,...H,...three]), 'line'), {first:'NH₃',second:''});
+        const incompleteReaction = [...N,...H,...three,...shift(arrow,1.05),...shift(N,1.60),...shift(two,1.20)];
+        assert.equal(transcribe(style(incompleteReaction), 'line').first, 'NH₃→N₂',
+            'recognize the supplied glyphs without balancing or adding products');
+        assert.equal(transcribe(style([...H,...two,...rounded]), 'line').first, 'H₂□', 'no guessed oxygen');
+        assert.equal(transcribe(style([...H,...lift(two,-.10)]), 'line').first, 'H2');
+        assert.equal(transcribe(style([...H,...lift(two,-.35)]), 'line').first, 'H²');
+        assert.equal(transcribe(style([...H,...lift(two,-.015)]), 'line').first, 'H□', 'a borderline offset is not decided by formula context');
+    }
+    const state = component({auto:false});
+    state.strokes = [...H,...two,...rounded];
+    state.toggleAutoDetect();
+    assert.equal(state.draft,'H₂□');
+    assert.equal(state.notation,'');
+    state.editDraft();
+    state.draft='H₂O';
+    state.guessInk();
+    assert.equal(state.notation,'H₂O');
+    assert.equal(state.inserted,false);
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)

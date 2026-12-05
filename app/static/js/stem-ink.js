@@ -32,6 +32,13 @@
         'E': ['901 101 109 909;104 704', '101 106 208 409 609 908;001 402 801;104 404 704',
             '101 105 107 308 509 707 909;001 201 500 800;105 304 603'],
         'F': ['109 101 901;104 704'],
+        'H': ['101 109;901 909;105 905', '102 108;802 809;105 805'],
+        'h': ['101 109;105 304 503 704 806 809', '101 109;106 305 504 706 709'],
+        'N': ['109 101;101 909;909 901', '109 101 909 901'],
+        'n': ['104 109;104 304 503 704 806 809', '109 104 304 503 704 806 809'],
+        'O': ['502 302 104 007 209 509 809 907 904 702 502',
+              '501 301 102 004 006 108 309 709 908 906 904 802 701 501'],
+        '→': ['005 905;603 905 607', '005 905;602 905;905 608'],
         'Δ': ['501 009 909 501'],
         'π': ['103 903;403 309;703 709'],
         '√': ['005 206 309 601 901'],
@@ -70,6 +77,15 @@
         char, cloud(sample.split(';').map(line => line.split(' ').map(token => [+token[0], +token[2]]))),
         sample.split(';').length,
     ]));
+    // Round and tall loop sketches are alternatives for the same ambiguous
+    // symbol. A triangle with real corners must still compete on its shape.
+    for (const ratio of [.40, .55, .67, .82, 1, 1.25, 1.55]) {
+        const oval = Array.from({length: 17}, (_, i) => {
+            const angle = i * Math.PI / 8;
+            return [ratio * Math.cos(angle), Math.sin(angle)];
+        });
+        signatures.push(['O', cloud([oval]), 1]);
+    }
     function distance(a, b) {
         return a.reduce((sum, p) => {
             let nearest = Infinity;
@@ -88,7 +104,12 @@
             scores.set(char, Math.min(scores.get(char) ?? Infinity, dist));
         });
         const ranked = [...scores].sort((a, b) => a[1] - b[1]);
-        return ranked[0][1] <= 0.014 && ranked[1][1] - ranked[0][1] >= 0.0011 ? ranked[0][0] : '□';
+        const [winner, score] = ranked[0];
+        // A closed handwritten loop is often shared by O, o and 0. Size and
+        // vocabulary do not resolve it reliably, so ask the pupil rather than
+        // silently choosing the letter in chemistry or the digit in maths.
+        if (winner === 'O' || winner === '0') return '□';
+        return score <= 0.014 && ranked[1][1] - score >= 0.0011 ? winner : '□';
     }
     function bounds(stroke) {
         return stroke.reduce((b, [x, y]) => ({
@@ -96,7 +117,7 @@
             top: Math.min(b.top, y), bottom: Math.max(b.bottom, y),
         }), {left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity});
     }
-    function lineDraft(strokes, raisedDigits = false) {
+    function lineDraft(strokes, positionedDigits = false) {
         const groups = [];
         for (const item of strokes.filter(s => s.length).map(stroke => ({stroke, ...bounds(stroke)}))
             .sort((a, b) => a.left - b.left)) {
@@ -110,21 +131,24 @@
                 last.strokes.push(item.stroke);
             } else groups.push({...item, strokes: [item.stroke]});
         }
-        const digits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+        const superscripts = '⁰¹²³⁴⁵⁶⁷⁸⁹', subscripts = '₀₁₂₃₄₅₆₇₈₉';
         const chars = groups.slice(0, 24).map(group => group.strokes.length > 8 ? '□' : recognize(group.strokes));
         return chars.map((char, i) => {
-            if (!raisedDigits || !/^[0-9]$/.test(char) || !i) return char;
-            const group = groups[i];
-            const prev = groups[i - 1];
-            const height = prev.bottom - prev.top;
-            if (!/^[a-zA-Z0-9θπΔ)]$/.test(chars[i - 1]) || height < .08) return char;
-            // Preserve the exponent only on clear geometric evidence. A small
-            // numeral on the baseline is not an exponent; never solve the draft.
+            if (!positionedDigits || !/^[0-9]$/.test(char) || !i) return char;
+            const group = groups[i], prev = groups[i - 1];
+            const height = prev.bottom - prev.top, digitHeight = group.bottom - group.top;
+            if (!/^[a-zA-Z0-9θπΔ)]$/.test(chars[i - 1]) || height < .08 ||
+                digitHeight > height * .72 || group.left - prev.right >= height * .65) return char;
+            // Only the geometry places a digit. An ordinary short digit on the
+            // baseline is never made an exponent or subscript by a formula name.
             const elevated = group.bottom < prev.bottom - height * .35 &&
-                group.top < prev.top - height * .12 &&
-                group.bottom - group.top <= height * .72 &&
-                group.left - prev.right < height * .65;
-            return elevated ? digits[Number(char)] : char;
+                group.top < prev.top - height * .12;
+            const lowered = group.top > prev.top + height * .42 &&
+                group.bottom > prev.bottom + height * .22 &&
+                group.bottom < prev.bottom + height * .65;
+            if (elevated) return superscripts[Number(char)];
+            if (lowered) return subscripts[Number(char)];
+            return Math.abs(group.bottom - prev.bottom) > height * .18 ? '□' : char;
         }).join('') + (groups.length > 24 ? '□' : '');
     }
     // Multiline mode has three visible writing lanes. Keep each glyph intact:

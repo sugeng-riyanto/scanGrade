@@ -25,7 +25,7 @@
             :aria-label="t('Kanvas tulis persamaan','Equation writing canvas')"
             @pointerdown.prevent="startInk($event)" @pointermove="moveInk($event)"
             @pointerup="endInk($event)" @pointercancel="endInk($event)" @lostpointercapture="endInk($event)"></canvas></div>
-        <p x-show="unknown" role="status" x-text="t('Ganti kotak □ pada draf sebelum menyisipkan.','Replace the □ in the draft before inserting.')"></p>
+        <p x-show="unknown" role="status" x-text="t('Ganti kotak □ pada draf sebelum menyisipkan. Bentuk mirip seperti O dan 0 perlu dibedakan sendiri.','Replace each □ before inserting. Confirm look-alike symbols such as O and 0 yourself.')"></p>
         <label><span x-text="t('Teks anotasi','Annotation text')"></span>
             <textarea class="tap-44" dir="ltr" :rows="structure === 'multiline' ? 3 : 2" maxlength="240"
                       spellcheck="false" autocomplete="off" data-stem-annotation-draft
