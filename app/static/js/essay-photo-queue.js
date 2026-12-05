@@ -47,6 +47,43 @@
         }
         return {file};
     }
+    function postPhotos(action, body, onUploadSent) {
+        const target = new URL(action, window.location.href);
+        if (target.origin !== window.location.origin) return Promise.reject(new Error('Unexpected upload origin'));
+        if (window.XMLHttpRequest) {
+            return new Promise((resolve, reject) => {
+                const xhr = new window.XMLHttpRequest();
+                xhr.upload.addEventListener('load', onUploadSent, {once: true});
+                xhr.open('POST', target.href, true);
+                xhr.timeout = 120000;
+                xhr.setRequestHeader('Accept', 'application/json');
+                xhr.onload = () => {
+                    if (xhr.responseURL !== target.href) return reject(new Error('Unconfirmed upload response'));
+                    let data = null;
+                    try { data = JSON.parse(xhr.responseText); } catch { /* No confirmed response. */ }
+                    resolve({ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data});
+                };
+                xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new Error('Unconfirmed upload'));
+                xhr.send(body);
+            });
+        }
+        // Older browsers have no upload-start/end event on a fetch request.
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 120000);
+        return fetch(target.href, {method: 'POST', body, headers: {Accept: 'application/json'},
+            credentials: 'same-origin', redirect: 'error', signal: controller.signal})
+            .then(async res => ({ok: res.ok, status: res.status, data: await res.json().catch(() => null)}))
+            .finally(() => clearTimeout(timer));
+    }
+    function savedMessage(drafts, count) {
+        if (!Number.isInteger(drafts) || drafts < 0 || drafts > count) return t('Foto tersimpan.', 'Photos saved.');
+        if (drafts === count) return t('Foto tersimpan. Draf hasil baca siap ditinjau.',
+            'Photos saved. The OCR draft is ready to review.');
+        if (drafts === 0) return t('Foto tersimpan. Belum ada draf hasil baca; tinjau foto asli atau coba OCR ulang.',
+            'Photos saved. No OCR draft is available; review the originals or run OCR again.');
+        return t('Foto tersimpan. Draf hasil baca tersedia untuk sebagian foto:',
+            'Photos saved. OCR drafts available for some photos:') + ' ' + drafts + '/' + count + '.';
+    }
     const queues = [];
     const pending = () => queues.some(check => check());
     const confirmLeave = event => {
@@ -165,22 +202,25 @@
             pages.forEach(({file}) => body.append('photos', file, file.name));
             const count = pages.length;
             busy = true; render();
-            show(status, 'busy', t('Mengunggah halaman jawaban…', 'Uploading answer pages…'));
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 120000);
-            let reload = false;
+            show(status, 'busy', window.XMLHttpRequest
+                ? t('Mengunggah halaman jawaban…', 'Uploading answer pages…')
+                : t('Mengunggah dan membaca halaman jawaban…', 'Uploading and reading answer pages…'));
+            let reload = false, confirmation = '';
             const advance = nextCard && event.submitter === next;
             try {
-                const res = await fetch(form.action, {method: 'POST', body, headers: {Accept: 'application/json'},
-                    credentials: 'same-origin', redirect: 'error', signal: controller.signal});
-                const data = await res.json().catch(() => null);
+                const res = await postPhotos(form.action, body, () => {
+                    if (busy) show(status, 'busy', t('Foto terkirim. Membaca dan menyimpan foto…',
+                        'Photos sent. Reading and saving photos…'));
+                });
+                const data = res.data;
                 if (res.ok && data?.saved === count && Number.isInteger(data.total) && data.total >= count && data.total <= 6) {
                     saved = data.total;
                     for (const {url} of pages.splice(0)) URL.revokeObjectURL(url);
                     form.dataset.savedCount = String(saved);
                     if (savedNumber) savedNumber.textContent = String(saved);
                     else badge.textContent = saved + ' / 6 ' + t('tersimpan','saved');
-                    show(status, 'success', t('Foto tersimpan.', 'Photos saved.'));
+                    confirmation = savedMessage(data.ocr_drafts, count);
+                    show(status, 'success', confirmation);
                     reload = true;
                 } else if (data?.error && res.status === 409) {
                     unknown = true;
@@ -193,14 +233,13 @@
                 unknown = true;
                 show(status, 'error', t('Status belum pasti. Muat ulang dan periksa foto tersimpan sebelum mencoba lagi.', 'Status is uncertain. Reload and check saved photos before trying again.'));
             } finally {
-                clearTimeout(timer);
                 busy = false; render();
             }
             if (!reload) return;
             if (!canReload()) {
                 if (refresh) refresh.hidden = false;
-                show(status, 'success', t('Foto tersimpan. Selesaikan perubahan lain, lalu muat ulang untuk melihat atau mengelola foto baru.',
-                    'Photos saved. Finish other edits, then reload to view or manage the new photos.'));
+                show(status, 'success', confirmation + ' ' + t('Selesaikan perubahan lain, lalu muat ulang untuk melihat atau mengelola foto baru.',
+                    'Finish other edits, then reload to view or manage the new photos.'));
                 return;
             }
             if (advance) history.replaceState(history.state, '', '#' + nextCard.id);

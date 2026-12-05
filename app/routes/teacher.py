@@ -4893,11 +4893,21 @@ def essay_review_photos(exam_id):
         return jsonify(error="Jawaban berubah di tab lain. Muat ulang sebelum mencoba lagi."), 409
     if removed:
         paper_answer_images.discard(supabase, removed)
-    flash("Lampiran jawaban diperbarui.", "success")
-    if action == "upload" and _wants_json():
-        response = jsonify(saved=len(new), total=len(previous) + len(new))
-        response.headers["Cache-Control"] = "no-store"
-        return response
+    if action == "upload":
+        drafts = sum(photo.get("ocr_status") == "draft" and bool((photo.get("transcript") or "").strip())
+                     for photo in new)
+        if drafts == len(new):
+            flash("Foto tersimpan. Draf hasil baca siap ditinjau.", "success")
+        elif drafts:
+            flash(f"Foto tersimpan. Draf hasil baca tersedia untuk {drafts}/{len(new)} foto.", "success")
+        else:
+            flash("Foto tersimpan. Belum ada draf hasil baca; tinjau foto asli atau coba OCR ulang.", "warning")
+        if _wants_json():
+            response = jsonify(saved=len(new), total=len(previous) + len(new), ocr_drafts=drafts)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+    else:
+        flash("Lampiran jawaban diperbarui.", "success")
     return back()
 
 
