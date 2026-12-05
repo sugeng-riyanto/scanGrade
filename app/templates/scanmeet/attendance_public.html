@@ -29,6 +29,11 @@
     {% elif show_summary %}
     <h1>Kehadiran rapat</h1>
     <p data-sm-public-status role="status" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_data') }}">Memeriksa tautan…</p>
+    <div class="sma-copy-row" data-sm-public-downloads hidden>
+      <button type="button" data-sm-public-download="xlsx" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='xlsx') }}">Unduh XLSX</button>
+      <button type="button" data-sm-public-download="pdf" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='pdf') }}">Unduh PDF</button>
+    </div>
+    <p data-sm-download-status role="status"></p>
     <noscript>Aktifkan JavaScript untuk membuka ringkasan ini.</noscript>
     {% endif %}
   </main>

@@ -16,3 +16,5 @@
   .sma-public-card { background:#18263d; border-color:#4f688c; }
   .sma-public-card a,.sma-public-brand { color:#afd0ff; }
 }
+
+.sma-public-card [hidden] { display:none !important; }

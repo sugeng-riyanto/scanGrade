@@ -135,7 +135,7 @@
     {% if can_manage_public_attendance|default(false) %}
     <section class="sma-panel sma-link-panel" aria-labelledby="sma-link-public">
       <h2 id="sma-link-public">Ringkasan publik <small>Opsional</small></h2>
-      <p>Siapa pun yang punya tautan dapat melihat kisaran jumlah peserta terhubung, tanpa nama, judul rapat, atau rincian. Minimal 5 peserta. Tautan berlaku paling lama 7 hari dan dapat dicabut. Unduhan XLSX dan PDF lengkap tetap privat.</p>
+      <p>Siapa pun yang punya tautan dapat melihat kisaran jumlah peserta terhubung, tanpa nama, judul rapat, atau rincian. Minimal 5 peserta. Tautan berlaku paling lama 7 hari dan dapat dicabut. Ringkasan dapat diunduh. Unduhan XLSX dan PDF lengkap tetap privat.</p>
       {% if public_attendance_expires %}
       <p><strong>Tautan aktif</strong> hingga {{ public_attendance_expires }} WIB. Membuat ulang menonaktifkan tautan lama.</p>
       <form method="post" action="{{ url_for('scanmeet_attendance.public_link_revoke', room_id=room.id) }}" class="sma-actions">

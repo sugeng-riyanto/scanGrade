@@ -126,3 +126,35 @@ def test_manager_controls_revocation_rotation_expiry_and_flag(sharing):
     newer = urlsplit(create(client).text).fragment
     db.rows[route.PUBLIC_SHARE_TABLE][0]["expires_at"] = (datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat()
     assert read(anonymous, newer).status_code == 404
+
+def test_public_downloads_only_include_the_same_bucket(sharing):
+    from io import BytesIO
+    from zipfile import ZipFile
+    from openpyxl import load_workbook
+    from pypdf import PdfReader
+
+    app, client, db, sign = sharing
+    sign(HOST)
+    token = urlsplit(create(client).text).fragment
+    anonymous = app.test_client()
+    headers = {"X-ScanMeet-Link": token}
+    assert anonymous.get(PUBLIC + "/download/pdf").status_code == 404
+    assert anonymous.get(PUBLIC + "/download/json", headers=headers).status_code == 404
+
+    xlsx = anonymous.get(PUBLIC + "/download/xlsx", headers=headers)
+    assert xlsx.status_code == 200 and xlsx.cache_control.no_store
+    assert "scanmeet-ringkasan-publik.xlsx" in xlsx.headers["Content-Disposition"]
+    book = load_workbook(BytesIO(xlsx.data))
+    assert list(book.active.values)[1:3] == [("Kisaran minimum", "Kisaran maksimum"), (5, 9)]
+    with ZipFile(BytesIO(xlsx.data)) as bundle:
+        assert not any(name.startswith("docProps/") for name in bundle.namelist())
+    assert "Synthetic" not in str(list(book.active.values))
+
+    pdf = anonymous.get(PUBLIC + "/download/pdf", headers=headers)
+    assert pdf.status_code == 200 and pdf.cache_control.no_store
+    read_pdf = PdfReader(BytesIO(pdf.data))
+    text = read_pdf.pages[0].extract_text()
+    assert "5–9 peserta" in text and "Synthetic" not in text and token not in text
+    assert client.post(BASE + "/public-link/revoke", data={CSRF: VALID}).status_code == 303
+    for kind in ("xlsx", "pdf"):
+        assert anonymous.get(PUBLIC + "/download/" + kind, headers=headers).status_code == 404

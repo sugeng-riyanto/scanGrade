@@ -10,6 +10,7 @@ from postgrest.exceptions import APIError
 
 from app.routes import scanmeet_rooms as rooms
 from app.services import scanmeet_attendance as attendance
+from app.services import scanmeet_public_attendance as public_attendance
 from app.services.live_policy import participant_identity, setting
 from app.services.scanmeet_class_sfu import dedicated_config
 from app.utils.auth import get_supabase, login_required
@@ -216,22 +217,37 @@ def public_summary():
     return _public_response(render_template("scanmeet/attendance_public.html", show_summary=True))
 
 
-@attendance_bp.get("/scanmeet/attendance/public/data")
-def public_summary_data():
-    # A custom request header keeps capability material out of logs of URL paths
-    # and does not grant access to any session or to the detailed report.
+def _public_count():
+    # A custom request header keeps capability material out of ordinary URL
+    # access logs without granting access to a session or the detailed report.
     token = request.headers.get("X-ScanMeet-Link", "")
     if not public_sharing_enabled() or not PUBLIC_TOKEN.fullmatch(token):
-        return _public_response((jsonify(available=False), 404))
+        return None
     try:
         floor = get_supabase().rpc("scanmeet_get_attendance_public_link", {
             "p_digest": _digest(token),
         }).execute().data
     except APIError:
-        floor = None
-    if type(floor) is not int or not 5 <= floor <= MAX_EVENTS or floor % 5:
+        return None
+    return floor if public_attendance.valid_floor(floor) else None
+
+
+@attendance_bp.get("/scanmeet/attendance/public/data")
+def public_summary_data():
+    floor = _public_count()
+    if floor is None:
         return _public_response((jsonify(available=False), 404))
     return _public_response(jsonify(count_min=floor, count_max=floor + 4))
+
+
+@attendance_bp.get("/scanmeet/attendance/public/download/<kind>")
+def public_summary_download(kind):
+    floor = _public_count() if kind in {"xlsx", "pdf"} else None
+    if floor is None:
+        return _public_response((jsonify(available=False), 404))
+    body = public_attendance.download(kind, floor)
+    return _public_response(send_file(body, as_attachment=True, conditional=False,
+                                     download_name=f"scanmeet-ringkasan-publik.{kind}"))
 
 
 def _visuals(rows, room):
