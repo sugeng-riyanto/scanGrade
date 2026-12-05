@@ -1,0 +1,112 @@
+/* ScanMeet lesson workspace. Only meeting rooms opt in; media and role logic remain unchanged. */
+.sm-lesson-workspace {
+  --sm-lesson-ink: #14243a;
+  --sm-lesson-raised: #1d3048;
+  --sm-lesson-line: #5c718d;
+  --sm-lesson-text: #eef4ff;
+  --sm-lesson-focus: #a9ceff;
+  gap: .85rem;
+}
+.sm-lesson-workspace .sm-room-hero {
+  padding: clamp(.7rem, 1.8vw, 1.25rem);
+  border-inline-start-width: .24rem;
+  border-radius: .9rem;
+}
+.sm-lesson-workspace .sm-room-meta { margin: 0 0 .45rem; gap: .35rem; }
+.sm-lesson-workspace .sm-room-title {
+  margin: 0;
+  font-size: clamp(1.3rem, 3vw, 2rem);
+  line-height: 1.22;
+}
+.sm-lesson-workspace .sm-room-overview > p { margin-block: .35rem 0; font-size: .87rem; }
+.sm-lesson-workspace .sm-room-link { min-width: 0; }
+.sm-lesson-workspace .sm-lesson-info { max-width: 21rem; }
+.sm-lesson-workspace :is(.sm-lesson-info,.sm-lesson-end,.sm-lesson-personal,.sm-lesson-settings) > summary {
+  min-block-size: 44px; min-inline-size: 44px;
+  align-content: center;
+  padding-inline: .7rem;
+  border: 1px solid currentColor;
+  border-radius: .55rem;
+  font-weight: 700;
+  font-size: .875rem;
+  cursor: pointer;
+}
+.sm-lesson-workspace .sm-lesson-info :is(a,button) {
+  min-block-size: 44px; display: inline-flex; align-items: center;
+}
+.sm-lesson-workspace .sm-lesson-info[open] > summary { margin-block-end: .35rem; }
+.sm-lesson-workspace .sm-room-video.card { background: var(--sm-lesson-ink); border-radius: .95rem; }
+.sm-lesson-workspace .sm-room-layout { gap: .75rem; }
+.sm-lesson-workspace .sm-room-layout-wide > .sm-room-side { padding: .85rem; }
+.sm-lesson-workspace .sm-room-video [hidden], .sm-lesson-workspace .sm-room-video [data-sm-call-status]:empty {
+  display: none !important;
+}
+.sm-lesson-workspace .sm-lesson-privacy { margin-block: .35rem; color: #c3d5ed; font-size: .83rem; }
+.sm-lesson-workspace .sm-room-video:has([data-sm-join][hidden]) .sm-lesson-privacy { display: none; }
+.sm-lesson-workspace .sm-room-video [data-sm-call-status]:not(:empty) {
+  color: var(--sm-lesson-text);
+  margin-block: .45rem;
+  font-size: .85rem;
+}
+.sm-lesson-workspace .sm-lesson-dock {
+  /* In-flow sticky: no fixed band over the system nav, and only scoped to the media pane. */
+  position: sticky; inset-block-start: 0; z-index: 5;
+  align-items: stretch;
+  margin-block: .45rem .55rem;
+  padding: .4rem;
+  gap: .35rem;
+  background: #192b44;
+  border: 1px solid #506686;
+  border-radius: .65rem;
+}
+.sm-lesson-workspace .sm-lesson-dock button {
+  min-block-size: 44px; min-inline-size: 44px; max-inline-size: 100%;
+  padding: .3rem .63rem;
+  color: var(--sm-lesson-text);
+  background: var(--sm-lesson-raised);
+  border-color: var(--sm-lesson-line);
+  font-size: .85rem;
+}
+.sm-lesson-workspace .sm-lesson-dock button[aria-pressed="true"] {
+  background: #165646; border-color: #7fe2be; color: #f4fffb;
+}
+.sm-lesson-workspace .sm-lesson-dock [data-sm-join] { background: #2563eb; color: #fff; border-color: #94baff; }
+.sm-lesson-workspace .sm-lesson-dock [data-sm-leave] { margin-inline-start: auto; background: #743047; border-color: #e49fb0; }
+.sm-lesson-workspace .sm-lesson-personal-options {
+  display: flex; align-items: end; flex-wrap: wrap; gap: .4rem; margin-block: .4rem;
+}
+.sm-lesson-workspace .sm-lesson-personal-options p { flex-basis: 100%; }
+.sm-lesson-workspace :is(.sm-lesson-settings,.sm-lesson-personal) > summary {
+  color: var(--sm-lesson-text); border-color: var(--sm-lesson-line); background: var(--sm-lesson-raised);
+}
+.sm-lesson-workspace .sm-room-view-tools { margin-block: .5rem; }
+.sm-lesson-workspace .sm-lesson-settings { margin-block: .65rem .2rem; }
+.sm-lesson-workspace .sm-lesson-secondary { border: 0; padding: 0; margin-block: .5rem; gap: .4rem; }
+.sm-lesson-workspace .sm-lesson-settings [data-sm-audio-only] { accent-color: #60a5fa; }
+.sm-lesson-workspace .sm-room-view :is(button,select,summary):focus-visible {
+  outline: 3px solid var(--sm-lesson-focus); outline-offset: 2px;
+}
+.sm-lesson-workspace :is(.sm-lesson-info,.sm-lesson-end) :is(button,a,summary):focus-visible {
+  outline: 3px solid var(--focus, #2563eb); outline-offset: 2px;
+}
+.sm-lesson-workspace .sm-lesson-end p { margin-block: .55rem; font-size: .9rem; }
+.sm-lesson-workspace .sm-lesson-end button { color: var(--text); border-color: #c86a7d; font-weight: 700; }
+.sm-lesson-workspace .sm-room-view :is(.sm-room-focus,.sm-room-tile) {
+  scroll-margin-block-start: 7rem;
+}
+.sm-lesson-workspace .sm-room-view:fullscreen { background: #0d1726; }
+.sm-lesson-workspace .sm-room-video[data-floating="true"] .sm-lesson-dock { position: static; }
+.sm-lesson-workspace .sm-room-video[data-floating="true"] .sm-lesson-dock button { flex: 0 1 auto; }
+@media (max-width: 42rem) {
+  .sm-lesson-workspace .sm-room-video:not([data-floating="true"]) { padding: .65rem; }
+  .sm-lesson-workspace .sm-lesson-dock button { flex: 1 1 auto; }
+  .sm-lesson-workspace .sm-lesson-dock [data-sm-leave] { margin-inline-start: 0; }
+}
+@media (max-height: 31rem) and (orientation: landscape) {
+  /* On short browsers keep the sticky row compact and reserve material space. */
+  .sm-lesson-workspace .sm-lesson-dock { padding: .25rem; gap: .25rem; }
+  .sm-lesson-workspace .sm-room-video:not([data-floating="true"]) .sm-room-focus-media video { max-height: 50dvh; }
+}
+@media (forced-colors: active) {
+  .sm-lesson-workspace .sm-lesson-dock button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
