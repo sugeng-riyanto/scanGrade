@@ -16,6 +16,7 @@
 </style>
 {% endblock %}
 {% block content %}
+{% set server_id = (ui_prefs|default({})).get('lang', 'en') == 'id' %}
 <div class="w-full" x-data="answerKeyEditor()" x-init="init()">
     <div class="flex items-center justify-between flex-wrap gap-3 mb-6">
         <div>
@@ -28,14 +29,14 @@
         </button>
     </div>
 
-    <nav aria-label="Langkah kunci jawaban" class="mb-4 flex flex-wrap gap-2">
-        <a class="btn btn-secondary" href="#key-upload" x-text="t('1. Unggah','1. Upload')">1. Unggah</a>
-        <a class="btn btn-secondary" href="#key-edit" x-text="t('2. Simpan','2. Save')">2. Simpan</a>
-        <a class="btn btn-secondary" href="#key-download" x-text="t('3. Unduh','3. Download')">3. Unduh</a>
+    <nav aria-label="{{ 'Langkah kunci jawaban' if server_id else 'Answer key steps' }}" :aria-label="t('Langkah kunci jawaban','Answer key steps')" class="mb-4 flex flex-wrap gap-2">
+        <a class="btn btn-secondary" href="#key-upload" x-text="t('1. Unggah','1. Upload')">{{ '1. Unggah' if server_id else '1. Upload' }}</a>
+        <a class="btn btn-secondary" href="#key-edit" x-text="t('2. Simpan','2. Save')">{{ '2. Simpan' if server_id else '2. Save' }}</a>
+        <a class="btn btn-secondary" href="#key-download" x-text="t('3. Unduh','3. Download')">{{ '3. Unduh' if server_id else '3. Download' }}</a>
     </nav>
     <section class="card p-4 mb-4 sg-key-step" id="key-upload">
-        <h2 class="font-bold">1. <span x-text="t('Unggah kunci jawaban','Upload answer key')">Unggah kunci jawaban</span></h2>
-        <p class="mt-2 text-sm" x-text="t('Punya file kunci? Unggah di sini. Jika ingin mengetik manual, langsung ke langkah 2.','Already have a key file? Upload it here. To type manually, go to step 2.')">Punya file kunci? Unggah di sini. Jika ingin mengetik manual, langsung ke langkah 2.</p>
+        <h2 class="font-bold">1. <span x-text="t('Unggah kunci jawaban','Upload answer key')">{{ 'Unggah kunci jawaban' if server_id else 'Upload answer key' }}</span></h2>
+        <p class="mt-2 text-sm" x-text="t('Punya file kunci? Unggah di sini. Jika ingin mengetik manual, langsung ke langkah 2.','Already have a key file? Upload it here. To type manually, go to step 2.')">{{ 'Punya file kunci? Unggah di sini. Jika ingin mengetik manual, langsung ke langkah 2.' if server_id else 'Already have a key file? Upload it here. To type manually, go to step 2.' }}</p>
             <form method="POST" enctype="multipart/form-data" class="sg-key-upload" x-data="{ reading: false }" @submit="if (saving || revision !== savedRevision) { $event.preventDefault(); retrySave(); } else { reading = true; }">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="xlsx_action" value="source_preview">
@@ -63,9 +64,9 @@
             </form>
     </section>
     <details class="card p-4 mb-4">
-        <summary class="font-bold cursor-pointer"><span x-text="t('Template dan prompt AI (opsional)','Template and AI prompt (optional)')">Template dan prompt AI (opsional)</span></summary>
+        <summary class="font-bold cursor-pointer"><span x-text="t('Template dan prompt AI (opsional)','Template and AI prompt (optional)')">{{ 'Template dan prompt AI (opsional)' if server_id else 'Template and AI prompt (optional)' }}</span></summary>
         <div class="space-y-3 mt-3">
-            <p class="text-sm" x-text="t('Unduh template, isi sendiri atau salin prompt untuk mengonversi kunci yang sudah ada. Unggah kembali XLSX di langkah 1. ScanGrade tidak mengirim file ke AI eksternal.','Download the template. Fill it in yourself, or copy the prompt to convert your existing key. Upload the XLSX at step 1. ScanGrade does not send files to external AI.')">Unduh template, isi sendiri atau gunakan prompt, lalu unggah kembali XLSX.</p>
+            <p class="text-sm" x-text="t('Unduh template, isi sendiri atau salin prompt untuk mengonversi kunci yang sudah ada. Unggah kembali XLSX di langkah 1. ScanGrade tidak mengirim file ke AI eksternal.','Download the template. Fill it in yourself, or copy the prompt to convert your existing key. Upload the XLSX at step 1. ScanGrade does not send files to external AI.')">{{ 'Unduh template, isi sendiri atau gunakan prompt, lalu unggah kembali XLSX.' if server_id else 'Download the template, fill it in or use the prompt, then upload the XLSX.' }}</p>
             <div class="space-y-3"
                  x-data='{ language: lang === "id" ? "id" : "en", copied: false, prompts: {{ workbook_prompts | tojson }} }'>
                 <label class="block text-sm font-bold" for="key-workbook-language"><span x-text="t('Bahasa template','Template language')">Template language</span></label>
@@ -104,7 +105,7 @@
         </div>
     </details>
 
-    <h2 class="font-bold mb-2 sg-key-step" id="key-edit">2. <span x-text="t('Tinjau dan simpan','Review and save')">Tinjau dan simpan</span></h2>
+    <h2 class="font-bold mb-2 sg-key-step" id="key-edit">2. <span x-text="t('Tinjau dan simpan','Review and save')">{{ 'Tinjau dan simpan' if server_id else 'Review and save' }}</span></h2>
     <p class="text-sm mb-3" x-text="t('Unggahan diperiksa sebelum tersimpan. Anda juga bisa memeriksa dan mengedit kunci di bawah ini.','Uploads are reviewed before saving. You can also review and edit the keys below.')"></p>
     <details class="card p-4 mb-4">
         <summary class="font-bold cursor-pointer" x-text="t('Cara menulis rumus dan grafik','How to enter formulas and charts')">How to enter formulas and charts</summary>
@@ -374,7 +375,7 @@ $\mathrm{Rp}\,1.250.000$</code></pre>
             <div class="flex flex-wrap gap-2">
                 <a class="btn btn-primary" href="{{ url_for('teacher.answer_keys', exam_id=exam.id, download='saved-zip') }}"
                    @click="if (saving || revision !== savedRevision) { $event.preventDefault(); retrySave(); }"
-                   x-text="t('Unduh ZIP kunci tersimpan','Download saved key ZIP')">Unduh ZIP kunci tersimpan</a>
+                   x-text="t('Unduh ZIP kunci tersimpan','Download saved key ZIP')">{{ 'Unduh ZIP kunci tersimpan' if server_id else 'Download ZIP of saved answer keys' }}</a>
                 {% for format in ('pdf', 'xlsx', 'docx', 'md', 'qmd') %}
                 <a class="btn btn-secondary" href="{{ url_for('teacher.answer_keys', exam_id=exam.id, download='saved-' ~ format) }}" @click="if (saving || revision !== savedRevision) { $event.preventDefault(); retrySave(); }">
                     <span x-text="t('Unduh','Download')">Download</span> {{ format|upper }}

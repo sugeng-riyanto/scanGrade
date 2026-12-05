@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ exam.title }}{% endblock %}
 {% block content %}
+{% set server_id = (ui_prefs|default({})).get('lang', 'en') == 'id' %}
 <section class="p-4 lg:p-6 max-w-4xl mx-auto space-y-4">
     <a href="{{ url_for('teacher.answer_keys', exam_id=exam.id) }}" class="text-sm text-primary-600 hover:underline">&larr; <span x-text="t('Kembali ke Kunci Jawaban','Back to Answer Keys')">Back to Answer Keys</span></a>
     <h1 class="text-2xl font-bold"><span x-text="t('Pratinjau Kunci Jawaban','Answer Key Preview')">Answer Key Preview</span></h1>
     <p class="text-sm text-gray-500">{{ exam.title }}</p>
-    <p class="card p-4" role="status" x-text="t('Ini pratinjau. Kunci tersimpan belum berubah. Cocokkan dengan sumber, lalu simpan hanya jawaban yang Anda setujui.','This is a preview. Saved keys have not changed. Check against the source and save only the answers you approve.')">Ini pratinjau. Kunci tersimpan belum berubah.</p>
+    <p class="card p-4" role="status" x-text="t('Ini pratinjau. Kunci tersimpan belum berubah. Cocokkan dengan sumber, lalu simpan hanya jawaban yang Anda setujui.','This is a preview. Saved keys have not changed. Check against the source and save only the answers you approve.')">{{ 'Ini pratinjau. Kunci tersimpan belum berubah.' if server_id else 'This is a preview. Saved keys have not changed.' }}</p>
     {% if filename %}<p class="text-sm break-words" dir="auto">{{ filename }}</p>{% endif %}
     {% if total is defined %}
     <div class="card p-4 space-y-2">

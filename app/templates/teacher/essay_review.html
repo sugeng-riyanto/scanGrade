@@ -11,6 +11,7 @@
        data-file-status{% if id %} id="{{ id }}"{% endif %}><span data-file-spinner aria-hidden="true"></span><span data-file-message></span></p>
 {% endmacro %}
 {% block content %}
+{% set server_id = (ui_prefs|default({})).get('lang', 'en') == 'id' %}
 {% macro ocr_language(value='subject') %}
     <label class="block text-sm font-bold">
         <span class="block" x-text="t('Bahasa foto untuk OCR','Photo language for OCR')"></span>
@@ -175,7 +176,7 @@
         </form>
         {% endif %}
         {% if papers %}
-        <nav data-pupil-navigation hidden aria-label="Navigasi murid" class="fixed sg-layer-float border rounded-xl p-2 bg-white dark:bg-stone-900 shadow-lg"
+        <nav data-pupil-navigation hidden aria-label="{{ 'Navigasi murid' if server_id else 'Pupil navigation' }}" :aria-label="t('Navigasi murid','Pupil navigation')" class="fixed sg-layer-float border rounded-xl p-2 bg-white dark:bg-stone-900 shadow-lg"
              style="bottom:max(0.5rem, env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:min(42rem, calc(100% - 1rem))">
             <div class="flex flex-wrap gap-2 items-center">
                 <button type="button" data-pupil-prev class="tap-44 border rounded px-2" x-text="t('Sebelumnya','Previous')"></button>
@@ -280,11 +281,11 @@
                             {% if next_paper and not question %}
                             <button hidden type="submit" name="photo_action" value="upload" data-photo-next="paper-{{ next_paper.id }}"
                                     class="tap-44 bg-primary-600 text-white rounded px-4 font-bold"
-                                    x-text="t('Simpan &amp; Murid Berikutnya','Save &amp; Next Pupil')">Simpan &amp; Murid Berikutnya</button>
+                                    x-text="t('Simpan &amp; Murid Berikutnya','Save &amp; Next Pupil')">{{ 'Simpan & Murid Berikutnya' if server_id else 'Save & Next Pupil' }}</button>
                             {% endif %}
                             <button type="submit" name="photo_action" value="upload" {% if next_paper and not question %}data-photo-stay{% endif %}
                                     class="tap-44 bg-primary-600 text-white rounded px-4 font-bold"
-                                    x-text="t('Simpan foto','Save photos')">Simpan foto</button>
+                                    x-text="t('Simpan foto','Save photos')">{{ 'Simpan foto' if server_id else 'Save photos' }}</button>
                         </div>
                         {% if entry.photos|default([]) %}
                         <button type="submit" name="photo_action" value="clear" class="tap-44 border rounded px-3"
