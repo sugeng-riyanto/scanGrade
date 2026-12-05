@@ -7,8 +7,11 @@
   const canvas = find('surface');
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
+  let repaintBitmaps = () => {};
+  const bitmapTools = window.SGScanMeetBoardBitmap;
   const pathKinds = new Set(['pen', 'highlight']);
   function draw(item) {
+    if (item.tool === 'bitmap') return bitmapTools?.draw(ctx, item, repaintBitmaps);
     const {tool, color, width, points, label} = item;
     const [x, y] = points[0], [a, b] = points.at(-1);
     ctx.save();
@@ -51,7 +54,9 @@
     if (preview) draw(preview);
   };
   if (result) {
-    redraw(JSON.parse(result.dataset.strokes || '[]'));
+    const items = JSON.parse(result.dataset.strokes || '[]');
+    repaintBitmaps = () => redraw(items);
+    redraw(items);
     return;
   }
 
@@ -83,6 +88,7 @@
   let tool = 'pen';
   let strokes = [];
   let draft = null;
+  repaintBitmaps = () => { if (!draft) redraw(strokes); };
   let pointer = null;
   let back = [];
   let forward = [];
@@ -163,6 +169,8 @@
     if (!editor) return;
     find('undo').disabled = closed || writing || back.length === 0;
     find('redo').disabled = closed || writing || forward.length === 0;
+    const paste = find('paste');
+    if (paste) paste.disabled = closed || writing || revision < 0;
     find('publish').disabled = closed || writing || revision < 1 || strokes.length === 0;
   }
   function locked() {
@@ -233,6 +241,10 @@
         return;
       }
       if ([403, 404].includes(status)) return locked();
+      if (status === 413) return say('Papan penuh. Hapus gambar atau objek yang tidak diperlukan.',
+        'Board full. Remove unneeded images or objects.');
+      if (status === 400 && mode === 'bitmap') return say('Gambar belum dapat disimpan. Coba gambar yang lebih sederhana.',
+        'Image could not be saved. Try a simpler image.');
       if (status !== 200 || !Number.isInteger(data.revision)) throw Error('write failed');
       if (mode === 'undo') {
         back.pop();
@@ -245,7 +257,7 @@
         forward = [];
       }
       revision = data.revision;
-      strokes = items;
+      strokes = Array.isArray(data.strokes) ? data.strokes : items;
       say('Anotasi tersimpan.', 'Annotation saved.');
     } catch {
       say('Simpan belum terkonfirmasi. Periksa papan sebelum mengulang.', 'Saving was not confirmed. Check the board before retrying.');
@@ -271,6 +283,7 @@
   };
   function hit(item, p) {
     const [x,y] = item.points[0], [a,b] = item.points.at(-1);
+    if (item.tool === 'bitmap') return p[0] >= x && p[0] <= a && p[1] >= y && p[1] <= b;
     const near = Math.max(12, item.width*2);
     if (item.tool === 'text')
       return p[0]>=x-near && p[0]<=x+item.label.length*(12+item.width)*.58+near &&
@@ -293,6 +306,17 @@
     if (panel.open) panel.querySelector('summary').focus();
   });
   if (editor) {
+    const paste = find('paste');
+    if (paste) bitmapTools?.bind({
+      canvas, button:paste, say, getRevision:() => revision,
+      allowed:() => canRead() && !writing && revision >= 0 && !draft,
+      commit:(item) => {
+        if (strokes.filter(shape => shape.tool === 'bitmap').length >= 3)
+          return say('Maksimal tiga gambar per papan. Hapus satu sebelum menempel lagi.',
+            'Three images per board. Erase one before pasting another.');
+        return save([...strokes, item], 'bitmap');
+      },
+    });
     panel.querySelectorAll('[data-board-tool]').forEach(button => button.addEventListener('click', () => {
       tool = button.dataset.boardTool;
       panel.querySelectorAll('[data-board-tool]').forEach(el => el.setAttribute('aria-pressed', String(el === button)));

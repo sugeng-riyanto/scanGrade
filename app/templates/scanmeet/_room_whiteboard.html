@@ -34,6 +34,8 @@
           {{ board_tool('highlight','fas fa-highlighter','Stabilo','Highlighter') }}
           {{ board_tool('text','fas fa-font','Teks','Text') }}
           {{ board_tool('erase','fas fa-eraser','Hapus objek','Erase object') }}
+          {% if board_bitmap_on %}<button type="button" data-board-paste disabled
+            x-text="t('Tempel gambar','Paste image')">Tempel gambar</button>{% endif %}
         </div>
       </div>
       <div class="sm-board-toolset">
@@ -86,6 +88,7 @@
     <div id="sm-board-stage" class="sm-board-stage" data-board-stage
       {% if role not in ['host','cohost'] %}tabindex="0" role="region" :aria-label="t('Area papan anotasi','Annotation board area')"{% endif %}>
       <canvas data-board-surface width="1000" height="560" class="sm-board-surface"
+        {% if board_bitmap_on and role in ['host','cohost'] %}tabindex="0"{% endif %}
         :aria-label="t('Papan anotasi bersama','Shared annotation surface')"></canvas>
     </div>
     {% if role in ['host','cohost'] %}
