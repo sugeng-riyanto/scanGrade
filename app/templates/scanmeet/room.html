@@ -77,6 +77,7 @@
         <summary x-text="t('Tampilan saya','My view')"></summary>
         <div class="sm-lesson-personal-options">
           <p x-text="t('Hanya mengubah tampilan Anda.','Only changes your view.')"></p>
+          <p x-text="t('Layar penuh hanya berisi materi. Untuk rekaman manual, pilih sumber materi saja, bukan desktop host.','Full screen contains only the shared material. For manual recording, capture the material source, not the host desktop.')"></p>
       <label><span x-text="t('Susunan','Layout')"></span>
         <select data-sm-view-mode>
           <option value="auto" x-text="t('Otomatis','Auto')"></option>
@@ -93,14 +94,19 @@
       </label>
         </div>
       </details>
-      <button type="button" data-sm-view-full hidden></button>
+      <button type="button" data-sm-view-full aria-controls="sm-shared-material" hidden></button>
       <button type="button" data-sm-view-unpin hidden x-text="t('Lepas sematan','Unpin participant')"></button>
       <p data-sm-view-status role="status" aria-live="polite"></p>
     </div>
     <div class="sm-room-view-panels">
     <section class="sm-room-focus" data-sm-share-focus hidden :aria-label="t('Layar yang dibagikan','Shared screen')">
       <h3 data-sm-share-caption></h3>
-      <div class="sm-room-focus-media" data-sm-share-media></div>
+      <div class="sm-room-clean-shell" data-sm-clean-shell aria-label="Materi saja" :aria-label="t('Materi saja','Shared material only')">
+        <div id="sm-shared-material" class="sm-room-focus-media" data-sm-share-media tabindex="-1"
+             role="region" aria-label="Materi yang dibagikan" :aria-label="t('Materi yang dibagikan','Shared material')"></div>
+        <button type="button" data-sm-clean-close class="sm-room-clean-close" hidden
+                x-text="t('Kembali ke rapat','Return to meeting')">Kembali ke rapat</button>
+      </div>
     </section>
     <section class="sm-room-focus sm-room-speaker" data-sm-speaker hidden :aria-label="t('Pembicara','Speaker')">
       <h3 data-sm-speaker-caption dir="auto"></h3>
