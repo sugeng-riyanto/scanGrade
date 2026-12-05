@@ -132,10 +132,10 @@
               <summary class="min-h-[44px] cursor-pointer py-3 font-semibold text-primary-700"><span x-text="t('Siapkan undangan','Prepare invitation')">Siapkan undangan</span></summary>
               <div class="space-y-2 text-surface-600">
                 <label class="block"><span x-text="t('Catatan undangan (opsional, tidak disimpan)','Invitation note (optional, not saved)')">Catatan undangan (opsional, tidak disimpan)</span>
-                  <input type="text" data-invite-note maxlength="240" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-200 bg-surface-50 px-2">
+                  <input type="text" data-invite-note maxlength="240" class="mt-1 smh-field">
                 </label>
                 <label class="block"><span x-text="t('Teks undangan','Invitation text')">Teks undangan</span>
-                  <textarea data-invite-text readonly rows="6" class="mt-1 w-full rounded-lg border border-surface-200 bg-surface-50 p-2"></textarea>
+                  <textarea data-invite-text readonly rows="6" class="mt-1 smh-field"></textarea>
                 </label>
                 <div class="flex flex-wrap gap-2">
                   <button class="btn btn-secondary min-h-[44px]" type="button" data-invite-copy x-text="t('Salin teks','Copy text')">Salin teks</button>
@@ -167,7 +167,7 @@
     </section>
     {% endif %}
   </div>
-  <nav class="smh-utilities" aria-label="ScanMeet" >
+  <nav class="smh-utilities" aria-label="ScanMeet">
     <a href="{{ url_for('scanmeet.offers') }}" x-text="t('Paket ScanMeet','ScanMeet plans')">Paket ScanMeet</a>
     {% if attendance_on %}<a href="{{ url_for('scanmeet_attendance.index') }}" x-text="t('Riwayat kehadiran','Attendance history')">Riwayat kehadiran</a>{% endif %}
   </nav>

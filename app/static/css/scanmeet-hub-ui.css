@@ -5,6 +5,7 @@
   --smh-sheet: #fff;
   --smh-wash: #f2f6fc;
   --smh-line: #d7e0ec;
+  --smh-control: #71839a;
   --smh-primary: #2563eb;
   --smh-primary-hover: #1d4ed8;
   --smh-link: #1746a2;
@@ -25,6 +26,7 @@
   --smh-sheet: #18273d;
   --smh-wash: #202f46;
   --smh-line: #40516b;
+  --smh-control: #8498b9;
   --smh-link: #b5caff;
   --smh-focus: #90b2ff;
   --smh-live: #9ce9cd;
@@ -140,7 +142,7 @@
   width: 100%; min-inline-size: 0; min-block-size: 44px;
   box-sizing: border-box;
   padding: .45rem .6rem;
-  border: 1px solid var(--smh-line);
+  border: 1px solid var(--smh-control);
   border-radius: .57rem;
   background: var(--smh-wash);
   color: var(--smh-ink);
