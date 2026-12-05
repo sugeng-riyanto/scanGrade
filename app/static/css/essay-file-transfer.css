@@ -157,3 +157,10 @@ body.sg-essay-review-focus [data-pupil-list] :is(button, input, select, textarea
     }
     body.sg-essay-review-focus .sg-app-topbar [data-app-theme-toggle] > span { display: none }
 }
+
+/* Align the dock in the work area when the existing 16rem sidebar is inline. */
+@media (min-width: 1024px) {
+    body.sg-essay-review-focus .sg-pupil-dock {
+        left: max(16.5rem, env(safe-area-inset-left, 0px));
+    }
+}
