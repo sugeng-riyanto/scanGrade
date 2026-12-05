@@ -6,6 +6,7 @@
    that asks. #}
 {% block body_class %}sg-exam{% endblock %}
 {% block head_extra %}
+<link rel="stylesheet" href="{{ asset_v('css/exam-graph-objects.css') }}">
 <link rel="stylesheet" href="{{ asset_v('css/stem-ink.css') }}">
 <style>
 /* ── the layers this page reads ──────────────────────────────────────────────
@@ -1636,13 +1637,33 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 <span class="text-[10px] font-bold text-stone-400 ml-auto" x-text="activeBox[i] == null ? t('Klik halaman untuk menambah teks','Click the page to add text') : t('Kotak teks aktif','Text box active')"></span>
                             </div>
                         <div class="draw-toolbar px-3 py-2 border-b border-stone-100"
-                             x-show="graphAnswerStatus(i)" x-cloak>
+                             x-show="graphAnswerStatus(i) || graphCanUndo(i) || graphCanRedo(i) || graphObjectError" x-cloak>
                                                         <span x-show="graphAnswerStatus(i)" role="status" class="text-sm font-semibold">
                                                             <i class="fas" aria-hidden="true" :class="graphAnswerStatus(i) === 'saved' ? 'fa-circle-check text-emerald-600' : 'fa-cloud-arrow-up text-surface-500'"></i>
                                                             <span x-text="graphAnswerLabel(i)"></span>
                                                         </span>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="placeGraphAtDefault(i)" x-text="t('Letakkan grafik di tengah','Place graph in the center')"></button>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="pendingGraph = null" x-text="t('Batal sisipkan grafik','Cancel graph placement')"></button>
+                            <div role="group" class="sg-graph-controls" :aria-label="t('Kelola grafik di lembar','Manage graphs on the answer sheet')">
+                                <button type="button" class="tap-44" x-show="graphObjects(i).length && !pendingGraph"
+                                        :aria-pressed="graphEditMode" @click="toggleGraphEditing(i)"
+                                        x-text="graphEditMode ? t('Selesai edit grafik','Done editing graphs') : t('Pilih grafik','Select graph')"></button>
+                                <button type="button" class="tap-44" :disabled="paperBlocked || !graphCanUndo(i)"
+                                        @click="stepGraph(i, 'undo')" x-text="t('Urungkan grafik','Undo graph')"></button>
+                                <button type="button" class="tap-44" :disabled="paperBlocked || !graphCanRedo(i)"
+                                        @click="stepGraph(i, 'redo')" x-text="t('Ulangi grafik','Redo graph')"></button>
+                                <div class="sg-graph-controls" x-show="graphEditMode && selectedGraph(i)">
+                                    <button type="button" class="tap-44" :aria-label="t('Geser grafik ke kiri','Move graph left')" @click="nudgeGraph(i, -.025, 0)">←</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Geser grafik ke kanan','Move graph right')" @click="nudgeGraph(i, .025, 0)">→</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Geser grafik ke atas','Move graph up')" @click="nudgeGraph(i, 0, -.025)">↑</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Geser grafik ke bawah','Move graph down')" @click="nudgeGraph(i, 0, .025)">↓</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Perkecil grafik','Shrink graph')" @click="scaleGraph(i, .9)">−</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Perbesar grafik','Enlarge graph')" @click="scaleGraph(i, 1.1)">+</button>
+                                    <button type="button" class="tap-44" @click="deleteGraph(i)" x-text="t('Hapus grafik','Delete graph')"></button>
+                                </div>
+                                <p role="status" x-show="graphObjectError"
+                                   x-text="t('Grafik tidak dapat diedit sekarang. Batasnya tiga per halaman dan delapan per ujian. Coba lagi jika gambar sedang dimuat.','This graph cannot be edited now. You can use three per page and eight per exam. Try again if images are still loading.')"></p>
+                            </div>
                         </div>
                         <nav class="paper-page-bar border-b border-stone-100" x-show="pages.length > 0"
                              :aria-label="t('Navigasi halaman atas','Top page navigation')">
@@ -1694,6 +1715,26 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                         <i class="fas fa-image text-4xl mb-2"></i>
                                         <p class="text-sm font-semibold" x-text="t('PDF belum diupload — kanvas kosong','No PDF uploaded — the canvas is empty')"></p>
                                     </div>
+                                </div>
+                                <div class="sg-graph-objects" :data-editing="graphEditMode && !pendingGraph ? 'yes' : 'no'">
+                                    <template x-for="(object, index) in graphObjects(i)" :key="object.id">
+                                        <div class="sg-graph-object" :style="graphObjectStyle(object)"
+                                             :data-selected="selectedGraph(i)?.id === object.id ? 'yes' : 'no'">
+                                            <img :src="object.src" :alt="t('Grafik jawaban','Answer graph') + ' ' + (index + 1)" draggable="false">
+                                            <button type="button" class="sg-graph-select"
+                                                    x-show="graphEditMode && !pendingGraph"
+                                                    :aria-pressed="selectedGraph(i)?.id === object.id"
+                                                    :aria-label="t('Pilih grafik','Select graph') + ' ' + (index + 1)"
+                                                    @click="selectGraph(i, object.id)"
+                                                    @pointerdown="startGraphPointer(i, object.id, $event, 'move')"
+                                                    @keydown="graphObjectKey(i, object.id, $event)"></button>
+                                            <button type="button" class="sg-graph-resize"
+                                                    x-show="graphEditMode && !pendingGraph && selectedGraph(i)?.id === object.id"
+                                                    :aria-label="t('Seret untuk ubah ukuran grafik','Drag to resize graph')"
+                                                    @pointerdown="startGraphPointer(i, object.id, $event, 'resize')"
+                                                    @keydown="graphObjectKey(i, object.id, $event)">↘</button>
+                                        </div>
+                                    </template>
                                 </div>
                                 <canvas :id="'ec-canvas-' + i"
                                         class="absolute inset-0 w-full ec-canvas-layer"
@@ -2842,6 +2883,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
      because the component reads `window.SGEssayEditor` while it is built. -->
 <script src="{{ asset_v('js/exam-graph.js') }}"></script>
 <script src="{{ asset_v('js/exam-graph-local.js') }}"></script>
+<script src="{{ asset_v('js/exam-graph-objects.js') }}"></script>
 <script src="{{ asset_v('js/stem-ink.js') }}"></script>
 <script src="{{ asset_v('js/essay-editor.js') }}"></script>
 <script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
@@ -3549,7 +3591,13 @@ function examApp(duration, totalQ) {
         graphCapturing: false,
         graphCaptureFailed: false,
         pendingGraph: null,
-        insertedGraph: null,
+        graphLayers: {},
+        graphComposite: {},
+        graphHistories: {},
+        graphSelection: null,
+        graphPreview: null,
+        graphEditMode: false,
+        graphObjectError: false,
         _draftRetryTimer: null,
         _draftRetryCount: 0,
         // The local plot's formula and why it did not draw, if it did not. The
@@ -3635,6 +3683,7 @@ function examApp(duration, totalQ) {
             this.previewMode = true;
             {% endif %}
             this.$watch('currentQ', (val, oldVal) => {
+                this.resetGraphEditing();
                 if (oldVal !== undefined) this.closeAllTools(oldVal);
                 // Move the paper only when the question does not live on the page
                 // being read. Jumping to the range start on every switch threw away
@@ -3689,7 +3738,7 @@ function examApp(duration, totalQ) {
                         if (!qAnswer.pages) qAnswer.pages = {};
                         Object.keys(this.canvasDirty[qk]).forEach(pk => {
                             const pi = parseInt(pk);
-                            const canvasUrl = this.canvasData[qi]?.[pi];
+                            const canvasUrl = this.answerCanvas(qi, pi);
                             if (canvasUrl) {
                                 if (!qAnswer.pages[pk]) qAnswer.pages[pk] = {};
                                 qAnswer.pages[pk].canvas = canvasUrl;
@@ -4953,6 +5002,7 @@ function examApp(duration, totalQ) {
             const owner = this.pageOwner(p);
             if (owner >= 0 && owner !== this.currentQ) {
                 this._saveCurrentPage();
+                this.resetGraphEditing();
                 this.page = p;
                 this.currentQ = owner;
                 this._ev('question_changed', {question_index: owner});
@@ -4966,6 +5016,7 @@ function examApp(duration, totalQ) {
         turnPaperPage(p) {
             if (p === this.page) return;
             this._saveCurrentPage();
+            this.resetGraphEditing();
             this.page = p;
             this.activeBox[this.currentQ] = null;
             this._ev('question_changed');
@@ -5280,6 +5331,7 @@ function examApp(duration, totalQ) {
                 lineSnapshot = circleSnapshot = null;
                 if (e.cancelable) e.preventDefault();
                 this.saveCanvasState(i);
+                if (this.graphLayers?.[i]?.[this.page - 1]) this._saveCurrentPage(i);
                 if (!this.canvasDirty[i]) this.canvasDirty[i] = {};
                 this.canvasDirty[i][this.page - 1] = true;
                 this.markDirty();
@@ -5431,7 +5483,8 @@ function examApp(duration, totalQ) {
                 // An essay may be answered in its paragraphs: deleting the last box
                 // on the paper is not deleting the essay.
                 const typed = (this.answersText[i] || '').trim();
-                const drawn = Object.values(this.hasDrawn[i] || {}).some(Boolean);
+                const drawn = Object.values(this.hasDrawn[i] || {}).some(Boolean) ||
+                    Object.values(this.graphLayers?.[i] || {}).some(graphs => graphs.length);
                 if (allEmpty && !typed && !drawn) {
                     this.answered[i] = false;
                     this.questions[i].answer = null;
@@ -5509,6 +5562,7 @@ function examApp(duration, totalQ) {
             }
             if (!this.hasDrawn[i]) this.hasDrawn[i] = {};
             this.hasDrawn[i][p] = !!(d && this._hasNonEmptyCanvas(i));
+            this.refreshGraphCanvas(i, p);
         },
         _hasNonEmptyCanvas(i) {
             const d = this.canvasDraw[i];
@@ -5537,6 +5591,10 @@ function examApp(duration, totalQ) {
             delete this.canvasRestoring[i];
             if (!d?.ctx) return;
             d.ctx.clearRect(0, 0, d.el.width, d.el.height);
+            const graphs = this.graphObjects(i, p);
+            if (graphs.length && window.SGGraphObjects) {
+                window.SGGraphObjects.load(graphs).then(() => this.refreshGraphCanvas(i, p));
+            }
             if (!saved) return;
             this.canvasRestoring[i] = p;
             const img = new Image();
@@ -5544,6 +5602,7 @@ function examApp(duration, totalQ) {
                 if (this.currentQ !== i || this.page - 1 !== p || this.canvasRestoring[i] !== p) return;
                 d.ctx.drawImage(img, 0, 0, d.el.width, d.el.height);
                 delete this.canvasRestoring[i];
+                this.refreshGraphCanvas(i, p);
             };
             img.onerror = () => {
                 if (this.canvasRestoring[i] === p) delete this.canvasRestoring[i];
@@ -6014,7 +6073,7 @@ function examApp(duration, totalQ) {
                 (this.canvasData[i] ||= {})[page] = d.el.toDataURL('image/png');
                 (this.hasDrawn[i] ||= {})[page] = this._hasNonEmptyCanvas(i);
                 (this.canvasDirty[i] ||= {})[page] = true;
-                if (this.insertedGraph?.question === i && this.insertedGraph.page === page + 1) this.insertedGraph = null;
+                this.refreshGraphCanvas(i, page);
                 this.markDirty();
             };
             img.src = prev;
@@ -6352,7 +6411,8 @@ function examApp(duration, totalQ) {
             if (!this.paragraphs[qIdx]) return;
             const fullText = this.paragraphs[qIdx].map(p => p.text).join('\n\n').trim();
             this.answersText[qIdx] = fullText;
-            this.answered[qIdx] = fullText.length > 0;
+            this.answered[qIdx] = fullText.length > 0 ||
+                Object.values(this.graphLayers?.[qIdx] || {}).some(graphs => graphs.length);
             this.markDirty();
         },
         // Bold / italic / underline, on the same target every other writing tool
@@ -6379,6 +6439,11 @@ function examApp(duration, totalQ) {
             if (this.canvasHistory[i]?.[this.page - 1]) this.canvasHistory[i][this.page - 1] = [this.canvasHistory[i][this.page - 1][0]];
             // Also clear saved data
             if (this.canvasData[i]) delete this.canvasData[i][this.page - 1];
+            if (this.graphLayers?.[i]?.[this.page - 1]) {
+                this.refreshGraphCanvas(i, this.page - 1);
+                (this.canvasDirty[i] ||= {})[this.page - 1] = true;
+                this.markDirty();
+            }
         },
         resizeCanvas(i, delta) {
             this.canvasHeight[i] = (this.canvasHeight[i] || 120) + delta;
@@ -6389,7 +6454,7 @@ function examApp(duration, totalQ) {
         },
         saveToLocal() {
             try {
-                const data = this.getAnswersLight();
+                const data = this.getAnswersLight(true);
                 // Inject canvas data for active page + any drawn pages (for device-switch recovery)
                 this.questions.forEach((q, i) => {
                     const oi = q.origIdx !== undefined ? q.origIdx : i;
@@ -6398,7 +6463,7 @@ function examApp(duration, totalQ) {
                     if (!qAnswer || typeof qAnswer !== 'object') return;
                     if (!qAnswer.pages) qAnswer.pages = {};
                     Object.keys(this.canvasData[i]).forEach(p => {
-                        const canvasUrl = this.canvasData[i][p];
+                        const canvasUrl = this.answerCanvas(i, Number(p));
                         if (canvasUrl && this.hasDrawn[i]?.[p]) {
                             if (!qAnswer.pages[p]) qAnswer.pages[p] = {};
                             qAnswer.pages[p].canvas = canvasUrl;
@@ -6425,7 +6490,7 @@ function examApp(duration, totalQ) {
                 }
             }
         },
-        getAnswersLight() {
+        getAnswersLight(includeAllGraphPages = false) {
             const data = {};
             this.questions.forEach((q, i) => {
                 const oi = q.origIdx !== undefined ? q.origIdx : i;
@@ -6443,6 +6508,13 @@ function examApp(duration, totalQ) {
                     for (let p = 0; p < totalP; p++) {
                         const boxes = (this.textBoxes[i]?.[p] || []).filter(b => b.text.trim());
                         if (boxes.length > 0) pagesData[p] = { textBoxes: boxes };
+                        const graphs = this.graphLayers?.[i]?.[p];
+                        if (Array.isArray(graphs) && (includeAllGraphPages || this.canvasDirty[i]?.[p])) {
+                            const target = pagesData[p] ||= {};
+                            target.graph_objects = graphs;
+                            target.graph_ink = this.hasDrawn[i]?.[p] ? (this.canvasData[i]?.[p] || null) : null;
+                            target.canvas = this.answerCanvas(i, p) || null;
+                        }
                     }
                     data[oi] = { type: q.type, text: textAnswer, pages: pagesData };
                     if (hasParas) {
@@ -6479,7 +6551,7 @@ function examApp(duration, totalQ) {
         },
         getAnswersWithCanvas() {
             this._saveCurrentPage();
-            const data = this.getAnswersLight();
+            const data = this.getAnswersLight(true);
             this.questions.forEach((q, i) => {
                 const oi = q.origIdx !== undefined ? q.origIdx : i;
                 const pagesObj = data[oi] && typeof data[oi] === 'object' ? data[oi].pages : null;
@@ -6489,7 +6561,7 @@ function examApp(duration, totalQ) {
                     const totalP = this.totalPages || 1;
                     for (let p = 0; p < totalP; p++) {
                         const hasDrawing = !!(this.hasDrawn[i]?.[p]);
-                        const canvasUrl = this.canvasData[i]?.[p];
+                        const canvasUrl = this.answerCanvas(i, p);
                         if ((hasDrawing || canvasUrl) && !target[p]) target[p] = {};
                         if (hasDrawing && canvasUrl) target[p].canvas = canvasUrl;
                     }
@@ -6514,10 +6586,11 @@ function examApp(duration, totalQ) {
                 const pages = this.canvasDirty[qi];
                 Object.keys(pages).forEach(pk => {
                     const pi = parseInt(pk);
-                    const canvasUrl = this.canvasData[qi]?.[pi];
+                    const canvasUrl = this.answerCanvas(qi, pi);
                     if (canvasUrl) {
-                        if (!body.dirty_canvases[qk]) body.dirty_canvases[qk] = {};
-                        body.dirty_canvases[qk][pk] = canvasUrl;
+                        const answerIndex = String(this.questions[qi]?.origIdx ?? qi);
+                        if (!body.dirty_canvases[answerIndex]) body.dirty_canvases[answerIndex] = {};
+                        body.dirty_canvases[answerIndex][pk] = canvasUrl;
                     }
                 });
             });
@@ -6643,19 +6716,29 @@ function examApp(duration, totalQ) {
                     const restorePages = (pages) => {
                         if (!pages) return;
                         Object.entries(pages).forEach(([p, pageData]) => {
+                            if (!pageData || typeof pageData !== 'object') return;
                             const pIdx = parseInt(p);
                             if (pageData.textBoxes) {
                                 if (!this.textBoxes[i]) this.textBoxes[i] = {};
                                 this.textBoxes[i][pIdx] = pageData.textBoxes;
                             }
-                            if (pageData.canvas) {
-                                if (!this.canvasData[i]) this.canvasData[i] = {};
-                                this.canvasData[i][pIdx] = pageData.canvas;
+                            const cleanGraphs = window.SGGraphObjects?.clean(pageData.graph_objects);
+                            const layered = cleanGraphs && Array.isArray(pageData.graph_objects) &&
+                                cleanGraphs.length === pageData.graph_objects.length;
+                            const ink = layered ? pageData.graph_ink : pageData.canvas;
+                            if (layered) {
+                                (this.graphLayers[i] ||= {})[pIdx] = cleanGraphs;
+                                (this.graphComposite[i] ||= {})[pIdx] = pageData.canvas || null;
+                                window.SGGraphObjects.load(cleanGraphs).then(() => this.refreshGraphCanvas(i, pIdx));
                             }
-                            if (!this.hasDrawn[i]) this.hasDrawn[i] = {};
-                            this.hasDrawn[i][pIdx] = !!pageData.canvas;
+                            if (ink) (this.canvasData[i] ||= {})[pIdx] = ink;
+                            (this.hasDrawn[i] ||= {})[pIdx] = !!ink;
                         });
-                        if (Object.keys(pages).length > 0) this.answered[i] = true;
+                        if (Object.values(pages).some(pageData => pageData &&
+                                (!Array.isArray(pageData.graph_objects) || pageData.graph_objects.length ||
+                                    pageData.canvas || pageData.textBoxes?.some(box => box.text?.trim())))) {
+                            this.answered[i] = true;
+                        }
                     };
                     const kind = sgKind(q.type);
                     if (kind === 'essay') {
@@ -7079,14 +7162,190 @@ function examApp(duration, totalQ) {
             handle.addEventListener('pointermove', move);
             handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), {once: true});
         },
+        graphObjects(i, p = this.page - 1) { return this.graphLayers?.[i]?.[p] || []; },
+        resetGraphEditing() {
+            this.graphSelection = null;
+            this.graphPreview = null;
+            this.graphEditMode = false;
+            this.graphObjectError = false;
+            this.pendingGraph = null;
+        },
+        graphPaperActive(i) {
+            return i === this.currentQ && this.isEssayCurrent && !this.paperBlocked && !this.submitted;
+        },
+        graphObjectStyle(object) {
+            const box = this.graphPreview?.id === object.id ? this.graphPreview : object;
+            return {left: box.x * 100 + '%', top: box.y * 100 + '%',
+                width: box.w * 100 + '%', height: box.h * 100 + '%'};
+        },
+        graphHistory(i, p = this.page - 1) {
+            return (this.graphHistories[i] ||= {})[p] ||= {undo: [], redo: []};
+        },
+        graphCanUndo(i) { return !!this.graphHistories[i]?.[this.page - 1]?.undo.length; },
+        graphCanRedo(i) { return !!this.graphHistories[i]?.[this.page - 1]?.redo.length; },
+        toggleGraphEditing(i) {
+            if (!this.graphPaperActive(i)) return;
+            if (this.graphEditMode) { this.resetGraphEditing(); return; }
+            const first = this.graphObjects(i)[0];
+            if (first) this.selectGraph(i, first.id);
+        },
+        selectedGraph(i) {
+            const s = this.graphSelection;
+            return this.graphEditMode && s?.question === i && s.page === this.page
+                ? this.graphObjects(i).find(o => o.id === s.id) : null;
+        },
+        selectGraph(i, id) {
+            if (!this.graphPaperActive(i) || !this.graphObjects(i).some(o => o.id === id)) return;
+            this.graphEditMode = true;
+            this.graphSelection = {question: i, page: this.page, id};
+        },
+        refreshGraphCanvas(i, p) {
+            const existing = this.graphObjects(i, p);
+            if (!existing.length || this.currentQ !== i || this.page - 1 !== p || this.canvasRestoring[i] === p) return;
+            const ink = this.canvasDraw[i]?.el;
+            const png = ink && window.SGGraphObjects?.flatten(ink, existing);
+            if (png) (this.graphComposite[i] ||= {})[p] = png;
+        },
+        answerCanvas(i, p) {
+            if (this.graphObjects(i, p).length && this.graphComposite[i]?.[p]) return this.graphComposite[i][p];
+            return this.hasDrawn[i]?.[p] ? this.canvasData[i]?.[p] : null;
+        },
+        commitGraph(i, objects, historyMode = 'record') {
+            const tools = window.SGGraphObjects;
+            const p = this.page - 1;
+            const ink = this.canvasDraw[i]?.el;
+            if (!tools || !ink || !this.graphPaperActive(i) || this.canvasRestoring[i] === p) return false;
+            // A restored layer may still be decoding. Refuse editing rather than
+            // overwrite the last composite without the image.
+            const png = objects.length ? tools.flatten(ink, objects) : null;
+            if (objects.length && !png) { this.graphObjectError = true; return false; }
+            const current = this.graphObjects(i, p);
+            const acrossPages = Object.values(this.graphLayers).flatMap(pages => Object.values(pages))
+                .reduce((count, page) => count + page.length, 0);
+            if (objects.length > tools.MAX_PER_PAGE || acrossPages - current.length + objects.length > tools.MAX_PER_ATTEMPT) {
+                this.graphObjectError = true;
+                return false;
+            }
+            if (historyMode === 'record' && !tools.record(this.graphHistory(i), current, objects)) return false;
+            (this.graphLayers[i] ||= {})[p] = objects;
+            (this.graphComposite[i] ||= {})[p] = png;
+            this._saveCurrentPage(i);
+            (this.canvasDirty[i] ||= {})[p] = true;
+            const answer = (this.answersText[i] || '').trim() ||
+                Object.values(this.graphLayers?.[i] || {}).some(page => page.length) ||
+                Object.values(this.hasDrawn[i] || {}).some(Boolean) ||
+                Object.values(this.textBoxes[i] || {}).some(page => page.some(box => box.text?.trim()));
+            this.answered[i] = !!answer;
+            this.graphObjectError = false;
+            this.markDirty();
+            if (!this.previewMode) {
+                this.syncStatus = 'saving';
+                this.setSyncLabel(navigator.onLine ? 'syncing' : 'waiting');
+                this.saveToLocal();
+                if (navigator.onLine) this.syncToServer();
+            }
+            return true;
+        },
+        patchGraph(i, revised) {
+            if (!revised) return;
+            const all = this.graphObjects(i).map(o => o.id === revised.id ? revised : o);
+            this.commitGraph(i, all);
+        },
+        nudgeGraph(i, dx, dy) {
+            const o = this.selectedGraph(i);
+            if (o) this.patchGraph(i, window.SGGraphObjects.move(o, dx, dy));
+        },
+        scaleGraph(i, scale) {
+            const o = this.selectedGraph(i);
+            if (o) this.patchGraph(i, window.SGGraphObjects.resize(o, scale));
+        },
+        deleteGraph(i) {
+            const o = this.selectedGraph(i);
+            if (o && this.commitGraph(i, this.graphObjects(i).filter(x => x.id !== o.id))) this.graphSelection = null;
+        },
+        async stepGraph(i, direction) {
+            if (!this.graphPaperActive(i) || !['undo', 'redo'].includes(direction)) return;
+            const tools = window.SGGraphObjects;
+            const history = this.graphHistory(i);
+            const candidate = history[direction].at(-1);
+            const current = this.graphObjects(i);
+            const page = this.page;
+            if (!candidate) return;
+            const loaded = await tools.load(candidate);
+            if (!this.graphPaperActive(i) || page !== this.page || history[direction].at(-1) !== candidate
+                    || current !== this.graphObjects(i)) return;
+            if (loaded.some(ok => !ok)) { this.graphObjectError = true; return; }
+            const inverse = direction === 'undo' ? 'redo' : 'undo';
+            const next = tools.step(history, current, direction);
+            if (!next) return;
+            if (!this.commitGraph(i, next, 'history')) {
+                history[inverse].pop();
+                history[direction].push(next);
+                return;
+            }
+            if (this.graphSelection && !next.some(x => x.id === this.graphSelection.id)) this.graphSelection = null;
+        },
+        graphObjectKey(i, id, event) {
+            if (!this.graphPaperActive(i)) return;
+            const xy = { ArrowLeft: [-.025, 0], ArrowRight: [.025, 0], ArrowUp: [0, -.025], ArrowDown: [0, .025] };
+            if (!xy[event.key] && !['Delete', 'Escape'].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.selectGraph(i, id);
+            if (xy[event.key]) this.nudgeGraph(i, ...xy[event.key]);
+            else if (event.key === 'Delete') this.deleteGraph(i);
+            else this.resetGraphEditing();
+        },
+        startGraphPointer(i, id, event, mode) {
+            if (event.button !== 0 || !this.graphPaperActive(i)) return;
+            const holder = event.currentTarget;
+            const area = document.getElementById('ec-area-' + i);
+            const bounds = area?.getBoundingClientRect();
+            const page = this.page;
+            if (!bounds?.width || !bounds.height) return;
+            this.selectGraph(i, id);
+            const current = this.selectedGraph(i);
+            if (!current) return;
+            event.stopPropagation();
+            const x = event.clientX, y = event.clientY, pointer = event.pointerId;
+            const tools = window.SGGraphObjects;
+            let candidate = null;
+            if (typeof holder.setPointerCapture === 'function') {
+                try { holder.setPointerCapture(pointer); } catch (_) { return; }
+            }
+            const move = e => {
+                if (e.pointerId !== pointer || page !== this.page || !this.graphPaperActive(i)) return;
+                const dx = (e.clientX - x) / bounds.width, dy = (e.clientY - y) / bounds.height;
+                const scale = 1 + (dx / current.w + dy / current.h) / 2;
+                candidate = mode === 'move' ? tools.move(current, dx, dy) : tools.resize(current, scale);
+                this.graphPreview = candidate;
+            };
+            const done = e => {
+                if (e.pointerId !== pointer) return;
+                holder.removeEventListener('pointermove', move);
+                holder.removeEventListener('pointerup', done);
+                holder.removeEventListener('pointercancel', done);
+                holder.removeEventListener('lostpointercapture', done);
+                this.graphPreview = null;
+                if (e.type === 'pointerup' && candidate && this.graphPaperActive(i) && this.page === page) this.patchGraph(i, candidate);
+            };
+            holder.addEventListener('pointermove', move);
+            holder.addEventListener('pointerup', done);
+            holder.addEventListener('pointercancel', done);
+            holder.addEventListener('lostpointercapture', done);
+        },
         async prepareGraphAnswer() {
             const question = this.currentQ, page = this.page;
-            if (!this.isEssayCurrent || this.paperBlocked || this.graphCapturing) return;
+            const tools = window.SGGraphObjects;
+            if (!tools || !this.graphPaperActive(question) || this.graphCapturing) return;
             this.graphCapturing = true;
             this.graphCaptureFailed = false;
             try {
-                const source = await this.graphApi.snapshot();
-                if (this.currentQ !== question || this.page !== page || this.submitted || this.paperBlocked) return;
+                const raster = await this.graphApi.snapshot();
+                if (!this.graphPaperActive(question) || this.page !== page) return;
+                const source = tools.capture(raster);
+                if (!source) throw new Error('Graph image does not fit the portable limit');
+                this.resetGraphEditing();
                 this.pendingGraph = { source, question, page };
                 this.closeGraph();
             } catch (error) {
@@ -7096,44 +7355,36 @@ function examApp(duration, totalQ) {
             }
         },
         placeGraphAtDefault(question) {
-            const drawing = this.canvasDraw[question];
-            if (!drawing) return;
-            const canvas = drawing.el;
-            this.placeGraphAnswer(question, {x: canvas.width * .22, y: canvas.height * .28}, canvas, drawing.ctx);
+            const canvas = this.canvasDraw[question]?.el;
+            if (canvas) this.placeGraphAnswer(question, {x: canvas.width * .22, y: canvas.height * .28}, canvas);
         },
-        placeGraphAnswer(question, point, canvas, ctx) {
-            const graph = this.pendingGraph;
-            if (!graph || graph.question !== question || graph.page !== this.page || this.paperBlocked) return false;
+        placeGraphAnswer(question, point, canvas) {
+            const graph = this.pendingGraph, tools = window.SGGraphObjects;
+            if (!tools || !graph || graph.question !== question || graph.page !== this.page ||
+                    !this.graphPaperActive(question)) return false;
+            const existing = this.graphObjects(question);
+            const total = Object.values(this.graphLayers).flatMap(pages => Object.values(pages))
+                .reduce((n, page) => n + page.length, 0);
+            if (existing.length >= tools.MAX_PER_PAGE || total >= tools.MAX_PER_ATTEMPT || !canvas.width || !canvas.height) {
+                this.graphObjectError = true;
+                return true;
+            }
             const { source } = graph;
             const scale = Math.min(canvas.width * .55 / source.width, canvas.height * .45 / source.height);
-            const width = source.width * scale, height = source.height * scale;
-            const x = Math.max(0, Math.min(point.x, canvas.width - width));
-            const y = Math.max(0, Math.min(point.y, canvas.height - height));
-            if (!this.canvasHistory[question]?.[this.page - 1]?.length) this.saveCanvasState(question);
-            ctx.save();
-            ctx.globalCompositeOperation = 'source-over';
-            ctx.fillStyle = '#fff';
-            ctx.fillRect(x, y, width, height);
-            ctx.drawImage(source, x, y, width, height);
-            ctx.restore();
-            this.saveCanvasState(question);
-            (this.canvasData[question] ||= {})[this.page - 1] = canvas.toDataURL('image/png');
-            (this.hasDrawn[question] ||= {})[this.page - 1] = true;
-            (this.canvasDirty[question] ||= {})[this.page - 1] = true;
-            this.pendingGraph = null;
-            this.markAnswered(question, true);
-            this.insertedGraph = {question, page: this.page};
-            if (!this.previewMode) {
-                this.syncStatus = 'saving';
-                this.setSyncLabel(navigator.onLine ? 'syncing' : 'waiting');
-                this.saveToLocal();
-                if (navigator.onLine) this.syncToServer();
+            const object = {id: (window.crypto?.randomUUID?.() || 'g-' + Date.now() + '-' +
+                Math.floor(Math.random() * 1e8)), src: source.src, ...tools.rect({
+                x: point.x / canvas.width, y: point.y / canvas.height,
+                w: source.width * scale / canvas.width, h: source.height * scale / canvas.height,
+            })};
+            if (this.commitGraph(question, [...existing, object])) {
+                this.pendingGraph = null;
+                this.selectGraph(question, object.id);
             }
             return true;
         },
         graphAnswerStatus(question) {
             if (this.pendingGraph?.question === question && this.pendingGraph.page === this.page) return 'place';
-            if (this.insertedGraph?.question !== question || this.insertedGraph.page !== this.page) return '';
+            if (!this.graphObjects(question).length) return '';
             if (this.previewMode) return 'preview';
             return this.syncStatus === 'synced' && !this.dirty ? 'saved' : 'pending';
         },
