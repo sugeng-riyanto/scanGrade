@@ -169,9 +169,15 @@ def store(supabase, exam, submission_id, index, files, choice="subject"):
     return saved
 
 
-def _download(supabase, exam_id, submission_id, index, path):
+def valid_path(exam_id, submission_id, index, path):
     prefix = _prefix(exam_id, submission_id, index)
-    if not re.fullmatch(re.escape(prefix) + r"[a-f0-9]{32}\.(jpg|png|webp)", path):
+    return isinstance(path, str) and re.fullmatch(
+        re.escape(prefix) + r"[a-f0-9]{32}\.(jpg|png|webp)", path
+    ) is not None
+
+
+def _download(supabase, exam_id, submission_id, index, path):
+    if not valid_path(exam_id, submission_id, index, path):
         raise ValueError("Referensi foto jawaban tidak valid.")
     raw = supabase.storage.from_(exam_media.MEDIA_BUCKET).download(path)
     if not raw or len(raw) > MAX_BYTES:

@@ -52,3 +52,11 @@ Verify math/physics and multilingual results render correctly without the origin
 The manual per-pupil ZIP download is separate from the AI ZIP. It does not schedule
 or confirm deletion. Timed alerts and purge remain disabled until the durable receipt,
 school opt-in and lifecycle tests exist.
+
+
+A pure planner and simulated deletion listing now cover the time boundaries and
+reject stale or out-of-scope records. No student/teacher route or worker calls
+this planner yet. Before wiring it, persist the exact pupil-visible final report
+(including content from photos teachers want preserved), pupil receipt, and
+current photo-set revision; verify each remains scoped and authorized. Treat
+21 days as 21 elapsed 24-hour periods from the first opening (not midnight).
