@@ -464,7 +464,13 @@ TRANSLATED = [
     # a page that answers the toggle has to say so here as well as bind the pairs:
     # the guard below reads this list, and the coverage floor reads the template.
     "super_admin/scanmeet_schools.html",
+    "scanmeet/attendance.html",
+    "scanmeet/archives.html",
+    "scanmeet/broadcast_guide.html",
     "scanmeet/offers.html",
+    "scanmeet/room.html",
+    "scanmeet/rooms.html",
+    "scanmeet/whiteboard_result.html",
     # The filed report: every word on it is a pair, including the band names, the
     # descriptors and the findings, which arrive from the service as `(id, en)`.
     # It belongs here for the same reason the dashboard does — a school that reads
@@ -1049,7 +1055,8 @@ def test_the_translated_list_only_grows_with_intent():
     # 63: `super_admin/scanmeet_schools.html`, the per-NPSN ScanMeet licence page.
     # It arrived in Indonesian only; its copy is pairs now (18 of them, 0
     # leftovers), which is what this bump turns the sweep on for.
-    assert len(TRANSLATED) == 68, (
+    # 70: the ScanMeet schedule and waiting room are bilingual from their first release.
+    assert len(TRANSLATED) == 74, (
         f"{len(TRANSLATED)} pages are on the translated list. Bump this number when "
         f"you translate another one — and if you *removed* a page, put it back, "
         f"because dropping it turns the sweep off for that page: {TRANSLATED}")

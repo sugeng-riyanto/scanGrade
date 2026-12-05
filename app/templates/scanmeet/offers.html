@@ -4,6 +4,22 @@
 {% block content %}
 <div class="space-y-8" data-scanmeet-offers>
   <header class="card p-6 md:p-10 text-center space-y-5"><span class="inline-flex items-center gap-2 text-primary-600 text-sm font-extrabold"><i class="fas fa-video" aria-hidden="true"></i> ScanMeet</span><h1 class="text-3xl md:text-4xl font-extrabold text-surface-900" x-text="t('Pengawasan tenang. Durasi yang pas.','Confident supervision. The right duration.')"></h1><p class="max-w-2xl mx-auto text-surface-500" x-text="t('Satu kelas hingga 40 peserta, termasuk guru. Pilih masa berlaku bulanan atau tahunan; satu ruang aktif per sekolah.','A classroom of up to 40 participants, including the teacher. Choose monthly or annual validity; one active room per school.')"></p><div class="flex flex-wrap justify-center gap-4 text-sm text-surface-600"><span><i class="fas fa-shield-halved text-primary-500 mr-2" aria-hidden="true"></i><span x-text="t('Kamera siswa terisolasi','Pupil cameras stay isolated')"></span></span><span><i class="fas fa-microphone text-primary-500 mr-2" aria-hidden="true"></i><span x-text="t('Mikrofon dengan izin guru','Teacher-approved microphones')"></span></span><span><i class="fas fa-clipboard-check text-primary-500 mr-2" aria-hidden="true"></i><span x-text="t('Ujian tetap berjalan','Exams keep running')"></span></span></div></header>
+  <a class="card flex min-h-[44px] items-center gap-2 p-4 font-bold text-primary-700" href="{{ url_for('scanmeet.broadcast_guide') }}">
+    <i class="fas fa-book" aria-hidden="true"></i><span x-text="t('Panduan resmi ScanMeet','Official ScanMeet guide')"></span>
+  </a>
+  {% if archives_on %}
+  <a class="card flex min-h-[44px] items-center gap-2 p-4 font-bold text-primary-700" href="{{ url_for('scanmeet.archives.index') }}">
+    <i class="fas fa-archive" aria-hidden="true"></i><span x-text="t('Arsip rapat dan unduh ZIP','Meeting archives and ZIP downloads')"></span>
+    {% if archive_notice %}<span class="text-sm font-bold text-amber-700" data-sm-retention-badge
+      x-text="t('Pengingat: unduh sebelum dihapus','Reminder: download before deletion')"></span>{% endif %}
+  </a>
+  {% endif %}
+  {% if meetings_active %}
+  {% if meeting_pilot %}
+  <p class="card p-4 text-surface-700" x-text="t('Uji coba rapat aktif. Paket ujian tidak berubah.','The meeting pilot is active. Your exam package is unchanged.')"></p>
+  {% endif %}
+  <a class="card flex min-h-[44px] min-w-[44px] items-center p-4 font-bold text-primary-700" href="{{ url_for('scanmeet.rooms.index') }}" x-text="t('Buka jadwal rapat','Open meeting schedule')"></a>
+  {% endif %}
   {% if error %}<p role="alert" class="card p-4 text-amber-700">{{ error }}</p>{% endif %}
   {% if school %}<section class="card p-5 flex flex-col md:flex-row gap-4 md:items-center md:justify-between"><div><p class="text-sm text-surface-500" x-text="t('Sekolah Anda','Your school')"></p><h2 class="font-extrabold text-lg text-surface-900 mt-1">{{ school.name }}</h2><p class="text-sm text-surface-500">{{ school.npsn }}</p></div><div class="text-sm text-surface-600">{% if license and license.plan %}{% if license.effective_status not in ['active','trial'] %}<p class="font-bold text-amber-700" x-text="t('Paket tidak aktif. Ajukan aktivasi untuk menggunakan sesi.','Plan inactive. Request activation to use sessions.')"></p>{% endif %}<p class="font-bold">{{ license.plan.name }} · {{ license.session_limit_minutes }} <span x-text="t('menit per sesi','minutes per session')"></span></p><p>{% if license.unlimited_sessions %}<span x-text="t('Sesi selama masa berlaku','Sessions throughout the validity period')"></span>{% else %}{{ license.remaining_sessions }} <span x-text="t('sesi tersisa','sessions left')"></span>{% endif %} · {{ license.expiry_label }}</p>{% else %}<p x-text="t('Belum ada paket berdurasi aktif.','No active timed package yet.')"></p>{% endif %}</div></section>{% endif %}
   {% if pending %}<div class="card p-5 border border-primary-200" role="status"><h2 class="font-bold text-primary-700" x-text="t('Pengajuan sekolah sedang ditinjau','Your school request is under review')"></h2><p class="text-sm text-surface-500 mt-2" x-text="t('Tidak perlu mengajukan ulang. Pengelola akan mengonfirmasi paket, kapasitas, dan pembayaran bila diperlukan.','There is no need to resubmit. The administrator will confirm the package, capacity, and payment if required.')"></p></div>{% endif %}

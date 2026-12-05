@@ -106,3 +106,6 @@ test_scripts/_*
 # Root-level leading-underscore scratch (same class as above)
 /_*.py
 /_*.sh
+
+# Generated, pinned ScanMeet segmentation assets (stage explicitly)
+/app/static/vendor/scanmeet-segmenter/

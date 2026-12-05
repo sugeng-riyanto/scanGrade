@@ -910,6 +910,7 @@ def _register_blueprints(app):
     from app.routes.live import live_bp, live_ui_bp
     from app.routes.scanmeet import scanmeet_bp
     from app.routes.live_webhook import live_webhook_bp
+    from app.routes.scanmeet_attendance import attendance_bp as scanmeet_attendance_bp
 
     app.register_blueprint(super_bp)
     app.register_blueprint(public_bp)
@@ -952,6 +953,7 @@ def _register_blueprints(app):
     app.register_blueprint(live_ui_bp)
     app.register_blueprint(scanmeet_bp)
     app.register_blueprint(live_webhook_bp)
+    app.register_blueprint(scanmeet_attendance_bp)
 
     # Whiteboard blueprints (registered but heavy imports deferred)
     try:

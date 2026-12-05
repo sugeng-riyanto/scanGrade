@@ -3,11 +3,15 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, current_app, g, jsonify, render_template, request
 
+from app.routes.scanmeet_rooms import class_rooms_enabled, rooms_bp
+from app.routes.scanmeet_archives import archives_bp, enabled as archives_enabled, pending_notice
 from app.services import scanmeet_packages as packages
 from app.services.audit_service import log_activity
 from app.utils.auth import get_supabase, login_required
 
 scanmeet_bp = Blueprint("scanmeet", __name__, url_prefix="/scanmeet")
+scanmeet_bp.register_blueprint(rooms_bp)
+scanmeet_bp.register_blueprint(archives_bp)
 REQUEST_ROLES = {"guru", "principal", "vice_principal", "admin_sekolah", "super_admin"}
 
 
@@ -28,8 +32,26 @@ def offers():
         except Exception:
             error = "Status sekolah belum dapat dimuat. Penawaran tetap dapat dilihat; coba lagi sebelum mengajukan."
     return render_template("scanmeet/offers.html", plans=packages.PLANS, school=school,
-                           license=license_row, pending=pending, error=error,
+                           license=license_row, pending=pending, error=error, archives_on=archives_enabled(),
+                           archive_notice=pending_notice(),
+                           meetings_active=class_rooms_enabled() and packages.class_access(license_row),
+                           meeting_pilot=class_rooms_enabled() and packages.class_pilot_active(license_row)
+                               and license_row["effective_status"] == "expired",
                            can_request=g.get("user_role") in REQUEST_ROLES and bool(school) and not error)
+
+
+@scanmeet_bp.get("/panduan/siaran")
+@login_required
+def broadcast_guide():
+    # Documentation access never confers a room role or accesses a school record.
+    role = g.get("user_role")
+    if role == "guru":
+        audience = "teacher"
+    elif role in {"admin_sekolah", "principal", "vice_principal", "super_admin"}:
+        audience = "admin"
+    else:
+        audience = "viewer"
+    return render_template("scanmeet/broadcast_guide.html", audience=audience)
 
 
 @scanmeet_bp.route("/requests", methods=["POST"])
