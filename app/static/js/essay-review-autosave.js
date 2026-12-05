@@ -163,7 +163,8 @@
             const current = centered();
             saveButton.disabled = !current || (!current.form.hasAttribute('data-autosave') &&
                 current.form.dataset.packet === '1');
-            status.textContent = current?.form.querySelector('[data-essay-save-status]').textContent || '';
+            const message = current?.form.querySelector('[data-essay-save-status]').textContent || '';
+            if (status.textContent !== message) status.textContent = message;
         };
         const select = (number, scroll) => {
             if (number < 0 || number >= cards.length) return;
@@ -186,13 +187,48 @@
         next.addEventListener('click', () => select(chooser.selectedIndex + 1, true));
         saveButton.addEventListener('click', () => centered()?.saveNow());
         document.addEventListener('essay-save-status', reflect);
-        const jump = () => {
+        const jump = (initialize = false) => {
             const index = cards.findIndex(card => '#' + card.id === location.hash);
-            select(index >= 0 ? index : 0, false);
+            // Section shortcuts are not pupil changes; retain the current card.
+            if (index >= 0 || initialize || !location.hash) select(Math.max(0, index), false);
         };
-        window.addEventListener('hashchange', jump);
-        jump();
+        window.addEventListener('hashchange', () => jump());
+        jump(true);
         navigation.hidden = false;
+
+        const scrollArea = navigation.closest('.sg-app-main') || document.querySelector('[data-pupil-list]');
+        const appNav = document.querySelector('.sg-app-bottomnav');
+        const viewport = window.visualViewport;
+        const pointer = window.matchMedia('(pointer: coarse)');
+        let restingHeight = window.innerHeight;
+        const syncDock = () => {
+            const editing = document.activeElement?.matches(
+                'textarea, input:not([type]), input[type="text"], input[type="number"], input[type="search"], [contenteditable="true"]'
+            );
+            if (!editing) restingHeight = window.innerHeight;
+            const viewHeight = viewport?.height || window.innerHeight;
+            const zoomed = (viewport?.scale || 1) > 1.05;
+            const keyboard = editing && pointer.matches &&
+                Math.max(restingHeight, window.innerHeight) - viewHeight > 96;
+            navigation.toggleAttribute('data-dock-in-flow', zoomed || keyboard);
+            if (appNav) {
+                navigation.style.setProperty('--sg-pupil-app-nav',
+                    Math.ceil(appNav.getBoundingClientRect().height) + 'px');
+            }
+            const height = getComputedStyle(navigation).position === 'fixed'
+                ? Math.ceil(navigation.getBoundingClientRect().height) : 0;
+            scrollArea?.style.setProperty('--sg-pupil-dock-height', height + 'px');
+        };
+        window.addEventListener('resize', syncDock);
+        viewport?.addEventListener('resize', syncDock);
+        document.addEventListener('focusin', syncDock);
+        document.addEventListener('focusout', () => requestAnimationFrame(syncDock));
+        if ('ResizeObserver' in window) {
+            const dockSize = new ResizeObserver(syncDock);
+            dockSize.observe(navigation);
+            if (appNav) dockSize.observe(appNav);
+        }
+        syncDock();
     }
 
     for (const details of document.querySelectorAll('[data-photo-annotation]')) {

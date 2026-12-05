@@ -1,10 +1,21 @@
 {% extends "base.html" %}
 {% block title %}Koreksi Ujian - ScanGrade{% endblock %}
 {% block page_title %}Koreksi Ujian{% endblock %}
+{% block body_class %}sg-essay-review-focus{% endblock %}
 {% block head_extra %}
 {{ super() }}
 <link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <link rel="stylesheet" href="{{ asset_v('css/essay-file-transfer.css') }}">
+<style>
+.sg-marking-scope {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:.75rem;align-items:end}
+.sg-marking-scope select {display:block;min-width:0;width:100%;}
+.sg-marking-jump {display:inline-flex;align-items:center}
+#marking-pupils,#grading-package {scroll-margin-block-start:5rem}
+@media (max-width:40rem) {
+    .sg-marking-scope {grid-template-columns:1fr}
+    .sg-marking-scope button {width:100%;}
+}
+</style>
 {% endblock %}
 {% macro file_status(id='') %}
     <p class="sg-file-status whitespace-pre-line" role="status" aria-live="polite"
@@ -38,22 +49,9 @@
            x-text="t('Kembali ke hasil ujian','Back to exam results')"></a>
         <h1 class="text-xl font-extrabold mt-2">{{ exam.title }}</h1>
         {% if school %}<p class="text-sm">{{ school.name }}{% if school.npsn %} · NPSN {{ school.npsn }}{% endif %}</p>{% endif %}
-        <details class="mt-3 border-t pt-2">
-            <summary class="tap-44 py-2 cursor-pointer text-sm font-bold"
-                     x-text="t('Soal objektif dan kunci jawaban','Objective questions and answer keys')"></summary>
-            <p class="text-sm" x-text="t('Simpan kunci baru untuk menghitung ulang nilai dari jawaban murid yang tersimpan.','Save a new key to recalculate marks from the pupils’ stored answers.')"></p>
-            <div class="flex flex-wrap gap-3">
-                <a class="tap-44 inline-flex items-center font-bold text-primary-700"
-                   href="{{ url_for('teacher.answer_keys', exam_id=exam.id) }}"
-                   x-text="t('Edit kunci','Edit answer key')"></a>
-                <a class="tap-44 inline-flex items-center font-bold text-primary-700"
-                   href="{{ url_for('teacher.grade_question', exam_id=exam.id, question_index=0) }}"
-                   x-text="t('Tinjau per soal','Review by question')"></a>
-            </div>
-        </details>
         {% if classes %}
-        <h2 class="mt-3 font-extrabold" x-text="t('Paket koreksi ujian','Exam grading package')"></h2>
-        <form method="get" class="flex flex-wrap items-end gap-3 mt-3">
+        <h2 class="mt-3 font-extrabold" x-text="t('Pilih kelas dan soal','Choose a class and question')">{{ 'Pilih kelas dan soal' if server_id else 'Choose a class and question' }}</h2>
+        <form method="get" class="sg-marking-scope mt-3">
             <label class="text-sm font-bold">
                 <span class="block" x-text="t('Kelas','Class')"></span>
                 <select name="class_id" required class="tap-44 border rounded-xl px-3">
@@ -73,18 +71,45 @@
                     {% endfor %}
                 </select>
             </label>
-            <button class="tap-44 px-4 bg-primary-600 text-white rounded-xl font-bold" x-text="t('Tampilkan','Show')"></button>
+            <button class="tap-44 px-4 bg-primary-600 text-white rounded-xl font-bold" x-text="t('Tampilkan jawaban','Show answers')">{{ 'Tampilkan jawaban' if server_id else 'Show answers' }}</button>
         </form>
         {% endif %}
+        <nav class="mt-3 flex flex-wrap gap-2" aria-label="{{ 'Pintasan koreksi' if server_id else 'Grading shortcuts' }}" :aria-label="t('Pintasan koreksi','Grading shortcuts')">
+            {% if selected %}
+            <a class="sg-marking-jump tap-44 rounded-xl border px-3 text-sm font-bold" href="#marking-pupils"
+               x-text="t('Ke lembar murid','Go to pupil papers')">{{ 'Ke lembar murid' if server_id else 'Go to pupil papers' }}</a>
+            <a class="sg-marking-jump tap-44 rounded-xl border px-3 text-sm font-bold" href="#grading-package"
+               @click="document.getElementById('grading-package').open = true"
+               x-text="t('Bantuan AI (opsional)','AI assistance (optional)')">{{ 'Bantuan AI (opsional)' if server_id else 'AI assistance (optional)' }}</a>
+            {% endif %}
+            <a class="sg-marking-jump tap-44 rounded-xl border px-3 text-sm font-bold"
+               href="{{ url_for('teacher.answer_keys', exam_id=exam.id, _anchor='key-upload') }}"
+               x-text="t('Unggah kunci jawaban','Upload answer key')">{{ 'Unggah kunci jawaban' if server_id else 'Upload answer key' }}</a>
+        </nav>
+        <details class="mt-3 border-t pt-2">
+            <summary class="tap-44 py-2 cursor-pointer text-sm font-bold"
+                     x-text="t('Soal objektif dan kunci jawaban','Objective questions and answer keys')"></summary>
+            <p class="text-sm" x-text="t('Simpan kunci baru untuk menghitung ulang nilai dari jawaban murid yang tersimpan.','Save a new key to recalculate marks from the pupils’ stored answers.')"></p>
+            <div class="flex flex-wrap gap-3">
+                <a class="tap-44 inline-flex items-center font-bold text-primary-700"
+                   href="{{ url_for('teacher.answer_keys', exam_id=exam.id) }}"
+                   x-text="t('Edit kunci','Edit answer key')"></a>
+                <a class="tap-44 inline-flex items-center font-bold text-primary-700"
+                   href="{{ url_for('teacher.grade_question', exam_id=exam.id, question_index=0) }}"
+                   x-text="t('Tinjau per soal','Review by question')"></a>
+            </div>
+        </details>
     </section>
 
     {% if selected and not question %}
     <p class="text-sm font-bold px-4" x-text="t('Unggah semua halaman tiap murid sekali di sini. Pilih nomor soal saat mengisi nilai.', 'Upload all pages for each pupil once here. Choose a question when entering marks.')"></p>
     {% endif %}
     {% if selected %}
-    <details id="grading-package" class="card p-4 space-y-3" open>
+    <details id="grading-package" class="card p-4 space-y-3"
+             x-init="if (window.location.hash === '#grading-package') $el.open = true"
+             @hashchange.window="if (window.location.hash === '#grading-package') $el.open = true">
         <summary class="tap-44 cursor-pointer font-extrabold"
-                 x-text="t('Bantuan AI · Unduh ZIP dan impor XLSX','AI assistance · Download ZIP and import XLSX')"></summary>
+                 x-text="t('Bantuan AI · Unduh ZIP dan impor XLSX','AI assistance · Download ZIP and import XLSX')">{{ 'Bantuan AI · Unduh ZIP dan impor XLSX' if server_id else 'AI assistance · Download ZIP and import XLSX' }}</summary>
         <p class="text-sm" x-text="t('Gunakan layanan AI yang disetujui sekolah. Periksa teks dan gambar untuk identitas murid sebelum mengunggah.', 'Use a school-approved AI service. Review text and images for student identifiers before uploading.')"></p>
         <p class="text-sm" x-text="{{ answer_count|tojson|forceescape }} + ' ' + t('baris jawaban siap diekspor','answer rows ready to export')"></p>
         <details>
@@ -144,9 +169,12 @@
     </section>
     {% endif %}
 
-    <section class="card p-4 space-y-3">
+    <section id="marking-pupils" class="card p-4 space-y-3" aria-labelledby="marking-pupils-title">
         <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="font-extrabold">{{ selected.name }} · {{ papers|length }}</h2>
+            <div>
+                <h2 id="marking-pupils-title" class="font-extrabold">{{ selected.name }}</h2>
+                <p class="text-sm">{{ papers|length }} <span x-text="t('lembar jawaban','answer submissions')">{{ 'lembar jawaban' if server_id else 'answer submissions' }}</span></p>
+            </div>
             {% if ready_ids %}
             <form method="post" action="{{ url_for('teacher.essay_review_publish', exam_id=exam.id) }}"
                   @submit="if (!confirm(t('Publikasikan hasil yang sudah siap untuk kelas ini?','Publish all ready results for this class?'))) $event.preventDefault()">
@@ -176,26 +204,25 @@
         </form>
         {% endif %}
         {% if papers %}
-        <nav data-pupil-navigation hidden aria-label="{{ 'Navigasi murid' if server_id else 'Pupil navigation' }}" :aria-label="t('Navigasi murid','Pupil navigation')" class="fixed sg-layer-float border rounded-xl p-2 bg-white dark:bg-stone-900 shadow-lg"
-             style="bottom:max(0.5rem, env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:min(42rem, calc(100% - 1rem))">
-            <div class="flex flex-wrap gap-2 items-center">
-                <button type="button" data-pupil-prev class="tap-44 border rounded px-2" x-text="t('Sebelumnya','Previous')"></button>
-                <label class="flex-1 text-sm">
-                    <span class="sr-only" x-text="t('Pilih murid','Choose pupil')"></span>
+        <nav data-pupil-navigation hidden aria-label="{{ 'Navigasi murid' if server_id else 'Pupil navigation' }}" :aria-label="t('Navigasi murid','Pupil navigation')" class="sg-pupil-dock">
+            <div class="sg-pupil-dock-controls">
+                <button type="button" data-pupil-prev class="tap-44 border rounded px-2" x-text="t('Sebelumnya','Previous')">{{ 'Sebelumnya' if server_id else 'Previous' }}</button>
+                <label class="sg-pupil-dock-picker text-sm">
+                    <span class="sr-only" x-text="t('Pilih murid','Choose pupil')">{{ 'Pilih murid' if server_id else 'Choose pupil' }}</span>
                     <select data-pupil-select class="tap-44 w-full border rounded px-2">
                         {% for pupil in papers %}
                         <option value="{{ pupil.id }}">{{ loop.index }}/{{ papers|length }} · {{ (pupil.profiles or {}).full_name or '—' }}</option>
                         {% endfor %}
                     </select>
                 </label>
-                <button type="button" data-pupil-next class="tap-44 border rounded px-2" x-text="t('Berikutnya','Next')"></button>
+                <button type="button" data-pupil-next class="tap-44 border rounded px-2" x-text="t('Berikutnya','Next')">{{ 'Berikutnya' if server_id else 'Next' }}</button>
                 <button type="button" data-pupil-save class="tap-44 bg-primary-600 rounded px-3 text-white font-bold"
-                        x-text="t('Simpan','Save')"></button>
+                        x-text="t('Simpan','Save')">{{ 'Simpan' if server_id else 'Save' }}</button>
             </div>
-            <p data-pupil-save-status class="text-sm"></p>
+            <p data-pupil-save-status class="text-sm" role="status"></p>
         </nav>
         {% endif %}
-        <div data-pupil-list class="pb-28">
+        <div data-pupil-list>
         {% for paper in papers %}
         {% set next_paper = loop.nextitem if not loop.last else none %}
         <article id="paper-{{ paper.id }}" data-pupil-card class="border-t pt-3 space-y-2" style="scroll-margin-top: 5rem">
