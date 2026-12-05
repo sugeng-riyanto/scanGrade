@@ -107,3 +107,19 @@ def test_pupil_photo_badge_distinguishes_all_scopes_from_current_scope():
     end = template.index('                        {% endfor %}', start) + len('                        {% endfor %}')
     picker = Environment(autoescape=True).from_string(template[start:end]).render(**context)
     assert '· 📷 4' in picker and '📷 0' not in picker
+
+
+def test_next_steps_appear_only_when_selected_answers_can_be_exported():
+    from pathlib import Path
+    from jinja2 import Environment
+
+    template = (Path(__file__).resolve().parents[2] /
+                "app/templates/teacher/essay_review.html").read_text(encoding="utf-8")
+    start = template.index("    {% if answer_count %}\n    <section")
+    end = template.index('    <details id="grading-package"', start)
+    guide = Environment(autoescape=True).from_string(template[start:end])
+    assert not guide.render(answer_count=0).strip()
+    ready = guide.render(answer_count=3, server_id=True)
+    assert 'href="#grading-package"' in ready
+    for feature in ("foto asli", "Saran_AI", "Periksa XLSX", "tidak mengirim berkas otomatis"):
+        assert feature in ready

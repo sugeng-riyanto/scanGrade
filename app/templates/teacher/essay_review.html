@@ -105,7 +105,23 @@
     <p class="text-sm font-bold px-4" x-text="t('Unggah semua halaman tiap murid sekali di sini. Pilih nomor soal saat mengisi nilai.', 'Upload all pages for each pupil once here. Choose a question when entering marks.')"></p>
     {% endif %}
     {% if selected %}
-    <details id="grading-package" class="card p-4 space-y-3"
+    {% if answer_count %}
+    <section aria-labelledby="essay-ai-next-steps" class="card p-4 space-y-2" data-essay-ai-next-steps>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="essay-ai-next-steps" class="font-extrabold"
+                x-text="t('Langkah berikutnya · Koreksi dengan AI pilihan Anda','Next steps · Grade with your chosen AI')">{{ 'Langkah berikutnya · Koreksi dengan AI pilihan Anda' if server_id else 'Next steps · Grade with your chosen AI' }}</h2>
+            <a href="#grading-package" class="tap-44 inline-flex items-center underline font-bold"
+               @click="document.getElementById('grading-package').open = true" x-text="t('Buka Unduh ZIP','Go to Download ZIP')">{{ 'Buka Unduh ZIP' if server_id else 'Go to Download ZIP' }}</a>
+        </div>
+        <ol class="list-decimal pl-5 space-y-1 text-sm">
+            <li x-text="t('Unduh ZIP. Paket memuat jawaban pada pilihan ini, foto asli yang sudah tersimpan, soal, kunci dan template XLSX.','Download the ZIP. It contains the selected answers, any saved original photos, questions, answer key and the XLSX template.')"></li>
+            <li x-text="t('Buka AI yang disetujui sekolah. Sertakan foto asli, konteks soal dan kunci, lalu gunakan Salin Prompt. Minta AI isi sheet Saran_AI tanpa mengubah ID, nomor soal atau header.','Open a school-approved AI. Provide the original photos, question context and answer key, then use Copy prompt. Ask it to fill Saran_AI without changing IDs, question numbers or headers.')"></li>
+            <li x-text="t('Kembali ke Koreksi. Unggah hasil XLSX, pilih Periksa XLSX, lalu konfirmasi impor. Tinjau saran sebelum menerapkan skor atau komentar.','Return to grading. Upload the resulting XLSX, choose Check XLSX, and confirm the import. Review suggestions before applying scores or comments.')"></li>
+        </ol>
+        <p class="text-sm" x-text="t('Cek nama atau identitas yang terlihat di foto sebelum mengirim ke AI. ScanGrade tidak mengirim berkas otomatis.','Check photos for names or identifying details before sharing them. ScanGrade does not send files automatically.')"></p>
+    </section>
+    {% endif %}
+    <details id="grading-package" class="card p-4 space-y-3" style="scroll-margin-top: 5rem"
              x-init="if (window.location.hash === '#grading-package') $el.open = true"
              @hashchange.window="if (window.location.hash === '#grading-package') $el.open = true">
         <summary class="tap-44 cursor-pointer font-extrabold"
