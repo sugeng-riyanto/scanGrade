@@ -1,12 +1,14 @@
 {% extends "base.html" %}
-{% block title %}ScanMeet · Kehadiran{% endblock %}
+{% block title %}ScanMeet · Attendance{% endblock %}
 {% block page_title %}ScanMeet{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-report.css') }}">
 {% if can_copy_private_attendance|default(false) %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-links.css') }}">{% endif %}
 {% endblock %}
 {% block content %}
 {% set view = visuals|default(none) %}
-<div class="sma-shell">
+<div class="sma-shell"{% if room %}
+     lang="en" :lang="reportLanguage"
+     x-data="{reportLanguage:'en', t(id,en){return this.reportLanguage === 'id' ? id : en;}}"{% endif %}>
   <header class="sma-hero">
     <div>
       <p class="sma-tag" x-text="t('ScanMeet · Laporan privat','ScanMeet · Private report')"></p>
@@ -17,8 +19,16 @@
     <div class="sma-actions">
       {% if room %}
       <a href="{{ url_for('scanmeet_attendance.index') }}" x-text="t('Riwayat laporan','Report history')"></a>
-      <a href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='xlsx') }}" aria-label="Unduh laporan XLSX">XLSX</a>
-      <a href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='pdf') }}" aria-label="Unduh laporan PDF">PDF</a>
+      <form class="sma-actions sma-export" method="get" action="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='xlsx') }}">
+        <label for="sma-export-language"><span x-text="t('Bahasa laporan','Report language')"></span>
+          <select id="sma-export-language" name="lang" x-model="reportLanguage">
+            <option value="en" selected lang="en">English</option>
+            <option value="id" lang="id">Bahasa Indonesia</option>
+          </select>
+        </label>
+        <button type="submit" x-bind:aria-label="t('Unduh laporan XLSX','Download XLSX report')">XLSX</button>
+        <button type="submit" formaction="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='pdf') }}" x-bind:aria-label="t('Unduh laporan PDF','Download PDF report')">PDF</button>
+      </form>
       {% else %}
       <a href="{{ url_for('scanmeet.rooms.index') }}" x-text="t('Kembali ke rapat','Back to meetings')"></a>
       {% endif %}
@@ -26,7 +36,7 @@
   </header>
   {% if room %}
     {% if view %}
-    <dl class="sma-metrics" aria-label="Ringkasan kehadiran">
+    <dl class="sma-metrics" :aria-label="t('Ringkasan kehadiran','Attendance summary')">
       <div><dt x-text="t('Pernah tersambung','Connected at least once')"></dt><dd>{{ view.participants }}</dd></div>
       <div><dt x-text="t('Puncak terkonfirmasi','Confirmed peak')"></dt><dd>{{ view.peak if view.peak is not none else '—' }}</dd></div>
       <div><dt x-text="t('Data parsial','Partial records')"></dt><dd>{{ view.partial }}</dd></div>
@@ -58,7 +68,8 @@
         {% for line in view.timeline %}{% set row = line.row %}
         <li><details>
           <summary>
-            <span class="sma-person"><strong>{{ row.name }}</strong><span class="sma-chip{% if row.status == 'Parsial' %} sma-partial{% endif %}">{{ row.status }}</span></span>
+            <span class="sma-person"><strong>{{ row.name }}</strong><span class="sma-chip{% if row.status == 'Parsial' %} sma-partial{% endif %}"
+              {% if row.status == 'Parsial' %}x-text="t('Parsial','Partial')"{% else %}x-text="t('Terkonfirmasi','Confirmed')"{% endif %}></span></span>
             <span class="sma-rail" aria-hidden="true">
               {% for seg in line.segments %}<i style="--from: {{ seg.left }}%; --length: {{ seg.width }}%"></i>{% endfor %}
             </span>
@@ -85,7 +96,7 @@
           <th scope="col" x-text="t('Koneksi','Connections')"></th>
         </tr></thead>
         <tbody>{% for row in rows %}<tr>
-          <th scope="row">{{ row.name }}</th><td>{{ row.status }}</td>
+          <th scope="row">{{ row.name }}</th><td {% if row.status == 'Parsial' %}x-text="t('Parsial','Partial')"{% else %}x-text="t('Terkonfirmasi','Confirmed')"{% endif %}></td>
           <td>{{ display_stamp(row.first) }}</td><td>{{ display_stamp(row.last) }}</td>
           <td>{{ row.minutes if row.minutes is not none else '—' }}</td><td>{{ row.connections }}</td>
         </tr>{% endfor %}</tbody>

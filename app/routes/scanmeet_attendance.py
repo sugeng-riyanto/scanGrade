@@ -361,10 +361,14 @@ def export(room_id, kind):
     rows = _report_rows(db, room_id)
     converter = attendance.export_xlsx if kind == "xlsx" else attendance.export_pdf
     visuals = _visuals(rows, room)
-    body = converter(room["title"], rows, visuals=visuals) if visuals is not None else converter(room["title"], rows)
+    language = "id" if request.args.get("lang") == "id" else "en"
+    body = converter(room["title"], rows, visuals=visuals, language=language)
     _room_report(db, rooms._actor(db, g.user_id), room_id)
-    return _private(send_file(body, as_attachment=True, conditional=False,
-                              download_name=f"scanmeet-kehadiran-{room_id}.{kind}"))
+    filename = "scanmeet-kehadiran" if language == "id" else "scanmeet-attendance"
+    response = _private(send_file(body, as_attachment=True, conditional=False,
+                                  download_name=f"{filename}-{room_id}.{kind}"))
+    response.headers["Content-Language"] = language
+    return response
 
 
 def _known_member(db, settings, room, who, sid, kind, name):

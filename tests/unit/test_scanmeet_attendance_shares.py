@@ -203,3 +203,83 @@ def test_export_rechecks_authorization_after_generating_file(browser, monkeypatc
     response = c.get(BASE + "/export/pdf")
     assert response.status_code == 404
     assert b"not delivered" not in response.data
+
+
+def test_private_export_locale_is_explicit_and_access_is_unchanged(browser, monkeypatch):
+    _, c, db, sign_as = browser
+    calls = []
+
+    def convert(title, rows, *, language, visuals=None):
+        calls.append(language)
+        return BytesIO(b"synthetic file")
+
+    monkeypatch.setattr(route.attendance, "export_pdf", convert)
+    monkeypatch.setattr(route.attendance, "export_xlsx", convert)
+    sign_as(PUPIL)
+    assert c.get(BASE + "/export/xlsx?lang=id").status_code == 404
+    assert calls == []
+    sign_as(HOST)
+    for ext in ("xlsx", "pdf"):
+        for param, expected, label in (("", "en", "attendance"), ("?lang=id", "id", "kehadiran"),
+                                       ("?lang=other", "en", "attendance")):
+            res = c.get(BASE + "/export/" + ext + param)
+            assert res.status_code == 200
+            assert calls[-1] == res.headers["Content-Language"] == expected
+            assert f"scanmeet-{label}-" in res.headers["Content-Disposition"]
+            assert res.headers["Cache-Control"] == "private, no-store"
+
+
+def test_private_report_language_defaults_and_controls_both_downloads():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from types import SimpleNamespace
+    from jinja2 import Environment
+
+    root = Path(__file__).resolve().parents[2]
+    node = shutil.which("node")
+    if not node or not (root / "node_modules/jsdom").is_dir():
+        pytest.skip("Node.js and jsdom are required")
+    template = (root / "app/templates/scanmeet/attendance.html").read_text(encoding="utf-8")
+    env = Environment(loader=DictLoader({
+        "report": template,
+        "base.html": ('{% block head_extra %}{% endblock %}'
+                      '<div x-data="{lang:\'id\', t(id,en){return this.lang===\'id\'?id:en;}}">'
+                      '{% block content %}{% endblock %}</div>{% block scripts %}{% endblock %}'),
+    }), autoescape=True)
+    env.globals.update(asset_v=lambda p: "/static/" + p,
+                       url_for=lambda key, **kw: "/report/" + kw.get("kind", "index"))
+    html = env.get_template("report").render(
+        room=SimpleNamespace(id="synthetic", title="Synthetic meeting"), can_copy_private_attendance=False,
+        display_stamp=lambda _: "—",
+        rows=[SimpleNamespace(name="Synthetic pupil", status="Parsial", first=None,
+                              last=None, minutes=None, connections=1)],
+    )
+    script = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {JSDOM} = require('jsdom');
+const w = new JSDOM(fs.readFileSync(0,'utf8'), {runScripts:'outside-only', url:'https://scanmeet.invalid/'}).window;
+w.eval(fs.readFileSync('app/static/vendor/alpine.min.js','utf8'));
+const wait = () => new Promise(resolve => w.setTimeout(resolve,20));
+(async()=>{
+  await wait();
+  const d=w.document;
+  const form=d.querySelector('.sma-export');
+  const select=d.querySelector('#sma-export-language');
+  assert.equal(select.value,'en');
+  assert.equal(d.querySelector('h1').textContent,'Meeting attendance');
+  assert.equal(d.querySelector('tbody td').textContent,'Partial');
+  assert.equal(new w.FormData(form).get('lang'),'en');
+  assert.equal(form.getAttribute('action'),'/report/xlsx');
+  assert.equal(form.querySelector('[formaction]').getAttribute('formaction'),'/report/pdf');
+  select.value='id'; select.dispatchEvent(new w.Event('change',{bubbles:true}));
+  await wait();
+  assert.equal(d.querySelector('.sma-shell').lang,'id');
+  assert.equal(d.querySelector('h1').textContent,'Kehadiran rapat');
+  assert.equal(d.querySelector('tbody td').textContent,'Parsial');
+  assert.equal(new w.FormData(form).get('lang'),'id');
+  w.close();
+})().catch(err=>{ console.error(err); process.exitCode=1; w.close(); });
+"""
+    subprocess.run([node, "-e", script], cwd=root, input=html, text=True, check=True, timeout=15)
