@@ -21,10 +21,6 @@
         const nextCard = next && document.getElementById(next.dataset.photoNext);
         if (nextCard?.matches('[data-pupil-card]') && form.closest('[data-pupil-card]') !== nextCard) {
             next.hidden = false;
-            if (upload) {
-                upload.classList.remove('bg-primary-600', 'text-white');
-                upload.classList.add('border');
-            }
         }
         const clear = form.querySelector('[name="photo_action"][value="clear"]');
         let saved = Number(form.dataset.savedCount);
@@ -45,7 +41,7 @@
                 name.textContent = page.file.name;
                 const remove = document.createElement('button');
                 remove.type = 'button'; remove.disabled = busy;
-                remove.textContent = t('Keluarkan dari antrean', 'Remove from queue');
+                remove.textContent = t('Hapus foto ini', 'Remove this photo');
                 remove.setAttribute('aria-label', remove.textContent + ' · ' + caption.textContent);
                 remove.addEventListener('click', () => {
                     URL.revokeObjectURL(pages.splice(index, 1)[0].url);
@@ -57,8 +53,8 @@
             });
             list.hidden = !pages.length;
             const slots = Math.max(0, 6 - saved - pages.length);
-            selection.textContent = [pages.length + ' ' + t('foto siap', 'photos ready'),
-                slots + ' ' + t('slot kosong', 'slots left'), note].filter(Boolean).join(' · ');
+            selection.textContent = [pages.length ? pages.length + ' ' + t('foto siap disimpan', 'photos ready to save') : t('Belum ada foto baru.', 'No new photos yet.'),
+                slots + ' ' + t('foto lagi bisa ditambahkan', 'more photos allowed'), note].filter(Boolean).join(' · ');
             for (const picker of pickers) picker.disabled = busy || unknown || slots === 0;
             upload.disabled = busy || unknown || !pages.length;
             if (next) next.disabled = upload.disabled;

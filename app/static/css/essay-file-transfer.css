@@ -29,3 +29,38 @@
 .sg-photo-pending li{display:grid;gap:.35rem;font-size:.85rem;overflow-wrap:anywhere}
 .sg-photo-pending img{width:100%;height:6rem;object-fit:contain;background:rgba(148,163,184,.15);border-radius:.4rem}
 .sg-photo-pending button{min-height:44px;text-align:start;text-decoration:underline}
+
+/* The actual file inputs stay native and usable without JavaScript. */
+.sg-photo-workbench{
+    display:grid;gap:.7rem;min-width:0;padding:clamp(.7rem,2vw,1rem);
+    border:1px solid var(--border-strong,#94a3b8);border-radius:1rem;
+    background:var(--bg-subtle,#f8fafc);color:var(--text,#0f172a)
+}
+.sg-photo-workbench .sg-photo-pickers{display:flex;flex-wrap:wrap;align-items:center}
+.sg-photo-workbench .sg-photo-picker{align-content:center;padding:.6rem .85rem;text-align:center}
+.sg-photo-workbench .sg-photo-camera{flex:1 1 11rem;font-size:1rem}
+.sg-photo-workbench .sg-photo-gallery{flex:1 1 8rem}
+.sg-photo-workbench[data-photo-queue-ready] .sg-photo-camera{
+    background:#e0ecff;color:#173c79;border-color:#7595ca
+}
+.sg-photo-help{font-size:.875rem;line-height:1.45}
+.sg-photo-options{border-block-start:1px solid var(--border-strong,#94a3b8)}
+.sg-photo-options summary{align-content:center;cursor:pointer;font-size:.875rem;font-weight:650}
+.sg-photo-options[open]{padding-block-end:.45rem}
+.sg-photo-options .sg-photo-help{margin-block-start:.45rem}
+.sg-photo-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.sg-photo-actions button{
+    flex:1 1 12rem;padding:.6rem .85rem;border:1px solid currentColor;
+    border-radius:.65rem;font-weight:750;text-align:center
+}
+.sg-photo-actions .sg-photo-primary{background:#174eaa;color:#fff}
+[data-photo-queue-ready] .sg-photo-actions .sg-photo-stay[data-photo-stay]{
+    background:transparent;color:inherit
+}
+.sg-photo-actions button:disabled,.sg-photo-picker:has(input:disabled){opacity:.58;cursor:default}
+.sg-photo-actions button:focus-visible,.sg-photo-options summary:focus-visible{
+    outline:2px solid currentColor;outline-offset:2px
+}
+.sg-photo-workbench .sg-photo-pending:not([hidden]){
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr))
+}

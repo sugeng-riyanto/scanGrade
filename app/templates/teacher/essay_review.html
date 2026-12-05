@@ -250,7 +250,7 @@
                           data-saved-count="{{ entry.photos|default([])|length }}"
                           :data-missing="t('Pilih foto dari galeri atau ambil foto dulu.', 'Choose a photo or open the camera first.')"
                           :data-too-large="t('Setiap foto maksimal 4 MB.', 'Each photo must be 4 MB or smaller.')"
-                          class="space-y-2 mt-3">
+                          class="sg-photo-workbench mt-3">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="class_id" value="{{ selected.id }}">
                         <input type="hidden" name="submission_id" value="{{ paper.id }}">
@@ -259,38 +259,45 @@
                             <h4><span x-text="t({{ ('Foto untuk soal ini' if question else 'Halaman jawaban murid')|tojson|forceescape }}, {{ ('Photos for this question' if question else 'Pupil’s answer pages')|tojson|forceescape }})">{{ 'Foto untuk soal ini' if question else 'Halaman jawaban murid' }}</span> · {{ (paper.profiles or {}).full_name or '—' }}</h4>
                             <span class="sg-photo-count" data-photo-saved>{{ entry.photos|default([])|length }} / 6 <span x-text="t('tersimpan','saved')">tersimpan</span></span>
                         </div>
-                        <p class="text-sm" x-text="t('Ambil satu foto per halaman. Lihat urutannya sebelum mengunggah.','Take one photo per page. Check the order before uploading.')">{{ 'Ambil satu foto per halaman. Lihat urutannya sebelum mengunggah.' }}</p>
+                        <p class="sg-photo-help" x-text="t('Foto satu lembar, lalu ketuk Ambil foto lagi untuk lembar berikutnya.','Take one photo, then tap Take photo again for the next page.')">{{ 'Foto satu lembar, lalu ketuk Ambil foto lagi untuk lembar berikutnya.' if server_id else 'Take one photo, then tap Take photo again for the next page.' }}</p>
                         <div class="sg-photo-pickers">
-                            <label class="sg-photo-picker">
-                                <span x-text="t('Ambil foto','Take photo')">Ambil foto</span>
+                            <label class="sg-photo-picker sg-photo-camera">
+                                <span x-text="t('Ambil foto','Take photo')">{{ 'Ambil foto' if server_id else 'Take photo' }}</span>
                                 <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
-                                       :aria-label="t('Ambil foto','Take photo')" data-photo-picker class="tap-44 max-w-full text-sm">
+                                       aria-label="{{ 'Ambil foto' if server_id else 'Take photo' }}" :aria-label="t('Ambil foto','Take photo')" data-photo-picker class="tap-44 max-w-full text-sm">
                             </label>
-                            <label class="sg-photo-picker">
-                                <span x-text="t('Pilih dari galeri','Choose from gallery')">{{ 'Pilih dari galeri' }}</span>
+                            <label class="sg-photo-picker sg-photo-gallery">
+                                <span x-text="t('Pilih dari galeri','Choose from gallery')">{{ 'Pilih dari galeri' if server_id else 'Choose from gallery' }}</span>
                                 <input name="photos" type="file" multiple accept="image/jpeg,image/png,image/webp"
-                                       :aria-label="t('Pilih dari galeri','Choose from gallery')" data-photo-picker class="tap-44 max-w-full text-sm">
+                                       aria-label="{{ 'Pilih dari galeri' if server_id else 'Choose from gallery' }}" :aria-label="t('Pilih dari galeri','Choose from gallery')" data-photo-picker class="tap-44 max-w-full text-sm">
                             </label>
                         </div>
-                        <ol data-photo-pending hidden class="sg-photo-pending"></ol>
-                        {{ ocr_language() }}
-                        <p class="text-sm" x-text="t('PNG, JPG, atau WebP · maksimal 6 halaman, 4 MB per foto. Bahasa ini untuk foto baru.','PNG, JPG, or WebP · up to 6 pages, 4 MB per photo. This language applies to new photos.')"></p>
-                        <p role="status" data-photo-selection-status class="text-sm"></p>
+                        <p role="status" data-photo-selection-status class="sg-photo-help"></p>
+                        <ol data-photo-pending hidden class="sg-photo-pending"
+                            aria-label="{{ 'Lembar siap disimpan' if server_id else 'Pages ready to save' }}"></ol>
+                        <details class="sg-photo-options">
+                            <summary class="tap-44" x-text="t('Bahasa untuk baca teks foto','Language for reading photo text')">{{ 'Bahasa untuk baca teks foto' if server_id else 'Language for reading photo text' }}</summary>
+                            {{ ocr_language() }}
+                            <p class="sg-photo-help" x-text="t('Ubah jika bahasa di lembar berbeda dari bahasa mata pelajaran. Hanya berlaku untuk foto baru.','Change this if the paper uses a different language from the exam subject. Applies to new photos only.')"></p>
+                        </details>
                         {{ file_status() }}
-                        <div class="flex flex-wrap gap-2">
+                        <div class="sg-photo-actions">
                             {% if next_paper and not question %}
                             <button hidden type="submit" name="photo_action" value="upload" data-photo-next="paper-{{ next_paper.id }}"
-                                    class="tap-44 bg-primary-600 text-white rounded px-4 font-bold"
+                                    class="tap-44 sg-photo-primary"
                                     x-text="t('Simpan &amp; Murid Berikutnya','Save &amp; Next Pupil')">{{ 'Simpan & Murid Berikutnya' if server_id else 'Save & Next Pupil' }}</button>
                             {% endif %}
                             <button type="submit" name="photo_action" value="upload" {% if next_paper and not question %}data-photo-stay{% endif %}
-                                    class="tap-44 bg-primary-600 text-white rounded px-4 font-bold"
+                                    class="tap-44 sg-photo-primary sg-photo-stay"
                                     x-text="t('Simpan foto','Save photos')">{{ 'Simpan foto' if server_id else 'Save photos' }}</button>
                         </div>
                         {% if entry.photos|default([]) %}
-                        <button type="submit" name="photo_action" value="clear" class="tap-44 border rounded px-3"
+                        <details class="sg-photo-options">
+                            <summary class="tap-44" x-text="t('Kelola foto tersimpan','Manage saved photos')">{{ 'Kelola foto tersimpan' if server_id else 'Manage saved photos' }}</summary>
+                            <button type="submit" name="photo_action" value="clear" class="tap-44 border rounded px-3"
                                 @click="if (!confirm(t('Hapus semua foto jawaban ini?', 'Delete all photos for this answer?'))) $event.preventDefault()"
                                 x-text="t('Hapus semua foto tersimpan','Delete all saved photos')"></button>
+                        </details>
                         {% endif %}
                     </form>
                     {% if entry.photos|default([]) %}
