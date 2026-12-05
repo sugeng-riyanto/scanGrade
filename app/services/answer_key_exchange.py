@@ -11,7 +11,7 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
-from app.services import question_types as qt
+from app.services import answer_key_prompt_context, question_types as qt
 from app.services.essay_exchange import MAX_UPLOAD, mapping
 
 SHEET = "Kunci_Jawaban"
@@ -123,6 +123,11 @@ Follow each Format_Kunci. Use JSON as plain text in one cell when required, neve
 If an answer is missing, unreadable, or conflicting, leave the cell blank and list the question and reason separately. Never invent answers, marks, or rubrics. Do not include student names or responses.
 Return a downloadable XLSX and a separate list for teacher review.""",
 }
+
+def conversion_prompts(exam):
+    return {language: answer_key_prompt_context.add_context(prompt, exam.get("subject"), language, conversion=True)
+            for language, prompt in CONVERSION_PROMPTS.items()}
+
 
 def preview_visuals(proposed):
     """Render at most twelve notation blocks per import, including failed parses."""
@@ -274,7 +279,8 @@ def export_package(exam, pdf_path=None, language="id"):
             ]))
         archive.writestr("Soal.md", markdown)
         archive.writestr("Konteks.md", editor_markdown)
-        archive.writestr("Prompt_AI.txt", PROMPTS[language])
+        archive.writestr("Prompt_AI.txt", answer_key_prompt_context.add_context(
+            PROMPTS[language], exam.get("subject"), language))
         archive.writestr(TEMPLATE_NAMES[language], excel.getvalue())
         if source and source.is_file():
             archive.write(source, "Soal_Asli.pdf", compress_type=ZIP_STORED)

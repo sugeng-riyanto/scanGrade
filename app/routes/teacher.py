@@ -3181,7 +3181,7 @@ def answer_keys(exam_id):
         })
 
     return render_template("teacher/answer_keys.html", exam=exam, questions=questions,
-                           option_letters=list(CHOICE_OPTIONS), workbook_prompts=exchange.CONVERSION_PROMPTS,
+                           option_letters=list(CHOICE_OPTIONS), workbook_prompts=exchange.conversion_prompts(exam),
                            share_token=sharing.token_for_exam(supabase, exam_id))
 
 
