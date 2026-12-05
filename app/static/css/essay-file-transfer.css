@@ -64,3 +64,112 @@
 .sg-photo-workbench .sg-photo-pending:not([hidden]){
     grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr))
 }
+
+/* The grading dock stays above the application nav, not on top of it. */
+.sg-pupil-dock {
+    --sg-pupil-app-nav: 0px;
+    position: fixed;
+    z-index: var(--sg-layer-over, 40);
+    left: max(.5rem, env(safe-area-inset-left, 0px));
+    right: max(.5rem, env(safe-area-inset-right, 0px));
+    bottom: calc(.5rem + max(var(--sg-pupil-app-nav), env(safe-area-inset-bottom, 0px)));
+    max-inline-size: 42rem;
+    margin-inline: auto;
+    padding: .5rem;
+    border: 1px solid var(--border-strong, #94a3b8);
+    border-radius: .85rem;
+    background: var(--bg-card, #fff);
+    color: var(--text, #0f172a);
+    box-shadow: 0 .35rem 1.1rem rgba(15, 23, 42, .16);
+}
+.sg-pupil-dock[hidden] { display: none }
+.sg-pupil-dock-controls {
+    display: grid;
+    grid-template-areas: "previous picker next save";
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: .375rem;
+    align-items: stretch;
+}
+.sg-pupil-dock-controls > * { min-inline-size: 0 }
+.sg-pupil-dock-picker { grid-area: picker }
+.sg-pupil-dock [data-pupil-prev] { grid-area: previous }
+.sg-pupil-dock [data-pupil-next] { grid-area: next }
+.sg-pupil-dock [data-pupil-save] { grid-area: save }
+.sg-pupil-dock :is(button, select) { min-block-size: 44px; max-inline-size: 100% }
+.sg-pupil-dock select { display: block; width: 100%; text-overflow: ellipsis }
+.sg-pupil-dock button { overflow-wrap: anywhere }
+.sg-pupil-dock button:disabled { opacity: .55; cursor: default }
+.sg-pupil-dock [data-pupil-save-status] { margin: .375rem .125rem 0; overflow-wrap: anywhere }
+.sg-pupil-dock [data-pupil-save-status]:empty { display: none }
+.sg-pupil-dock:not([hidden]) + [data-pupil-list] {
+    padding-block-end: calc(var(--sg-pupil-dock-height, 7rem) + .75rem);
+}
+[data-pupil-list] :is(button, input, select, textarea) {
+    scroll-margin-block-end: calc(var(--sg-pupil-dock-height, 0px) + .75rem);
+}
+@media (max-width: 1023px) {
+    .sg-pupil-dock { --sg-pupil-app-nav: calc(4rem + env(safe-area-inset-bottom, 0px)) }
+}
+@media (max-width: 34rem) {
+    .sg-pupil-dock-controls {
+        grid-template-areas: "picker picker picker" "previous next save";
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+/* Short landscape, magnification and an open software keyboard leave the dock in flow. */
+.sg-pupil-dock[data-dock-in-flow] {
+    position: static;
+    max-inline-size: none;
+    box-shadow: none;
+}
+.sg-pupil-dock[data-dock-in-flow] + [data-pupil-list] { padding-block-end: 0 }
+@media (max-height: 28rem) {
+    .sg-pupil-dock {
+        position: static;
+        max-inline-size: none;
+        box-shadow: none;
+    }
+    .sg-pupil-dock:not([hidden]) + [data-pupil-list] { padding-block-end: 0 }
+}
+
+/* This teacher page needs one mobile dock, not two fixed navigation rows. */
+body.sg-essay-review-focus .sg-app-main {
+    padding-block-end: calc(var(--sg-pupil-dock-height, 0px) + env(safe-area-inset-bottom, 0px));
+    scroll-padding-block-end: calc(var(--sg-pupil-dock-height, 0px) + max(.75rem, env(safe-area-inset-bottom, 0px)));
+}
+body.sg-essay-review-focus .sg-pupil-dock + [data-pupil-list] { padding-block-end: 0 }
+body.sg-essay-review-focus [data-pupil-list] :is(button, input, select, textarea) {
+    scroll-margin-block-end: .25rem;
+}
+@media (max-width: 1023px) {
+    body.sg-essay-review-focus .sg-app-bottomnav { display: none }
+    body.sg-essay-review-focus .sg-app-main {
+        box-sizing: border-box;
+        border-block-end: 0;
+    }
+    body.sg-essay-review-focus .sg-pupil-dock { --sg-pupil-app-nav: 0px }
+}
+@media (max-width: 639px) {
+    body.sg-essay-review-focus .sg-app-topbar [data-app-theme-toggle] {
+        display: inline-flex;
+        flex-shrink: 0;
+        justify-content: center;
+    }
+    body.sg-essay-review-focus .sg-app-topbar [data-app-theme-toggle] > span { display: none }
+}
+
+/* Align the dock in the work area when the existing 16rem sidebar is inline. */
+@media (min-width: 1024px) {
+    body.sg-essay-review-focus .sg-pupil-dock {
+        left: max(16.5rem, env(safe-area-inset-left, 0px));
+    }
+}
+
+/* Keep footer targets available even for a wide fine-pointer viewport. */
+body.sg-essay-review-focus .sg-app-main footer a.tap-44 {
+    display: inline-flex;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    align-items: center;
+    justify-content: center;
+}

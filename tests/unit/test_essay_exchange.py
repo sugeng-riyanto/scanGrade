@@ -614,10 +614,13 @@ def test_packet_photo_crud_and_autosave_keep_grade_and_verified_revision(app, mo
     assert request(teacher.essay_review_photos, photo_action="remove", photo_ref="new.png",
                    photo_revision=photos.revision({"path": "new.png"})).status_code == 302
     assert [p["path"] for p in photos.records(pupil["teacher_feedback"], -1)] == ["page1.png", "page3.png"]
-    monkeypatch.setattr(photos, "store", lambda *args: [{"path": "page4.png"}, {"path": "page5.png"}])
+    monkeypatch.setattr(photos, "store", lambda *args: [
+        {"path": "page4.png", "ocr_status": "draft", "transcript": "F = ma"},
+        {"path": "page5.png", "ocr_status": "language_unavailable", "transcript": ""},
+    ])
     response = request(teacher.essay_review_photos, photo_action="upload", accept="application/json",
                        photos=[(BytesIO(b"synthetic"), "page4.png"), (BytesIO(b"synthetic"), "page5.png")])
-    assert response.status_code == 200 and response.json == {"saved": 2, "total": 4}
+    assert response.status_code == 200 and response.json == {"saved": 2, "total": 4, "ocr_drafts": 1}
     assert "no-store" in response.headers["Cache-Control"]
     assert [p["path"] for p in photos.records(pupil["teacher_feedback"], -1)] == [
         "page1.png", "page3.png", "page4.png", "page5.png"]
