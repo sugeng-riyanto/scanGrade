@@ -15,6 +15,8 @@
         const list = form.querySelector('[data-photo-pending]');
         const selection = form.querySelector('[data-photo-selection-status]');
         const badge = form.querySelector('[data-photo-saved]');
+        const savedNumber = form.querySelector('[data-photo-saved-number]');
+        const refresh = form.querySelector('[data-photo-refresh]');
         const status = form.querySelector('[data-file-status]');
         const upload = form.querySelector('[data-photo-stay], [name="photo_action"][value="upload"]:not([data-photo-next])');
         const next = form.querySelector('[data-photo-next]');
@@ -29,6 +31,16 @@
         let busy = false, unknown = false;
         queues.push(() => busy || pages.length > 0);
         form.dataset.photoQueueReady = '1';
+        function canReload() {
+            return !pending() && form.dispatchEvent(new Event('essay-photo-before-reload', {
+                bubbles: true, cancelable: true
+            }));
+        }
+        if (refresh) refresh.addEventListener('click', () => {
+            if (canReload()) window.location.reload();
+            else show(status, 'success', t('Foto tersimpan. Selesaikan perubahan lain dulu.',
+                'Photos saved. Finish your other changes first.'));
+        });
         function render(note = '') {
             list.replaceChildren();
             pages.forEach((page, index) => {
@@ -98,9 +110,15 @@
                 if (res.ok && data?.saved === count && Number.isInteger(data.total) && data.total >= count && data.total <= 6) {
                     saved = data.total;
                     for (const {url} of pages.splice(0)) URL.revokeObjectURL(url);
-                    badge.textContent = saved + ' / 6 ' + t('tersimpan','saved');
+                    form.dataset.savedCount = String(saved);
+                    if (savedNumber) savedNumber.textContent = String(saved);
+                    else badge.textContent = saved + ' / 6 ' + t('tersimpan','saved');
                     show(status, 'success', t('Foto tersimpan.', 'Photos saved.'));
                     reload = true;
+                } else if (data?.error && res.status === 409) {
+                    unknown = true;
+                    show(status, 'error', t('Unggahan ini belum tersimpan karena daftar berubah. Periksa daftar setelah muat ulang.',
+                        'This upload was not saved because the list changed. Reload to check the list.'));
                 } else if (data?.error && [400, 413, 422].includes(res.status)) {
                     show(status, 'error', data.error);
                 } else throw new Error('Unconfirmed upload');
@@ -112,8 +130,10 @@
                 busy = false; render();
             }
             if (!reload) return;
-            if (pending() || !form.dispatchEvent(new Event('essay-photo-before-reload', {bubbles: true, cancelable: true}))) {
-                show(status, 'success', t('Foto tersimpan. Selesaikan perubahan lain sebelum memuat ulang atau berpindah.', 'Photos saved. Finish other edits before refreshing or switching pupils.'));
+            if (!canReload()) {
+                if (refresh) refresh.hidden = false;
+                show(status, 'success', t('Foto tersimpan. Selesaikan perubahan lain, lalu muat ulang untuk melihat atau mengelola foto baru.',
+                    'Photos saved. Finish other edits, then reload to view or manage the new photos.'));
                 return;
             }
             if (advance) history.replaceState(history.state, '', '#' + nextCard.id);

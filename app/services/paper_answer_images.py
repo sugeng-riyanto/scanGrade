@@ -142,6 +142,23 @@ def records(feedback, index):
     return [item for item in images if isinstance(item, dict)] if isinstance(images, list) else []
 
 
+def scope_counts(feedback, indexes):
+    """Count persisted references separately for the whole packet and questions."""
+    scopes = (PAPER_PACKET, *tuple(indexes))
+    counts = {}
+    for index in scopes:
+        size = len(records(feedback, index))
+        if size:
+            counts[index] = size
+    return counts
+
+
+def scope_revision(photos):
+    """Bind a bulk operation to all the photos and their current order."""
+    serialized = json.dumps(photos, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return sha256(serialized.encode("utf-8")).hexdigest()
+
+
 def store(supabase, exam, submission_id, index, files, choice="subject"):
     if not 1 <= len(files) <= MAX_IMAGES:
         raise ValueError("Pilih 1–6 foto.")
