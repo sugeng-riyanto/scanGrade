@@ -8,11 +8,12 @@ const nav = '<nav class="sg-pupil-dock" data-pupil-navigation hidden>' +
 const panel = id => '<article id="paper-' + id + '" data-pupil-card><textarea></textarea></article>';
 const {window: w} = new JSDOM('<style>.sg-pupil-dock {position:fixed} ' +
     '.sg-pupil-dock[data-dock-in-flow] {position:static}</style><nav class="sg-app-bottomnav"></nav>' +
-    nav + '<div data-pupil-list>' + panel('a') + panel('b') + '</div>',
+    '<main class="sg-app-main">' + nav + '<div data-pupil-list>' + panel('a') + panel('b') + '</div><footer><a href="/privacy">Privacy</a></footer></main>',
     {url: 'https://scan.example.invalid/essay-review#paper-b', runScripts: 'outside-only'});
 const doc = w.document;
 const dock = doc.querySelector('[data-pupil-navigation]');
-const list = doc.querySelector('[data-pupil-list]');
+const scrollArea = doc.querySelector('.sg-app-main');
+const footerLink = doc.querySelector('footer a');
 const appNav = doc.querySelector('.sg-app-bottomnav');
 const [a, b] = doc.querySelectorAll('[data-pupil-card]');
 const prev = doc.querySelector('[data-pupil-prev]');
@@ -41,7 +42,13 @@ try {
     assert.equal(next.disabled, true);
     assert.equal(doc.querySelector('[data-pupil-save]').disabled, true, 'no save without editable pupil form');
     assert.equal(dock.style.getPropertyValue('--sg-pupil-app-nav'), '64px');
-    assert.equal(list.style.getPropertyValue('--sg-pupil-dock-height'), '106px');
+    assert.equal(scrollArea.style.getPropertyValue('--sg-pupil-dock-height'), '106px');
+    assert.equal(footerLink.getAttribute('href'), '/privacy');
+    assert.equal(footerLink.hidden, false);
+    appHeight = 0; // Focus CSS suppresses the global mobile bar before the dock measures.
+    change();
+    assert.equal(dock.style.getPropertyValue('--sg-pupil-app-nav'), '0px');
+    assert.equal(scrollArea.style.getPropertyValue('--sg-pupil-dock-height'), '106px');
     w.history.replaceState(null, '', '#grading-package');
     w.dispatchEvent(new w.Event('hashchange'));
     assert.equal(chooser.selectedIndex, 1, 'section shortcut does not select another pupil');
@@ -50,7 +57,7 @@ try {
     viewport.height = 460;
     change();
     assert.equal(dock.hasAttribute('data-dock-in-flow'), true);
-    assert.equal(list.style.getPropertyValue('--sg-pupil-dock-height'), '0px');
+    assert.equal(scrollArea.style.getPropertyValue('--sg-pupil-dock-height'), '0px');
     viewport.height = 780;
     change();
     assert.equal(dock.hasAttribute('data-dock-in-flow'), false);
@@ -65,7 +72,7 @@ try {
     change();
     assert.equal(dock.hasAttribute('data-dock-in-flow'), false);
     assert.equal(dock.style.getPropertyValue('--sg-pupil-app-nav'), '0px');
-    assert.equal(list.style.getPropertyValue('--sg-pupil-dock-height'), '64px');
+    assert.equal(scrollArea.style.getPropertyValue('--sg-pupil-dock-height'), '64px');
 
     prev.click();
     assert.equal(chooser.selectedIndex, 0);

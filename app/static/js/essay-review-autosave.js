@@ -196,7 +196,7 @@
         jump(true);
         navigation.hidden = false;
 
-        const list = document.querySelector('[data-pupil-list]');
+        const scrollArea = navigation.closest('.sg-app-main') || document.querySelector('[data-pupil-list]');
         const appNav = document.querySelector('.sg-app-bottomnav');
         const viewport = window.visualViewport;
         const pointer = window.matchMedia('(pointer: coarse)');
@@ -217,7 +217,7 @@
             }
             const height = getComputedStyle(navigation).position === 'fixed'
                 ? Math.ceil(navigation.getBoundingClientRect().height) : 0;
-            list?.style.setProperty('--sg-pupil-dock-height', height + 'px');
+            scrollArea?.style.setProperty('--sg-pupil-dock-height', height + 'px');
         };
         window.addEventListener('resize', syncDock);
         viewport?.addEventListener('resize', syncDock);

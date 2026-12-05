@@ -131,3 +131,29 @@
     }
     .sg-pupil-dock:not([hidden]) + [data-pupil-list] { padding-block-end: 0 }
 }
+
+/* This teacher page needs one mobile dock, not two fixed navigation rows. */
+body.sg-essay-review-focus .sg-app-main {
+    padding-block-end: calc(var(--sg-pupil-dock-height, 0px) + env(safe-area-inset-bottom, 0px));
+    scroll-padding-block-end: calc(var(--sg-pupil-dock-height, 0px) + max(.75rem, env(safe-area-inset-bottom, 0px)));
+}
+body.sg-essay-review-focus .sg-pupil-dock + [data-pupil-list] { padding-block-end: 0 }
+body.sg-essay-review-focus [data-pupil-list] :is(button, input, select, textarea) {
+    scroll-margin-block-end: .25rem;
+}
+@media (max-width: 1023px) {
+    body.sg-essay-review-focus .sg-app-bottomnav { display: none }
+    body.sg-essay-review-focus .sg-app-main {
+        box-sizing: border-box;
+        border-block-end: 0;
+    }
+    body.sg-essay-review-focus .sg-pupil-dock { --sg-pupil-app-nav: 0px }
+}
+@media (max-width: 639px) {
+    body.sg-essay-review-focus .sg-app-topbar [data-app-theme-toggle] {
+        display: inline-flex;
+        flex-shrink: 0;
+        justify-content: center;
+    }
+    body.sg-essay-review-focus .sg-app-topbar [data-app-theme-toggle] > span { display: none }
+}
