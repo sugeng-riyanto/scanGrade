@@ -4,6 +4,16 @@
   data-model="{{ url_for('static', filename='vendor/scanmeet-segmenter/0.10.21/selfie_segmenter_landscape.tflite') }}">
   <summary x-text="t('Atur latar kamera','Set camera background')"></summary>
   <p class="sm-camera-note" x-text="t('Pratinjau hanya terlihat oleh Anda. Gambar dan video pilihan tidak diunggah.','Only you can see the preview. Selected images and video are not uploaded.')"></p>
+  <p class="sm-camera-note" x-text="t('Saran: 1280 × 720 px (16:9), JPG atau WebP, sekitar 2 MB atau kurang. Untuk video: MP4 720p tanpa audio, 10–15 detik.','Recommended: 1280 × 720 px (16:9), JPG or WebP, around 2 MB or less. For video: muted 720p MP4, 10–15 seconds.')"></p>
+  <details class="sm-camera-prompt">
+    <summary x-text="t('Prompt untuk membuat latar','Prompt for generating a background')"></summary>
+    <label><span class="sr-only" x-text="t('Prompt latar kamera','Camera background prompt')"></span>
+      <textarea rows="4" readonly data-bg-prompt
+        :value="t('Buat latar rapat sekolah profesional 16:9, 1280 × 720 piksel. Ruang belajar modern dengan cahaya lembut, warna netral, tengah kosong dan tenang untuk wajah pembicara, dekorasi sederhana di tepi. Tanpa teks, logo, orang, wajah, atau informasi siswa. Gambar JPG atau WebP.','Create a professional 16:9 school meeting backdrop, 1280 × 720 pixels. A modern study room, soft lighting, neutral colors, an uncluttered center for the speaker, and simple decor at the sides. No text, logos, people, faces, or student information. JPG or WebP.')"></textarea>
+    </label>
+    <button type="button" data-bg-copy-prompt x-text="t('Salin prompt','Copy prompt')"></button>
+    <p class="sm-camera-note" data-bg-prompt-status role="status" aria-live="polite"></p>
+  </details>
   <div class="sm-camera-fields">
     <label><span x-text="t('Pilih latar','Background')"></span>
       <select data-bg-selection>
@@ -18,7 +28,7 @@
         <option value="file" x-text="t('Gambar atau video sendiri','My image or video')"></option>
       </select>
     </label>
-    <label data-bg-file-label hidden><span x-text="t('Gambar atau video, maks. 20 MB','Image or video, up to 20 MB')"></span>
+    <label data-bg-file-label hidden><span x-text="t('Gambar atau video, maksimal 20 MB. Video hingga 30 detik dan 1080p.','Image or video up to 20 MB. Video up to 30 seconds and 1080p.')"></span>
       <input type="file" data-bg-file accept="image/png,image/jpeg,image/webp,video/mp4,video/webm">
     </label>
     <label class="sm-camera-green"><input type="checkbox" data-bg-green>

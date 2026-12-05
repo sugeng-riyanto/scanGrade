@@ -211,6 +211,18 @@
     const toggle=root.querySelector('[data-sm-bg-toggle]');
     const local=(a,b)=>(document.documentElement.lang||'id').startsWith('en')?b:a;
     const say=(a,b)=>{find('status').textContent=local(a,b);};
+    find('copy-prompt')?.addEventListener('click', async () => {
+      const field = find('prompt'), feedback = find('prompt-status');
+      if (!field?.value || !feedback) return;
+      try {
+        await navigator.clipboard.writeText(field.value);
+        feedback.textContent = local('Prompt disalin.', 'Prompt copied.');
+      } catch (_) {
+        field.focus();
+        field.select();
+        feedback.textContent = local('Prompt dipilih. Salin dengan menu perangkat.', 'Prompt selected. Copy it with your device menu.');
+      }
+    });
     const blocked=[find('selection'),find('green'),find('file'),find('preview'),find('reset')];
     let preview, previewRaw, generation=0, inUse=false, busy=false;
     const show=()=>{
