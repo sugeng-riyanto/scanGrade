@@ -16,19 +16,11 @@ scanmeet_bp.register_blueprint(archives_bp)
 REQUEST_ROLES = {"guru", "principal", "vice_principal", "admin_sekolah", "super_admin"}
 
 
-@scanmeet_bp.get("")
-@login_required
-def home():
-    return _offers(open_hub=True)
-
-
+@scanmeet_bp.get("", endpoint="home")
 @scanmeet_bp.get("/packages")
 @login_required
 def offers():
-    return _offers()
-
-
-def _offers(*, open_hub=False):
+    open_hub = request.endpoint == "scanmeet.home"
     role = g.get("user_role")
     if open_hub and class_rooms_enabled() and role == PLATFORM_ADMIN:
         return redirect(url_for("scanmeet.rooms.index"))
