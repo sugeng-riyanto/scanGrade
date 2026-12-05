@@ -98,9 +98,47 @@ def test_controls_use_current_essay_writer_and_are_local():
     assert "insertStemDraft(i, notation)" in partial
     assert "qKind(i) === 'essay'" in partial
     assert partial.count("<canvas ") == 1
-    assert "if (insertStemDraft(i, notation)) inserted = true" in partial
+    assert "insertStemAnnotation(i, notation)" in partial
+    assert "data-stem-auto-detect" in partial and 'sgStemInk({ auto: false })' in partial
+    assert partial.index("data-stem-annotation-draft") < partial.index("data-stem-draft-controls")
     assert "recognitionTimer !== null || pointer !== null" in partial
     assert "this.currentQ !== i" in form
     assert "this.onTextBoxInput(i);" in form
-    assert "escaped.textContent = text;" in form
+    assert "escaped.append(document.createTextNode(line));" in form
     assert "fetch(" not in JS.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_multiline_auto_detect_is_opt_in_and_keeps_each_row():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {component, transcribe} = require(process.argv[1]);
+    const top = [[[.1,.12],[.26,.12]]];
+    const middle = [[[.1,.45],[.22,.45]],[[.1,.50],[.22,.50]]];
+    const bottom = [[[.2,.77],[.2,.91]]];
+    const strokes = [...bottom, ...top, ...middle]; // handwriting order can differ from page order
+    assert.deepEqual(transcribe(strokes, 'multiline'), {first:'−\n=\n1',second:''});
+    assert.equal(transcribe([...bottom,...top], 'multiline').first, '−\n1');
+    assert.equal(transcribe([[[.1,.30],[.12,.39]]], 'multiline').first, '□\n□');
+
+    const state = component({auto:false});
+    state.structure = 'multiline';
+    state.strokes = strokes;
+    state.guessInk();
+    assert.equal(state.draft,'');
+    assert.equal(state.recognitionTimer,null);
+    state.toggleAutoDetect();
+    assert.equal(state.notation,'−\n=\n1');
+    assert.equal(state.inserted,false);
+    state.editDraft();
+    state.draft = '2H₂ + O₂ → 2H₂O\nΔH < 0';
+    state.guessInk();
+    assert.equal(state.notation,'2H₂ + O₂ → 2H₂O\nΔH < 0');
+    state.recognitionTimer = setTimeout(() => { throw Error('paused recognition ran'); }, 10);
+    state.toggleAutoDetect();
+    assert.equal(state.recognitionTimer,null);
+    assert.equal(state.notation,'2H₂ + O₂ → 2H₂O\nΔH < 0');
+    state.draft = '2H₂ + □\nΔH < 0';
+    assert.equal(state.notation,'');
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)
