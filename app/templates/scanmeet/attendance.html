@@ -96,12 +96,12 @@
     </section>
     {% if can_copy_private_attendance|default(false) %}
     <section class="sma-panel sma-link-panel" aria-labelledby="sma-link-private">
-      <h2 id="sma-link-private">Tautan privat <small>Default</small></h2>
-      <p>Orang yang menerima tautan tetap harus masuk dan punya izin. Salin tautan tidak memberi akses baru.</p>
-      <label for="sma-private-url">Tautan laporan lengkap</label>
+      <h2 id="sma-link-private"><span x-text="t('Tautan privat','Private link')"></span> <small x-text="t('Default','Default')"></small></h2>
+      <p x-text="t('Orang yang menerima tautan tetap harus masuk dan punya izin. Salin tautan tidak memberi akses baru.','Recipients still need to sign in and have permission. Copying the link does not grant access.')"></p>
+      <label for="sma-private-url" x-text="t('Tautan laporan lengkap','Full report link')"></label>
       <div class="sma-actions">
         <input id="sma-private-url" data-sm-copy-value readonly value="{{ url_for('scanmeet_attendance.detail', room_id=room.id) }}">
-        <button type="button" data-sm-copy="sma-private-url">Salin tautan privat</button>
+        <button type="button" data-sm-copy="sma-private-url" x-text="t('Salin tautan privat','Copy private link')"></button>
       </div>
       <p role="status" data-sm-copy-status></p>
     </section>
@@ -134,20 +134,23 @@
     {% endif %}
     {% if can_manage_public_attendance|default(false) %}
     <section class="sma-panel sma-link-panel" aria-labelledby="sma-link-public">
-      <h2 id="sma-link-public">Ringkasan publik <small>Opsional</small></h2>
-      <p>Siapa pun yang punya tautan dapat melihat kisaran jumlah peserta terhubung, tanpa nama, judul rapat, atau rincian. Minimal 5 peserta. Tautan berlaku paling lama 7 hari dan dapat dicabut. Ringkasan dapat diunduh. Unduhan XLSX dan PDF lengkap tetap privat.</p>
+      <h2 id="sma-link-public"><span x-text="t('Ringkasan publik','Public summary')"></span> <small x-text="t('Opsional','Optional')"></small></h2>
+      <p x-text="t('Siapa pun yang punya tautan dapat melihat kisaran jumlah peserta terhubung, tanpa nama, judul rapat, atau rincian. Minimal 5 peserta. Tautan berlaku paling lama 7 hari dan dapat dicabut. Ringkasan dapat diunduh. Unduhan XLSX dan PDF lengkap tetap privat.','Anyone with the link can see a range of connected participants, without names, a meeting title, or details. At least 5 participants are required. The link expires after at most 7 days and can be revoked. The summary can be downloaded. Full XLSX and PDF exports remain private.')"></p>
       {% if public_attendance_expires %}
-      <p><strong>Tautan aktif</strong> hingga {{ public_attendance_expires }} WIB. Membuat ulang menonaktifkan tautan lama.</p>
+      <p><strong x-text="t('Tautan aktif','Active link')"></strong> <span x-text="t('hingga','until')"></span> {{ public_attendance_expires }} WIB. <span x-text="t('Membuat ulang menonaktifkan tautan lama.','Generating a new link disables the old one.')"></span></p>
       <form method="post" action="{{ url_for('scanmeet_attendance.public_link_revoke', room_id=room.id) }}" class="sma-actions">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-        <button type="submit">Cabut tautan publik</button>
+        <button type="submit" x-text="t('Cabut tautan publik','Revoke public link')"></button>
       </form>
       {% endif %}
       <form method="post" action="{{ url_for('scanmeet_attendance.public_link_create', room_id=room.id) }}" class="sma-link-consent">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <label><input type="checkbox" name="public_confirmation" value="yes" required>
-          Saya memahami bahwa ringkasan akan dapat dibuka tanpa login.</label>
-        <button type="submit">{{ 'Buat ulang tautan publik' if public_attendance_expires else 'Buat tautan publik' }}</button>
+          <span x-text="t('Saya memahami bahwa ringkasan akan dapat dibuka tanpa login.','I understand the summary can be opened without signing in.')"></span></label>
+        <button type="submit">
+          {% if public_attendance_expires %}<span x-text="t('Buat ulang tautan publik','Generate a new public link')"></span>
+          {% else %}<span x-text="t('Buat tautan publik','Create public link')"></span>{% endif %}
+        </button>
       </form>
     </section>
     {% endif %}

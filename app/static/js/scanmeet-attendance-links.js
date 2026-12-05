@@ -1,4 +1,5 @@
 (() => {
+  const copyLabels = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
   document.querySelectorAll('[data-sm-copy-value]').forEach(field => {
     field.value = new URL(field.value, window.location.origin).href;
   });
@@ -9,11 +10,11 @@
       if (!field || !status) return;
       try {
         await navigator.clipboard.writeText(field.value);
-        status.textContent = 'Tautan disalin.';
+        status.textContent = copyLabels('Tautan disalin.', 'Link copied.');
       } catch {
         field.focus();
         field.select();
-        status.textContent = 'Silakan salin tautan yang dipilih.';
+        status.textContent = copyLabels('Silakan salin tautan yang dipilih.', 'Copy the selected link.');
       }
     });
   });
