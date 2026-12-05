@@ -223,8 +223,15 @@ class TestTheGraph:
     def test_the_keypad_has_the_cambridge_functions(self):
         text = page_text()
         for key in ("sin", "cos", "tan", "asin", "acos", "atan", "log", "ln",
-                    "nCr", "nPr", "sqrt", "cbrt", "abs"):
+                    "sqrt", "cbrt", "abs"):
             assert "calcSciFunc('%s')" % key in text, key
+        for key in ("nPr", "nCr"):
+            assert "calcPermutation('%s')" % key in text
+        assert "startFloatingDrag('calc', $event)" in text
+        panel = text.split("<!-- Scientific calculator:", 1)[1].split("<!-- Graphing calculator.", 1)[0]
+        assert "antiCheat.allow_calculator" in panel
+        assert "casio" not in panel.lower()
+        assert "<mfrac>" in panel and "calcToggleFraction()" in panel
         for literal in ("calcInsert('10^')", "calcInsert('e^')", "calcInsert('^2')",
                         "calcInsert('!')", "calcInsert('%')", "calcConstant('ans')"):
             assert literal in text, literal
@@ -285,6 +292,21 @@ class TestTheCalculatorEvaluates:
         values = self.run_cases(api, ["log(100)", "ln(e)", "5!", "nCr(5,2)", "nPr(5,2)",
                                       "√(16)", "∛(27)", "10^2", "e^0", "50%", "3^2"])
         assert values == pytest.approx([2, 1, 120, 10, 20, 4, 3, 100, 1, 0.5, 9])
+
+    def test_scientific_numbers_and_domains(self, api):
+        assert self.run_cases(api, ["1e-7×5", "1.2.3", "tan(90)", "999999999!"]) == [5e-7, None, None, None]
+
+    def test_fraction_is_exact_not_decimal_guess(self):
+        source = method_source(page_text(), "calcRational")
+        script = "const calc={" + source + "}; console.log(JSON.stringify([calc.calcRational('1/3+1/6'),calc.calcRational('0.1÷0.3'),calc.calcRational('sqrt(3)/2'),calc.calcRational('1/0')]));"
+        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=10, check=True)
+        assert json.loads(proc.stdout) == [["1", "2"], ["1", "3"], None, None]
+
+    def test_surd_is_exact_and_rationalizes_the_denominator(self):
+        source = method_source(page_text(), "calcExactSurd")
+        script = "const c={" + source + "}; console.log(JSON.stringify([c.calcExactSurd('2sqrt(3)/3+6/(3sqrt(3))'),c.calcExactSurd('sqrt(12)'),c.calcExactSurd('sqrt(3)+sqrt(2)')]));"
+        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=10, check=True)
+        assert json.loads(proc.stdout) == [["4","3","3"],["2","1","3"],None]
 
     def test_ans_is_the_last_answer(self, api):
         text = page_text()
