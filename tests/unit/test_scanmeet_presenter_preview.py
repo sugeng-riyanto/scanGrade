@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from test_scanmeet_room_workspace import ROOT, render_room
+from tests.unit.test_scanmeet_room_workspace import ROOT, render_room
 
 
 @pytest.mark.parametrize("role", ["host", "cohost", "participant"])
