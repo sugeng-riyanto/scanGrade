@@ -1,8 +1,11 @@
 """Check the lesson dock on the same Jinja room used by the authenticated route."""
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
 from jinja2 import DictLoader, Environment, select_autoescape
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,7 +40,7 @@ def render_room(role, connected=True, collaboration_on=True):
     )
 
 
-def test_essential_controls_are_single_inside_fullscreen_region_and_before_material():
+def test_essential_controls_are_single_and_before_material():
     html = render_room("host")
     view = html.index("data-sm-view>")
     dock = html.index("data-sm-lesson-dock")
@@ -72,3 +75,24 @@ def test_collaboration_controls_respect_existing_flag():
     disabled = render_room("host", collaboration_on=False)
     assert 'data-sm-toggle="chat"' in enabled and 'data-sm-toggle="files"' in enabled
     assert 'data-sm-toggle="chat"' not in disabled and 'data-sm-toggle="files"' not in disabled
+
+
+def test_clean_target_has_no_presenter_controls_label_or_exit():
+    html = render_room("host")
+    target = html.split('<div id="sm-shared-material"', 1)[1].split("</div>", 1)[0]
+    assert "data-sm-share-media" in target
+    for marker in ("data-sm-lesson-dock", "data-sm-clean-close", "data-sm-share-caption",
+                   "data-sm-toggle", "data-sm-call-mic", "data-sm-leave"):
+        assert marker not in target
+    assert 'aria-controls="sm-shared-material"' in html
+    assert 'data-sm-clean-close' in html
+
+
+@pytest.mark.skipif(not shutil.which("node") or not (ROOT / "node_modules/jsdom").is_dir(),
+                    reason="Node.js and jsdom required")
+def test_clean_fullscreen_runtime_keeps_media_and_restores_focus():
+    subprocess.run(
+        ["node", str(ROOT / "tests/js/scanmeet-clean-share.cjs"),
+         str(ROOT / "app/static/js/scanmeet-call.js")],
+        input=render_room("host"), text=True, timeout=15, check=True, cwd=ROOT,
+    )
