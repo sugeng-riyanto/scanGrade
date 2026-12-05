@@ -41,3 +41,42 @@ def test_xlsx_and_pdf_render_and_names_cannot_create_spreadsheet_formulas():
     assert sheet["C4"].value == "04/12/2026 07:00:00"
     assert attend.export_pdf("Rapat & <Contoh>", rows).read().startswith(b"%PDF-")
     assert attend.export_pdf("Rapat kosong", []).read().startswith(b"%PDF-")
+
+
+def test_charts_count_overlapping_connections_once_and_never_impute_open_time():
+    events = [
+        ev("a", "1", "participant_joined", 0), ev("a", "1", "participant_left", 9),
+        ev("a", "2", "participant_joined", 6), ev("a", "2", "participant_left", 13),
+        ev("b", "3", "participant_joined", 4), ev("b", "3", "participant_left", 12),
+        ev("c", "4", "participant_joined", 5), ev(None, None, "room_finished", 18),
+    ]
+    rows = attend.derive_attendance(events, {"a": "Guru", "b": "Murid", "c": "Parsial"})
+    room = {"started_at": WHEN, "ended_at": WHEN + timedelta(minutes=18), "status": "ended"}
+    visuals = attend.report_visuals(rows, room)
+    assert visuals["participants"] == 3 and visuals["peak"] == 2
+    assert visuals["partial"] == 1 and visuals["unclosed"] is None
+    assert rows[0]["minutes"] == 13 and len(visuals["timeline"][0]["segments"]) == 1
+    assert visuals["timeline"][-1]["segments"] == []
+    assert all(bin["count"] <= 2 for bin in visuals["bins"])
+
+
+def test_unclosed_connection_is_not_confirmed_presence_and_missing_window_is_safe():
+    rows = attend.derive_attendance([ev("p", "1", "participant_joined", 1)], {})
+    end = WHEN + timedelta(minutes=15)
+    room = {"started_at": WHEN, "expires_at": end, "status": "active"}
+    visuals = attend.report_visuals(rows, room, now=WHEN+timedelta(minutes=5))
+    assert visuals["unclosed"] == 1 and visuals["peak"] is None and not visuals["bins"]
+    assert rows[0]["minutes"] is None
+    assert attend.report_visuals(rows, {})["timeline"] == []
+
+
+def test_export_charts_and_timeline_keep_formula_like_names_as_text():
+    rows = attend.derive_attendance([
+        ev("p", "PA_X", "participant_joined", 2), ev("p", "PA_X", "participant_left", 8),
+    ], {"p": "=test"})
+    view = attend.report_visuals(rows, {"started_at": WHEN, "ended_at": WHEN + timedelta(minutes=10), "status": "ended"})
+    wb = load_workbook(attend.export_xlsx("Kelas", rows, visuals=view))
+    assert wb["Linimasa"]["A2"].data_type == "s" and wb["Linimasa"]["A2"].value == "=test"
+    assert wb["Linimasa"]["D2"].value == 6
+    assert len(wb["Grafik koneksi"]._charts) == 1
+    assert attend.export_pdf("Rapat & Kelas", rows, visuals=view).read().startswith(b"%PDF-")
