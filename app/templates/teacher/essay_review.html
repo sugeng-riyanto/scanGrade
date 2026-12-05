@@ -300,6 +300,16 @@
                         </details>
                         {% endif %}
                     </form>
+                    {% if entry.has_photo_backup|default(false) %}
+                    <aside class="rounded-xl border p-3 my-2 text-sm" aria-labelledby="backup-title-{{ paper.id }}">
+                        <h4 id="backup-title-{{ paper.id }}" class="font-bold"
+                            x-text="t('Cadangan foto murid','Pupil photo backup')">{{ 'Cadangan foto murid' if server_id else 'Pupil photo backup' }}</h4>
+                        <p x-text="t('Unduh cadangan sebelum foto dihapus. Simpan ZIP di perangkat yang disetujui sekolah, bukan di layanan AI.','Download a backup before deleting photos. Save the ZIP on a school-approved device, not to an AI service.')">{{ 'Unduh cadangan sebelum foto dihapus. Simpan ZIP di perangkat yang disetujui sekolah, bukan di layanan AI.' if server_id else 'Download a backup before deleting photos. Save the ZIP on a school-approved device, not to an AI service.' }}</p>
+                        <a class="tap-44 inline-flex items-center font-bold underline"
+                           href="{{ url_for('teacher.essay_review_photo_backup', exam_id=exam.id, submission_id=paper.id, class_id=selected.id) }}"
+                           x-text="t('Unduh ZIP cadangan','Download backup ZIP')">{{ 'Unduh ZIP cadangan' if server_id else 'Download backup ZIP' }}</a>
+                    </aside>
+                    {% endif %}
                     {% if entry.photos|default([]) %}
                     <details class="rounded-xl border px-3 my-2" data-photo-annotation>
                          <summary class="tap-44 py-2 font-bold cursor-pointer"
