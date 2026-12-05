@@ -471,7 +471,7 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
 
 .sg-calc {width:min(22rem,calc(100vw - 16px));max-height:calc(100dvh - 10px);overflow:auto;background:#20282d;color:#f3f6f9;border:2px solid #66737e;border-radius:1.1rem;box-shadow:0 12px 36px #0b122666}
 .sg-calc-top {display:flex;align-items:center;justify-content:space-between;gap:.25rem;padding:0 .3rem;background:#26313a;font-size:.8rem;font-weight:800}
-.sg-calc-top button {color:#fff;touch-action:none}
+.sg-calc-top button {color:var(--on-chrome);touch-action:none}
 .sg-calc-keys {padding:.45rem}
 .sg-calc-display {min-height:72px;background:#dce9ce;color:#152518;border:2px solid #73856c;border-radius:.4rem;padding:.3rem .55rem;text-align:right;margin-bottom:.4rem}
 .sg-calc-display input {display:block;width:100%;height:44px;min-height:44px;padding:0 .2rem;background:transparent;text-align:right;font:700 1rem monospace;color:#152518}
@@ -482,16 +482,16 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
 .sg-calc-grid {display:grid;gap:3px;margin:.3rem 0}
 .sg-calc-six {grid-template-columns:repeat(6,minmax(0,1fr))}
 .sg-calc-five {grid-template-columns:repeat(5,minmax(0,1fr))}
-.sg-calc-grid button {min-width:0;height:auto;position:relative;padding:2px;color:#fff;background:#303b45;border:1px solid #586674;border-radius:.35rem;font-size:.77rem;font-weight:750}
+.sg-calc-grid button {min-width:0;height:auto;position:relative;padding:2px;color:var(--on-chrome);background:#303b45;border:1px solid #586674;border-radius:.35rem;font-size:.77rem;font-weight:750}
 .sg-calc-five button {background:#48555e;font-size:.97rem}
 .sg-calc-grid button:hover,.sg-calc-grid button[aria-pressed=true] {background:#435c71}
-.sg-calc-grid button:focus-visible,.sg-calc-top button:focus-visible {outline:2px solid #fff;outline-offset:-2px}
+.sg-calc-grid button:focus-visible,.sg-calc-top button:focus-visible {outline:2px solid var(--on-chrome);outline-offset:-2px}
 .sg-calc-grid button small {display:flex;min-height:.7rem;justify-content:center;gap:.2rem;font-size:.62rem;color:#ffde79}
 .sg-calc-grid button small i,.sg-calc-alpha {color:#ffd0dd}
 .sg-calc-shift {color:#ffde79}
-.sg-calc-five .sg-calc-clear {background:#477337;color:#fff}
+.sg-calc-five .sg-calc-clear {background:#477337;color:var(--on-chrome)}
 .sg-calc-menu,.sg-calc-actions {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}
-.sg-calc-menu button,.sg-calc-actions button,.sg-calc-data button {min-height:44px;padding:0 .45rem;border-radius:.35rem;background:#344454;color:#fff}
+.sg-calc-menu button,.sg-calc-actions button,.sg-calc-data button {min-height:44px;padding:0 .45rem;border-radius:.35rem;background:#344454;color:var(--on-chrome)}
 .sg-calc-data {display:grid;gap:.3rem;font-size:.82rem}
 .sg-calc-data label {display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
 .sg-calc-data input,.sg-calc-data textarea {min-height:44px;width:100%;background:#f0f4f8;color:#152337;padding:.2rem .4rem;border-radius:.3rem}
@@ -1007,7 +1007,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                 <label><span x-text="t('Satu variabel; pisahkan angka dengan spasi','One variable; separate numbers with spaces')"></span>
                     <textarea maxlength="500" x-model="calcStatInput" rows="2"></textarea></label>
                 <button type="button" @click="calcRunStat()" x-text="t('Hitung statistik','Calculate statistics')"></button>
-                <output x-text="calcStatOutput"></output>
+                <output x-text="calcStatError ? t('Periksa data angka','Check your numbers') : calcStatOutput"></output>
             </div>
             <div x-show="calcMode === 'TABLE'" class="sg-calc-data">
                 <label>f(x) <input type="text" maxlength="100" x-model="calcTableExpr"></label>
@@ -1015,7 +1015,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                 <label><span x-text="t('Akhir','End')"></span> <input type="number" x-model="calcTableEnd"></label>
                 <label><span x-text="t('Langkah','Step')"></span> <input type="number" min="0" x-model="calcTableStep"></label>
                 <button type="button" @click="calcRunTable()" x-text="t('Buat tabel','Generate table')"></button>
-                <output class="sg-calc-table-result" x-text="calcTableOutput"></output>
+                <output class="sg-calc-table-result" x-text="calcTableError ? t('Periksa rentang (maks. 32 baris)','Check the range (32 rows max)') : calcTableOutput"></output>
             </div>
             <div x-show="calcMode === 'COMP'">
                 <div class="sg-calc-grid sg-calc-six">
@@ -3565,9 +3565,9 @@ function examApp(duration, totalQ) {
         calcAngleMode: 'DEG',
         calcMode: 'COMP', calcShift: false, calcAlpha: false, calcMenu: '',
         calcReplayIndex: -1, calcFraction: null, calcSurd: null, calcCursorPosition: null,
-        calcStatInput: '', calcStatOutput: '', calcVars: {},
+        calcStatInput: '', calcStatOutput: '', calcStatError: false, calcVars: {},
         calcStoreNext: false, calcTableExpr: 'x^2', calcTableOutput: '',
-        calcTableStart: 0, calcTableEnd: 5, calcTableStep: 1,
+        calcTableStart: 0, calcTableEnd: 5, calcTableStep: 1, calcTableError: false,
         calcMemVal: 0,
         calcHasMem: false,
         calcAns: 0,
@@ -7485,9 +7485,10 @@ function examApp(duration, totalQ) {
             const items = this.calcStatInput.trim().split(/[\s,;]+/).filter(Boolean);
             const xs = items.map(Number);
             if (!xs.length || xs.length > 100 || xs.some(x => !Number.isFinite(x) || Math.abs(x) > 1e100)) {
-                this.calcStatOutput = sgT('Periksa data angka','Check your numbers');
+                this.calcStatError = true;
                 return;
             }
+            this.calcStatError = false;
             const n = xs.length, sum = xs.reduce((a,b)=>a+b,0), mean = sum/n;
             const ss = xs.reduce((a,b)=>a+(b-mean)**2,0);
             const fmt = x => this.calcFormat(x);
@@ -7498,9 +7499,10 @@ function examApp(duration, totalQ) {
             const start=Number(this.calcTableStart), end=Number(this.calcTableEnd), step=Number(this.calcTableStep);
             const total=Math.floor((end-start)/step+1e-10)+1;
             if (!Number.isFinite(total) || total<1 || total>32 || step<=0 || !String(this.calcTableStep).trim()) {
-                this.calcTableOutput = sgT('Periksa rentang (maks. 32 baris)','Check the range (32 rows max)');
+                this.calcTableError = true;
                 return;
             }
+            this.calcTableError = false;
             this.calcTableOutput=Array.from({length:total},(_,i)=>{
                 const x=start+i*step, y=this.calcEval(this.calcTableExpr,x);
                 return this.calcFormat(x)+'  │  '+(y===null || !Number.isFinite(y) ? '—' : this.calcFormat(y));
