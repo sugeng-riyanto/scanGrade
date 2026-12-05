@@ -1,6 +1,6 @@
 """Private paper-photo views for a pupil's published results.
 
-This is an opt-in staging preview, not the receipt or deletion scheduler.
+This is an opt-in staging preview, not the publication clock or deletion scheduler.
 Do not use it as authorization to publish a date or erase an original.
 """
 from dataclasses import dataclass

@@ -147,3 +147,27 @@ def test_result_image_endpoint_checks_scope_and_prevents_cache(monkeypatch):
         viewer["school"] = "school-1"
         assert client.get(url.replace("attempt-1", "attempt-2")).status_code == 404
         assert len(opened) == 1
+
+
+def test_student_policy_notice_starts_at_teacher_publication():
+    from pathlib import Path
+    from jinja2 import Environment
+
+    template = (Path(__file__).resolve().parents[2] /
+                "app/templates/student/result_detail.html").read_text(encoding="utf-8")
+    start = template.index("        {% if released and answer_photos")
+    end = template.index("        <!-- PRINT: Summary table -->", start)
+    section = Environment(autoescape=True).from_string(template[start:end])
+    data = dict(
+        submission={"id": "attempt-1"},
+        answer_photos=[SimpleNamespace(asset_id="a" * 64, question_number=None, page_number=1)],
+        url_for=lambda _route, **kwargs: "/photos/" + kwargs["asset_id"],
+    )
+    visible = section.render(released=True, is_hidden=False, **data)
+    assert "guru memublikasikan hasil final" in visible
+    assert "your teacher publishes the final result" in visible
+    assert "hari ke-22" in visible and "belum aktif" in visible
+    assert "tiga hari sebelumnya" in visible
+    assert "pertama membuka" not in visible and "first open" not in visible
+    assert "/photos/" not in section.render(released=False, is_hidden=False, **data)
+    assert "/photos/" not in section.render(released=True, is_hidden=True, **data)
