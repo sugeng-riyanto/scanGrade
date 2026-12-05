@@ -4559,6 +4559,10 @@ def essay_review(exam_id):
                 "page": essay_exchange.mapping(exam.get("question_pages")).get(str(i))}
                for i in indexes] if request.args.get("question") else []
     work = {}
+    def has_photo_backup(feedback):
+        return any(isinstance(group, list) and group
+                   for group in essay_exchange.mapping(feedback.get("paper_images")).values())
+
     if request.args.get("question", "") and len(indexes) == 1:
         from app.services.question_types import describe_answer, describe_attempt
         key = str(indexes[0])
@@ -4568,6 +4572,7 @@ def essay_review(exam_id):
             feedback = essay_exchange.mapping(paper.get("teacher_feedback"))
             entry = essay_exchange.mapping(paper.get("answers")).get(key)
             work[paper["id"]] = {
+                "has_photo_backup": has_photo_backup(feedback),
                 "answer": (essay_answer_text(entry) if is_essay(kind)
                            else describe_attempt(kind, entry, parts.answer_key.get(key))),
                 "key": (ai_grading_suggestion.rubric_of(exam, indexes[0]) if is_essay(kind)
@@ -4585,6 +4590,7 @@ def essay_review(exam_id):
         for paper in papers:
             feedback = essay_exchange.mapping(paper.get("teacher_feedback"))
             work[paper["id"]] = {
+                "has_photo_backup": has_photo_backup(feedback),
                 "revision": essay_exchange.grading_revision(feedback),
                 "photos": [dict(photo, revision=paper_answer_images.revision(photo))
                            for photo in paper_answer_images.records(feedback, paper_answer_images.PAPER_PACKET)],
@@ -4768,6 +4774,39 @@ def essay_review_photo_original(exam_id, submission_id, page):
         current_app.logger.warning("Could not open a scoped paper answer photo")
         return jsonify(error="Foto tidak dapat dibuka / Photo could not be opened."), 404
     response = send_file(io.BytesIO(raw), mimetype=mime, conditional=False)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/backup/<submission_id>")
+@teacher_or_admin_required
+def essay_review_photo_backup(exam_id, submission_id):
+    from werkzeug.utils import secure_filename
+    from app.services import paper_answer_images
+
+    storage = get_supabase()
+    exam, _, selected, papers, error = _essay_exchange_scope(
+        storage, exam_id, request.args.get("class_id"))
+    if error is not None:
+        return error
+    paper = next((item for item in papers if item["id"] == submission_id), None)
+    if not selected or paper is None:
+        return jsonify(error="Cadangan foto tidak ditemukan."), 404
+    try:
+        package = paper_answer_images.backup_zip(
+            storage, exam, paper, _essay_exchange_indexes(exam, None))
+    except FileNotFoundError:
+        return jsonify(error="Tidak ada foto jawaban untuk dicadangkan."), 404
+    except Exception:
+        current_app.logger.warning("Could not make a scoped paper photo backup")
+        return jsonify(error="Cadangan tidak lengkap. Coba lagi sebelum menghapus foto."), 503
+    try:
+        name = secure_filename(f"Cadangan_Foto_{exam_id[:8]}_{submission_id[:8]}.zip")
+        response = send_file(package, mimetype="application/zip", as_attachment=True,
+                             download_name=name, conditional=False)
+    except BaseException:
+        package.close()
+        raise
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

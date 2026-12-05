@@ -169,9 +169,15 @@ def store(supabase, exam, submission_id, index, files, choice="subject"):
     return saved
 
 
-def _download(supabase, exam_id, submission_id, index, path):
+def valid_path(exam_id, submission_id, index, path):
     prefix = _prefix(exam_id, submission_id, index)
-    if not re.fullmatch(re.escape(prefix) + r"[a-f0-9]{32}\.(jpg|png|webp)", path):
+    return isinstance(path, str) and re.fullmatch(
+        re.escape(prefix) + r"[a-f0-9]{32}\.(jpg|png|webp)", path
+    ) is not None
+
+
+def _download(supabase, exam_id, submission_id, index, path):
+    if not valid_path(exam_id, submission_id, index, path):
         raise ValueError("Referensi foto jawaban tidak valid.")
     raw = supabase.storage.from_(exam_media.MEDIA_BUCKET).download(path)
     if not raw or len(raw) > MAX_BYTES:
@@ -213,3 +219,55 @@ def attachments(supabase, exam_id, submission_id, index, images):
         path = str(item.get("path") or "")
         raw = _download(supabase, exam_id, submission_id, index, path)
         yield f"paper-{position}.{path.rsplit('.', 1)[-1]}", raw
+
+
+def backup_zip(supabase, exam, submission, indexes):
+    """Create a private, local-use backup for one verified submission."""
+    import json
+    from hashlib import sha256
+    from tempfile import SpooledTemporaryFile
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    from app.services.essay_exchange import mapping
+
+    feedback = mapping(submission.get("teacher_feedback"))
+    groups = [(i, records(feedback, i)) for i in (PAPER_PACKET, *indexes)]
+    groups = [(i, photos) for i, photos in groups if photos]
+    if not groups:
+        raise FileNotFoundError("Tidak ada foto jawaban.")
+    if any(len(photos) > MAX_IMAGES for _, photos in groups):
+        raise ValueError("Jumlah foto di luar batas.")
+    spool = SpooledTemporaryFile(max_size=2 * 1024 * 1024, mode="w+b")
+    try:
+        with ZipFile(spool, "w", ZIP_DEFLATED) as archive:
+            items, total = [], 0
+            for i, photos in groups:
+                folder = "Semua-lembar" if i == PAPER_PACKET else f"Soal-{i + 1:03d}"
+                for pos, (name, raw) in enumerate(attachments(
+                    supabase, exam["id"], submission["id"], i, photos
+                )):
+                    total += len(raw)
+                    if total > 128 * 1024 * 1024:
+                        raise ValueError("Cadangan terlalu besar.")
+                    path = f"{folder}/{name}"
+                    archive.writestr(path, raw)
+                    items.append({"file": path, "sha256": sha256(raw).hexdigest(),
+                                  "teacher_ink": photos[pos].get("teacher_ink", [])})
+                archive.writestr(f"{folder}/Transkripsi.md", transcript_markdown(photos))
+            data = {"format_version": 1, "exam_id": exam["id"],
+                    "submission_id": submission["id"], "student_id": submission["student_id"],
+                    "published": bool(submission.get("is_published")), "photos": items,
+                    "scores": mapping(feedback.get("scores")),
+                    "comments": mapping(feedback.get("comments")),
+                    "grading_decisions": mapping(feedback.get("grading_decisions"))}
+            archive.writestr("Hasil-Koreksi.json", json.dumps(data, ensure_ascii=False, indent=2))
+            archive.writestr("BACA-INI.txt",
+                             "Cadangan privat untuk guru / Private teacher backup.\n"
+                             "Simpan hanya di perangkat yang disetujui sekolah.\n"
+                             "Jangan unggah ZIP ini ke layanan AI atau bagikan ke murid lain.\n"
+                             "Draf OCR bukan koreksi final.\n")
+        spool.seek(0)
+        return spool
+    except BaseException:
+        spool.close()
+        raise
