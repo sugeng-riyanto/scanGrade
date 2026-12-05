@@ -164,3 +164,12 @@ body.sg-essay-review-focus [data-pupil-list] :is(button, input, select, textarea
         left: max(16.5rem, env(safe-area-inset-left, 0px));
     }
 }
+
+/* Keep footer targets available even for a wide fine-pointer viewport. */
+body.sg-essay-review-focus .sg-app-main footer a.tap-44 {
+    display: inline-flex;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    align-items: center;
+    justify-content: center;
+}
