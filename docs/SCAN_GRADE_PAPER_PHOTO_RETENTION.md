@@ -15,10 +15,10 @@ ScanMeet's day-31 room retention. Do not delete existing files under this propos
    published and that the same pupil opened it in ScanGrade. "Sent" alone does not
    prove the pupil received it. An older view does not acknowledge an updated report.
 3. Before scheduling deletion, validate that the persisted report can be rendered
-   without the original, the school policy is enabled, the configured grace period
+   without the original, the school policy is enabled, the 21-day grace period
    has elapsed, and there is no teacher hold or open review/appeal. Leave unviewed
-   results alone. The grace interval still needs confirmation; seven days from the
-   pupil's first opening of the final version is the proposed default.
+   results alone and flag them for teacher follow-up. The proposed grace period is
+   21 days from the pupil's first opening of the final report version.
 
 ## Cleanup boundaries
 
