@@ -37,3 +37,21 @@ axes and highlighting. Do not set a hard universal file-size target.
 Run any optional FormulaNet crop experimentation in a private isolated process,
 separate from exam traffic; no automatic grading and no third-party photo
 transfer. Missing/uncertain results remain manual review, not zero marks.
+
+## Pen-stroke stress check
+
+`compare_detail` returns source and candidate crops aligned to the same
+upright coordinates, fingerprints the exact input, and does not export a whole
+second page. It preserves candidate pixels for inspection rather than smoothing
+over them on zoom.
+
+A cloud-only stress check used three generated paper photos: dark blue pen,
+soft graphite, and faint one-pixel strokes with blur. Four regions per page:
+superscript 2, ionic + charge, negative decimal, and a color graph with fine
+ticks. The explicit 4:4:4 JPEG candidate was 324–400 kB instead of 2.43–3.87 MB
+(86.7–89.7% smaller). In the dark and graphite examples, the symbols were
+readable side by side. In the faint example, fine graph ticks and marks were
+not dependable in the compact version, and the source itself was difficult
+to read. Prefer the original or request a retake in this case. Do not take an
+OCR match or the file-size reduction as a pass. This was a visual inspection
+of generated strokes, not a blinded teacher trial or real pupil sample.

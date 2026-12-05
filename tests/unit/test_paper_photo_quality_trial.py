@@ -55,3 +55,23 @@ def test_refuse_invalid_input_and_never_guess_on_reader_failure():
     def unavailable(image):
         raise RuntimeError("OCR unavailable")
     assert compare(synthetic(), read_text=unavailable).ocr_agrees is None
+
+
+def test_detail_pair_is_scoped_same_size_and_bound_to_exact_input():
+    from dataclasses import replace
+    from app.services.paper_photo_quality_trial import compare_detail
+
+    raw = synthetic(rotate=True)
+    result = compare(raw)
+    pair = compare_detail(raw, result, (950, 260, 1170, 490))
+    for value in (pair.original_png, pair.jpeg_png):
+        with Image.open(BytesIO(value)) as photo:
+            assert photo.size == (220, 230)
+            assert not photo.getexif()
+            red, green, blue = photo.getpixel((100, 100))
+            assert blue > green > red
+    with pytest.raises(ValueError, match="Original"):
+        compare_detail(raw, replace(result, original_sha256="0" * 64), (950, 260, 1170, 490))
+    for wrong in ((0, 0, 641, 20), (-1, 30, 9, 90), (0, 2, 0, 6), (1000, 20, 1600, 90)):
+        with pytest.raises(ValueError, match="inside"):
+            compare_detail(raw, result, wrong)
