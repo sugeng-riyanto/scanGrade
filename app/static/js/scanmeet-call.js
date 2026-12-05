@@ -70,6 +70,185 @@
   const effects = window.ScanMeetBackground?.install(root);
   const localized = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
   const put = (id, en) => { status.textContent = localized(id, en); };
+  // Presenter's mirror uses only their already-published video track. It has no audio,
+  // never requests a capture/permission, and sits outside the clean fullscreen target.
+  const preview = Object.fromEntries(['entry', 'toggle', 'panel', 'hide', 'media', 'placeholder', 'mic',
+    'camera', 'move', 'shrink', 'grow', 'resize'].map(key => [key, lookup('preview-' + key)]));
+  let previewOpen = false, previewShare = null, previewVideo = null, previewVideoFailed = false;
+  let previewPosition = null, previewGesture = null, previewReconnecting = false;
+  let previewWatched = new Set();
+  const previewEvents = ['mute', 'unmute', 'ended'];
+  const stateOf = (publication, requested = false) => {
+    if (!publication) return requested ? 'unavailable' : 'off';
+    if (publication.isMuted === true) return 'off';
+    const media = publication.track?.mediaStreamTrack;
+    if (!media || media.readyState !== 'live') return 'unavailable';
+    if (previewReconnecting || publication.track?.isUpstreamPaused === true || media.muted) return 'paused';
+    return media.enabled === false ? 'off' : 'active';
+  };
+  const drawDeviceState = (node, publication, requested, label) => {
+    const state = stateOf(publication, requested);
+    const words = {
+      active: localized('aktif', 'on'), off: localized('mati', 'off'),
+      paused: localized('terjeda', 'paused'), unavailable: localized('tidak tersedia', 'unavailable'),
+    };
+    const message = label + ': ' + words[state];
+    node.dataset.state = state;
+    if (node.textContent !== message) node.textContent = message;
+  };
+  const detachPreview = () => {
+    if (!previewVideo) return;
+    previewVideo.srcObject = null; // Never stop or dispose the published source track.
+    previewVideo.remove();
+    previewVideo = null;
+  };
+  const closePreview = (restoreFocus = false) => {
+    if (!preview.panel) return;
+    if (previewGesture) {
+      const {handle, id} = previewGesture;
+      if (handle.hasPointerCapture?.(id)) handle.releasePointerCapture(id);
+    }
+    previewGesture = null;
+    previewOpen = false;
+    preview.panel.hidden = true;
+    preview.toggle.setAttribute('aria-expanded', 'false');
+    detachPreview();
+    if (restoreFocus && !preview.entry.hidden) preview.toggle.focus({preventScroll: true});
+  };
+  const syncPreview = () => {
+    if (!preview.panel) return;
+    const me = joined && room?.localParticipant;
+    const get = (name, fallback) => me?.getTrackPublication?.(sdk?.Track?.Source?.[name] || fallback);
+    const publication = get('ScreenShare', 'screen_share');
+    const media = publication?.track?.mediaStreamTrack;
+    const mic = get('Microphone', 'microphone');
+    const camera = get('Camera', 'camera');
+    const watch = new Set([media, mic?.track?.mediaStreamTrack, camera?.track?.mediaStreamTrack].filter(Boolean));
+    for (const track of previewWatched) if (!watch.has(track)) {
+      previewEvents.forEach(event => track.removeEventListener?.(event, syncPreview));
+    }
+    for (const track of watch) if (!previewWatched.has(track)) {
+      previewEvents.forEach(event => track.addEventListener?.(event, syncPreview));
+    }
+    previewWatched = watch;
+    const sharing = Boolean(publication && media?.kind === 'video' && media.readyState === 'live');
+    const eligible = sharing && !expanded && !fullscreenActive() && !controls.audioOnly.checked;
+    const hadPreviewFocus = preview.panel.contains(document.activeElement) || document.activeElement === preview.toggle;
+    preview.entry.hidden = !eligible;
+    if (!sharing || media !== previewShare) {
+      closePreview();
+      previewPosition = null;
+      previewVideoFailed = false;
+      for (const property of ['top', 'left', 'right', 'bottom', 'width']) preview.panel.style.removeProperty(property);
+    } else if (!eligible) closePreview();
+    if (hadPreviewFocus && !sharing) {
+      queueMicrotask(() => (joined ? controls.share : controls.join)?.focus({preventScroll: true}));
+    } else if (hadPreviewFocus && sharing && media !== previewShare && eligible) {
+      preview.toggle.focus({preventScroll: true});
+    }
+    previewShare = sharing ? media : null;
+    if (!eligible || !previewOpen) return;
+    drawDeviceState(preview.mic, mic, me.isMicrophoneEnabled, localized('Mikrofon', 'Microphone'));
+    drawDeviceState(preview.camera, camera, me.isCameraEnabled, localized('Kamera', 'Camera'));
+    const active = stateOf(publication) === 'active' && !previewVideoFailed;
+    if (active && !previewVideo) {
+      try {
+        const video = document.createElement('video');
+        video.defaultMuted = video.muted = video.autoplay = video.playsInline = true;
+        video.setAttribute('aria-hidden', 'true');
+        video.srcObject = new MediaStream([previewShare]);
+        preview.media.prepend(video);
+        previewVideo = video;
+        video.play()?.catch(() => {
+          if (previewVideo !== video) return;
+          previewVideoFailed = true;
+          syncPreview();
+        });
+      } catch {
+        previewVideoFailed = true;
+      }
+    } else if (!active) detachPreview();
+    preview.placeholder.hidden = Boolean(previewVideo);
+    if (!previewVideo) preview.placeholder.textContent = previewVideoFailed ?
+      localized('Pratinjau lokal tidak tersedia.', 'Local preview unavailable.') :
+      localized('Berbagi layar sedang terjeda.', 'Screen sharing is paused.');
+  };
+  const positionPreview = (x, y, width) => {
+    const gap = 8;
+    const bounds = document.documentElement;
+    const w = bounds.clientWidth || window.innerWidth;
+    const h = bounds.clientHeight || window.innerHeight;
+    const limit = Math.max(1, w - gap * 2);
+    width = Math.min(limit, Math.max(Math.min(210, limit), Math.min(560, width)));
+    const panel = preview.panel;
+    panel.style.width = width + 'px';
+    const height = panel.getBoundingClientRect().height;
+    x = Math.max(gap, Math.min(x, w - width - gap));
+    y = Math.max(gap, Math.min(y, h - height - gap));
+    Object.assign(panel.style, {left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto'});
+    previewPosition = {x, y, width};
+  };
+  const previewBounds = () => previewPosition || (() => {
+    const rect = preview.panel.getBoundingClientRect();
+    return {x: rect.left, y: rect.top, width: rect.width};
+  })();
+  const clampPreview = () => {
+    const {x, y, width} = previewBounds();
+    positionPreview(x, y, width);
+  };
+  if (preview.panel) {
+    preview.toggle.addEventListener('click', () => {
+      if (previewOpen) return closePreview(true);
+      if (preview.entry.hidden || !previewShare) return;
+      previewVideoFailed = false;
+      previewOpen = true;
+      preview.panel.hidden = false;
+      preview.toggle.setAttribute('aria-expanded', 'true');
+      syncPreview();
+      clampPreview();
+      preview.hide.focus({preventScroll: true});
+    });
+    preview.hide.addEventListener('click', () => closePreview(true));
+    preview.panel.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePreview(true);
+    });
+    window.addEventListener('resize', () => {
+      if (previewOpen) clampPreview();
+    });
+    for (const [handle, moving] of [[preview.move, true], [preview.resize, false]]) {
+      handle.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || previewGesture) return;
+        event.preventDefault();
+        handle.focus({preventScroll: true});
+        const {x, y, width} = previewBounds();
+        previewGesture = {id: event.pointerId, handle, x, y, width, startX: event.clientX, startY: event.clientY};
+        handle.setPointerCapture?.(event.pointerId);
+      });
+      handle.addEventListener('pointermove', event => {
+        const g = previewGesture;
+        if (!g || g.id !== event.pointerId || g.handle !== handle) return;
+        const dx = event.clientX - g.startX, dy = event.clientY - g.startY;
+        positionPreview(g.x + (moving ? dx : 0), g.y + (moving ? dy : 0), g.width + (moving ? 0 : dx));
+      });
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) handle.addEventListener(type, event => {
+        if (previewGesture?.id === event.pointerId) previewGesture = null;
+      });
+    }
+    preview.move.addEventListener('keydown', event => {
+      const delta = {ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16]}[event.key];
+      if (!delta) return;
+      event.preventDefault();
+      const {x, y, width} = previewBounds();
+      positionPreview(x + delta[0], y + delta[1], width);
+    });
+    for (const [button, amount] of [[preview.shrink, -40], [preview.grow, 40]]) button.addEventListener('click', () => {
+      const {x, y, width} = previewBounds();
+      positionPreview(x, y, width + amount);
+    });
+  }
   const moderation = {
     menu: lookup('media-menu'), name: lookup('media-name'), mic: lookup('media-microphone'),
     camera: lookup('media-camera'), close: lookup('media-close'), feedback: lookup('media-feedback'),
@@ -419,6 +598,7 @@
       if (publication.track && destination(publication, participant)) attach(publication.track, publication, participant);
     }
     syncFullscreen();
+    syncPreview();
     refreshModeration();
   };
   const queueGallery = (candidate) => {
@@ -452,6 +632,8 @@
     pageAnchor = null;
     pageCount = 1;
     joined = false;
+    previewReconnecting = false;
+    syncPreview();
     moderationRequest?.abort();
     moderationRequest = null;
     moderationTarget = null;
@@ -487,7 +669,7 @@
       candidate = new sdk.Room({adaptiveStream: true, dynacast: true});
       room = candidate;
       for (const event of ['ParticipantConnected', 'ParticipantDisconnected', 'ParticipantNameChanged',
-        'TrackPublished', 'TrackUnpublished', 'TrackMuted', 'TrackUnmuted']) {
+        'TrackPublished', 'TrackUnpublished', 'TrackMuted', 'TrackUnmuted', 'TrackStreamStateChanged']) {
         if (sdk.RoomEvent[event]) candidate.on(sdk.RoomEvent[event], () => queueGallery(candidate));
       }
       if (sdk.RoomEvent.ActiveSpeakersChanged) candidate.on(sdk.RoomEvent.ActiveSpeakersChanged, () => {
@@ -521,10 +703,14 @@
         syncButtons();
       });
       candidate.on(sdk.RoomEvent.Reconnecting, () => {
-        if (room === candidate) put('Koneksi terputus. Menyambungkan ulang…', 'Connection lost. Reconnecting…');
+        if (room !== candidate) return;
+        previewReconnecting = true;
+        syncPreview();
+        put('Koneksi terputus. Menyambungkan ulang…', 'Connection lost. Reconnecting…');
       });
       candidate.on(sdk.RoomEvent.Reconnected, () => {
         if (room !== candidate) return;
+        previewReconnecting = false;
         refreshSubscriptions();
         put('Tersambung kembali.', 'Reconnected.');
       });
