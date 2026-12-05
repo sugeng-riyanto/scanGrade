@@ -39,6 +39,7 @@
         }
       }
       if (pathKinds.has(tool) && a === x && b === y && points.length === 2) {
+        ctx.beginPath();
         ctx.arc(x, y, ctx.lineWidth / 2, 0, 2 * Math.PI);
         ctx.fill();
       } else ctx.stroke();
@@ -258,8 +259,8 @@
     }
   }
 
-  const point = (event) => {
-    const box = canvas.getBoundingClientRect();
+  const point = (event, box) => {
+    if (!box.width || !box.height || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return null;
     const clamp = (p, bound) => Math.round(Math.max(0, Math.min(bound, p)) * 10) / 10;
     return [clamp((event.clientX - box.left)*canvas.width/box.width, canvas.width),
       clamp((event.clientY - box.top)*canvas.height/box.height, canvas.height)];
@@ -293,55 +294,116 @@
     if (panel.open) panel.querySelector('summary').focus();
   });
   if (editor) {
+    const stylus = find('stylus');
+    const pointerSupported = 'PointerEvent' in window;
+    stylus.hidden = !pointerSupported || !(navigator.maxTouchPoints > 0);
+    find('stylus-hint').hidden = stylus.hidden;
+    let ignoreTouch = false;
+    stylus.addEventListener('click', () => {
+      ignoreTouch = !ignoreTouch;
+      stylus.setAttribute('aria-pressed', String(ignoreTouch));
+    });
+    const widthControl = find('width');
     panel.querySelectorAll('[data-board-tool]').forEach(button => button.addEventListener('click', () => {
       tool = button.dataset.boardTool;
       panel.querySelectorAll('[data-board-tool]').forEach(el => el.setAttribute('aria-pressed', String(el === button)));
+      widthControl.disabled = tool === 'pencil';
       find('text-label').hidden = tool !== 'text';
       if (tool === 'text') find('text').focus();
     }));
     find('undo').addEventListener('click', () => { if (back.length) save(back.at(-1), 'undo'); });
     find('redo').addEventListener('click', () => { if (forward.length) save(forward.at(-1), 'redo'); });
-    canvas.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || writing || closed || revision < 0 || pointer !== null) return;
-      const p = point(event);
+    const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
+    const MAX_POINTS = 128;
+    let spacing = .55;
+    function appendSample(p, force = false) {
+      if (!p) return;
+      const points = draft.points;
+      if (!pathKinds.has(draft.tool)) {
+        points[1] = p;
+        return;
+      }
+      const last = points.at(-1);
+      if (samePoint(last, p) || (!force && Math.hypot(last[0] - p[0], last[1] - p[1]) < spacing)) return;
+      if (points.length === MAX_POINTS) {
+        // Preserve the start and bend history of a long stroke, not just its last point.
+        draft.points = points.filter((_, i) => i % 2 === 0 || i === points.length - 1);
+        spacing = Math.min(3, spacing * 1.4);
+      }
+      draft.points.push(p);
+    }
+    const start = event => {
+      if (event.button !== 0 || writing || closed || revision < 0 || pointer !== null
+          || (ignoreTouch && event.pointerType === 'touch')) return;
+      const p = point(event, canvas.getBoundingClientRect());
+      if (!p) return;
+      event.preventDefault();
       if (tool === 'erase') {
         let i = strokes.length - 1;
         while (i >= 0 && !hit(strokes[i], p)) i--;
         if (i >= 0) save(strokes.filter((_, index) => index !== i), 'draw');
         return;
       }
-      const shape = {tool, color:find('color').value, width:Number(find('width').value), points:[p,p]};
+      // Pencil is a fixed fine nib, encoded as a regular width-2 pen for old viewers/PDF.
+      const shape = {tool:tool === 'pencil' ? 'pen' : tool, color:find('color').value,
+        width:tool === 'pencil' ? 2 : Number(widthControl.value), points:[p,p]};
       if (tool === 'text') {
         const label = find('text').value.trim();
         if (!label) return say('Isi teks terlebih dahulu.', 'Enter text first.');
         save([...strokes, {...shape, points:[p], label}], 'draw');
         return;
       }
-      pointer = event.pointerId;
-      canvas.setPointerCapture(pointer);
+      pointer = event.pointerId ?? 'mouse';
+      spacing = .55;
       draft = shape;
+      if (pointerSupported) {
+        try { canvas.setPointerCapture(event.pointerId); } catch { /* window listeners handle missing capture */ }
+      }
       beginPreview();
       queuePreview();
-    });
-    canvas.addEventListener('pointermove', event => {
-      if (!draft || event.pointerId !== pointer) return;
-      const p = point(event);
-      if (pathKinds.has(draft.tool) && draft.points.length < 128) draft.points.push(p);
-      else draft.points[draft.points.length - 1] = p;
+    };
+    const isActive = event => draft && (event.pointerId ?? 'mouse') === pointer;
+    const move = event => {
+      if (!isActive(event)) return;
+      const box = canvas.getBoundingClientRect();
+      if (pathKinds.has(draft.tool) && typeof event.getCoalescedEvents === 'function') {
+        // Optional in secure contexts; some browsers or drivers provide no samples.
+        let samples = [];
+        try { samples = event.getCoalescedEvents(); } catch { /* use the dispatched position */ }
+        for (const sample of samples) appendSample(point(sample, box));
+      }
+      appendSample(point(event, box));
       queuePreview();
-    });
-    canvas.addEventListener('pointerup', event => {
-      if (!draft || event.pointerId !== pointer) return;
-      draft.points[draft.points.length - 1] = point(event);
+    };
+    const finish = event => {
+      if (!isActive(event)) return;
+      const p = point(event, canvas.getBoundingClientRect());
+      if (!p) return cancel();
+      appendSample(p, true);
       const shape = draft;
       draft = null;
       pointer = null;
-      stopFrame();
+      releaseBackdrop();
+      if (strokes.length < 180) redraw(strokes, shape);
+      else redraw(strokes);
       save([...strokes,shape], 'draw');
-    });
-    const cancel = () => { draft = null; pointer = null; stopFrame(); redraw(strokes); };
-    canvas.addEventListener('pointercancel', cancel);
-    canvas.addEventListener('lostpointercapture', () => { if (draft) cancel(); });
+    };
+    const cancel = () => {
+      if (!draft) return;
+      draft = null;
+      pointer = null;
+      releaseBackdrop();
+      redraw(strokes);
+    };
+    canvas.addEventListener(pointerSupported ? 'pointerdown' : 'mousedown', start);
+    window.addEventListener(pointerSupported ? 'pointermove' : 'mousemove', move);
+    window.addEventListener(pointerSupported ? 'pointerup' : 'mouseup', finish);
+    window.addEventListener('blur', cancel);
+    if (pointerSupported) {
+      const cancelActive = event => { if (isActive(event)) cancel(); };
+      canvas.addEventListener('pointercancel', cancelActive);
+      canvas.addEventListener('lostpointercapture', cancelActive);
+    }
     find('publish').addEventListener('click', async () => {
       if (writing || revision < 1 || closed) return;
       writing = true;

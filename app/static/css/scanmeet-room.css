@@ -165,7 +165,7 @@
 .sm-whiteboard-card [hidden] { display: none !important; }
 .sm-board-tools button:disabled { opacity: .52; }
 .sm-board-stage { min-width: 0; max-width: 100%; padding: clamp(.35rem, 1vw, .7rem); overflow: auto; background: var(--board-backdrop); border-radius: .85rem; }
-.sm-board-surface { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--input-border); border-radius: .55rem; }
+.sm-board-surface { display: block; width: 100%; height: auto; background: #fff; box-shadow: inset 0 0 0 1px var(--input-border); border-radius: .55rem; }
 .sm-board-stage.is-enlarged .sm-board-surface { width: 175%; max-width: none; }
 [data-can-edit=yes] .sm-board-surface { touch-action: none; cursor: crosshair; }
 .sm-board-view-controls { align-items: center; }
@@ -173,10 +173,12 @@
 .sm-board-actions { justify-content: flex-end; }
 .sm-board-result-tools label { flex: 1 1 15rem; }
 .sm-board-result-tools input { width: 100%; }
+.sm-board-toolbar button, [data-board-stylus], .sm-board-tools select { min-block-size: 44px; }
 [data-board-status]:empty { display: none; }
 @media (max-width: 520px) {
   .sm-board-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); }
   .sm-board-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; }
+  .sm-board-grid-core { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sm-board-grid button { flex-direction: column; gap: .22rem; padding: .3rem .12rem; min-width: 0; font-size: .7rem; line-height: 1.12; text-align: center; }
   .sm-board-grid button i { font-size: .85rem; }
   .sm-board-actions > button { flex: 1 1 8rem; }

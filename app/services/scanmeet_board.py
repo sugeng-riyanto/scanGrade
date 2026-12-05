@@ -89,6 +89,10 @@ def render_pdf(title, strokes):
             pdf.rect(min(x, a), min(y, b), abs(a-x), abs(b-y))
         elif tool == "ellipse":
             pdf.ellipse(min(x, a), min(y, b), max(x, a), max(y, b))
+        elif tool in {"pen", "highlight"} and len(coords) == 2 and (x, y) == (a, b):
+            pdf.setFillAlpha(.28 if tool == "highlight" else 1)
+            pdf.circle(x, y, thickness * (3 if tool == "highlight" else 1) / 2, stroke=0, fill=1)
+            pdf.setFillAlpha(1)
         else:
             path = pdf.beginPath()
             path.moveTo(x, y)
