@@ -128,7 +128,7 @@ def _known_member(db, settings, room, who, sid, kind, name):
     if participant_identity(settings, name, room["host_id"]) == who:
         return room["host_id"]
     lobby = rooms._rows(db.table("scanmeet_class_lobby").select("user_id")
-                       .eq("room_id", room["id"]).eq("status", "admitted").limit(100))
+                       .eq("room_id", room["id"]).eq("status", "admitted").order("user_id").limit(300))
     eligible += [row["user_id"] for row in lobby]
     return next((user for user in eligible if participant_identity(settings, name, user) == who), None)
 

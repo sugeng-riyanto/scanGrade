@@ -50,3 +50,20 @@ def test_class_ticket_is_scoped_short_lived_and_never_grants_recording(media_con
                    ("roomAdmin", "roomCreate", "roomRecord", "canPublishData", "canUpdateOwnMetadata"))
     assert grant["canPublishSources"] == expected_sources
     assert claims["exp"] <= int((now + timedelta(seconds=26)).timestamp())
+
+
+@pytest.mark.parametrize("role", ["participant", "host", "cohost"])
+def test_large_room_audience_ticket_is_subscribe_only_at_provider(media_config, role):
+    pytest.importorskip("livekit.api")
+    result = issue_class_ticket(media_config, "room-a", "user-a", role,
+                                datetime.now(timezone.utc) + timedelta(minutes=1),
+                                media_profile="large_audience")
+    grant = jwt.decode(result["token"], media_config["LIVEKIT_API_SECRET"],
+                       algorithms=["HS256"], issuer=media_config["LIVEKIT_API_KEY"])["video"]
+    assert grant["canSubscribe"] is True
+    assert grant["canPublish"] is (role != "participant")
+    assert not grant.get("roomRecord")
+    if role == "participant":
+        assert not grant.get("canPublishSources")
+    else:
+        assert set(grant["canPublishSources"]) == {"camera", "microphone", "screen_share", "screen_share_audio"}

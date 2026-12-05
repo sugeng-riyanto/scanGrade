@@ -14,7 +14,8 @@ from app.services import scanmeet_class_policy as policy
 from app.services import scanmeet_collaboration as collab
 from app.services import scanmeet_board as board
 from app.services import scanmeet_class_moderation as moderation
-from app.services.live_policy import participant_identity
+from app.services.live_policy import participant_identity, setting
+from app.services.scanmeet_capacity import validate_requested_capacity
 from app.utils.exam_window import parse_dt
 from app.services.scanmeet_class_media import issue_class_ticket, ready_for_admission
 from app.services.scanmeet_class_sfu import confirmed, dedicated_config
@@ -25,7 +26,7 @@ from app.utils.csrf import csrf_required
 
 rooms_bp = Blueprint("rooms", __name__, url_prefix="/rooms")
 ROOM_TYPES = ("staff", "class", "school")
-ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by,expires_at,media_ready_at,media_health_at,participant_limit"
+ROOM_FIELDS = "id,school_id,class_id,host_id,room_kind,title,scheduled_at,status,approved_by,expires_at,media_ready_at,media_health_at,participant_limit,requested_event_capacity"
 LOBBY_FIELDS = "user_id,status,requested_at,invited_at,cohost_granted_at"
 WIB = timezone(timedelta(hours=7), "WIB")
 
@@ -79,6 +80,26 @@ def _enabled_school(db, school_id):
         "class_mode_enabled,enabled,status,valid_until,archived_at,class_pilot_until"
     ).eq("school_id", school_id))
     return packages.class_access(row)
+
+
+def _event_runtime_limit():
+    value = setting(current_app.config, "SCANMEET_EVENT_VERIFIED_LIMIT")
+    return int(value) if value.isascii() and value.isdecimal() and len(value) <= 3 and 41 <= int(value) <= 300 else 0
+
+
+def _event_limit(db, actor):
+    verified = _event_runtime_limit()
+    if actor.role != policy.SCHOOL_ADMIN or not verified:
+        return 0
+    row = _one(db.table("scanmeet_school_entitlements").select(
+        "enabled,status,valid_until,archived_at,class_event_limit"
+    ).eq("school_id", actor.school_id))
+    horizon = packages.parse_time(row.get("valid_until")) if row else None
+    cap = row.get("class_event_limit") if row else None
+    if (not row or row.get("enabled") is not True or row.get("status") != "paid" or row.get("archived_at")
+            or not horizon or horizon <= datetime.now(timezone.utc) or type(cap) is not int or not 41 <= cap <= 300):
+        return 0
+    return min(cap, verified)
 
 
 def _assignments(db, actor):
@@ -176,7 +197,7 @@ def index(db, actor):
         classes = _rows(query.order("name").limit(100))
     from app.routes.scanmeet_attendance import enabled as attendance_enabled
     return render_template("scanmeet/rooms.html", attendance_on=attendance_enabled() and actor.role in policy.STAFF, rooms=visible, classes=classes,
-                           can_staff=can_staff, can_school=can_school)
+                           can_staff=can_staff, can_school=can_school, event_limit=_event_limit(db, actor))
 
 
 def _time_label(value):
@@ -217,6 +238,19 @@ def _new_room(db, actor, form, *, now):
 @_entry()
 def create(db, actor):
     payload = _new_room(db, actor, request.form, now=datetime.now(timezone.utc))
+    raw = request.form.get("event_capacity", "")
+    if raw:
+        if actor.role != policy.SCHOOL_ADMIN:
+            abort(403)
+        if not (raw.isascii() and raw.isdecimal() and len(raw) <= 3 and int(raw) >= 41):
+            abort(400)
+        limit = _event_limit(db, actor)
+        try:
+            payload["requested_event_capacity"] = validate_requested_capacity(
+                int(raw), room_kind=payload["room_kind"], media_profile="large_audience",
+                entitlement_cap=limit, verified_cap=limit)
+        except ValueError:
+            abort(409)
     from app.routes.scanmeet_archives import enabled as archives_enabled
     if archives_enabled():
         payload["retention_managed"] = True
@@ -247,16 +281,17 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
                       .eq("status", "active").in_("role", sorted(policy.STAFF)).order("full_name").limit(100))
         collaborators = [{"id": person["id"], "name": person["full_name"] or "Staf",
                           "cohost": person["id"] in invited} for person in staff if person["id"] != actor.id]
+    audience = room.get("requested_event_capacity") is not None and admission == "participant"
     available = bool(_media_configuration())
     can_connect = (available and admission in {"host", "cohost", "participant"} and
                    ready_for_admission(room))
     from app.routes.scanmeet_attendance import enabled as attendance_enabled
     return render_template("scanmeet/room.html", room=room, attendance_on=attendance_enabled() and admission in {"host", "cohost"}, role=admission, lobby=lobby,
                            manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]),
-                           media_available=available, can_connect=can_connect, collaborators=collaborators,
+                           media_available=available, can_connect=can_connect, collaborators=collaborators, audience=audience,
                            collaboration_on=can_connect and collaboration_enabled(),
                            board_on=can_connect and board_enabled(),
-                           background_on=can_connect and background_enabled(),
+                           background_on=can_connect and not audience and background_enabled(),
                            media_moderation_on=(can_connect and media_moderation_enabled()
                                and actor.school_id == room["school_id"] and admission in {"host", "cohost"}),
                            upload_limit=collab.MAX_BYTES)
@@ -291,9 +326,14 @@ def decide(db, actor, room, admission, lobby, manage, room_id, user_id):
         if _role(db, room, candidate, _assignments(db, candidate), candidate_lobby) != "lobby":
             abort(409)
     # This compare-and-set can never reverse someone else's earlier decision.
-    updated = _rows(db.table("scanmeet_class_lobby").update({"status": decision, "decided_by": actor.id,
-                    "decided_at": datetime.now(timezone.utc).isoformat()}).eq("room_id", room["id"])
-                    .eq("user_id", str(user_id)).eq("status", "waiting").not_.is_("requested_at", "null"))
+    try:
+        updated = _rows(db.table("scanmeet_class_lobby").update({"status": decision, "decided_by": actor.id,
+                        "decided_at": datetime.now(timezone.utc).isoformat()}).eq("room_id", room["id"])
+                        .eq("user_id", str(user_id)).eq("status", "waiting").not_.is_("requested_at", "null"))
+    except APIError as exc:
+        if exc.message == "scanmeet_event_room_full":
+            abort(409, description="Kapasitas acara sudah penuh, termasuk host dan cohost.")
+        raise
     if not updated:
         abort(409)
     return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
@@ -333,6 +373,9 @@ def _ticket_settings():
 def start(db, actor, room, admission, lobby, manage, room_id):
     if admission != "host":
         abort(403)
+    planned = room.get("requested_event_capacity")
+    if planned is not None and planned > _event_limit(db, actor):
+        abort(409)
     _ticket_settings()
     try:
         rows = _rows(db.rpc("scanmeet_start_class_room", {
@@ -340,7 +383,7 @@ def start(db, actor, room, admission, lobby, manage, room_id):
         }))
     except APIError as exc:
         conflicts = {"scanmeet_license_inactive", "scanmeet_room_unavailable",
-                     "scanmeet_session_allowance_exhausted", "scanmeet_school_room_busy"}
+                     "scanmeet_session_allowance_exhausted", "scanmeet_school_room_busy", "scanmeet_event_capacity_unavailable"}
         if exc.message in conflicts:
             abort(409)
         abort(503)
@@ -359,7 +402,13 @@ def ticket(db, actor, room, admission, lobby, manage, room_id):
         abort(409)
     settings = _ticket_settings()
     try:
-        info = issue_class_ticket(settings, str(room_id), actor.id, admission, room["expires_at"])
+        if room.get("requested_event_capacity") is not None:
+            if room["requested_event_capacity"] > _event_runtime_limit():
+                abort(409)
+            info = issue_class_ticket(settings, str(room_id), actor.id, admission, room["expires_at"],
+                                      media_profile="large_audience")
+        else:
+            info = issue_class_ticket(settings, str(room_id), actor.id, admission, room["expires_at"])
     except ValueError:
         abort(409)
     except (RuntimeError, ImportError):

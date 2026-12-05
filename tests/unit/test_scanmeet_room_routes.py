@@ -451,3 +451,28 @@ def test_youtube_menu_is_host_or_cohost_only_and_has_no_stream_key_field(browser
     assert b'data-sm-youtube-settings' not in client.get(ROOM_ACTIVITY).data
     sign_in(VISITOR)
     assert client.get(ROOM_ACTIVITY).status_code == 404
+
+
+def test_capacity_setting_is_tenant_scoped_and_persists_300(browser):
+    app, client, db, sign_in = browser
+    sign_in(ADMIN)
+    endpoint = "/scanmeet/rooms"
+    form = dict(_csrf_token="valid-test-csrf", kind="school", title="Acara 300",
+                scheduled_at=(datetime.now(scanmeet_rooms.WIB)+timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"),
+                event_capacity="300", school_id=FOREIGN, host_id=HOST)
+    assert b'name="event_capacity"' not in client.get(endpoint).data
+    assert client.post(endpoint, data=form).status_code == 409
+    db.rows["scanmeet_school_entitlements"][0]["class_event_limit"] = 300
+    app.config["SCANMEET_EVENT_VERIFIED_LIMIT"] = 200
+    assert b'max="200"' in client.get(endpoint).data
+    assert client.post(endpoint, data=form).status_code == 409
+    app.config["SCANMEET_EVENT_VERIFIED_LIMIT"] = 300
+    response = client.post(endpoint, data=form)
+    assert response.status_code == 303
+    stored = db.rows["scanmeet_class_rooms"][-1]
+    assert (stored["school_id"], stored["host_id"], stored["requested_event_capacity"]) == (SCHOOL, ADMIN, 300)
+    assert b"300" in client.get(response.location).data
+    assert client.post(endpoint, data={**form, "event_capacity": "301"}).status_code == 409
+    sign_in(HOST)
+    assert b'name="event_capacity"' not in client.get(endpoint).data
+    assert client.post(endpoint, data={**form, "kind": "staff"}).status_code == 403

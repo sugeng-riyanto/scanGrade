@@ -24,10 +24,10 @@
     </div>
     <h1 class="sm-room-title">{{ room.title }}</h1>
     <p class="mt-2 text-surface-600">{{ time_label }}</p>
-    {% if room.status == 'active' and room.participant_limit %}
+    {% if room.get('requested_event_capacity') or (room.status == 'active' and room.participant_limit) %}
     <p class="mt-2 text-surface-600">
       <span x-text="t('Batas peserta, termasuk host:','Participant limit, including the host:')"></span>
-      {{ room.participant_limit }}
+      {{ room.get("requested_event_capacity") or room.participant_limit }}
     </p>
     {% endif %}
 
@@ -106,6 +106,7 @@
       <label class="inline-flex min-h-[44px] items-center gap-2">
         <input type="checkbox" data-sm-audio-only><span x-text="t('Hemat data: audio saja','Save data: audio only')"></span>
       </label>
+      {% if not audience %}
       <label class="sm-room-camera-quality">
         <span x-text="t('Kualitas kamera','Camera quality')"></span>
         <select data-sm-camera-quality aria-describedby="sm-camera-quality-hint">
@@ -115,6 +116,7 @@
       </label>
       <button hidden type="button" data-sm-call-camera aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Kamera','Camera')"></button>
       <button hidden type="button" data-sm-call-mic aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Mikrofon','Microphone')"></button>
+      {% endif %}
       {% if role in ['host','cohost'] %}
       <button hidden type="button" data-sm-share aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Bagikan layar','Share screen')"></button>
       <button type="button" data-sm-youtube-open aria-controls="sm-youtube-settings" aria-expanded="false" x-text="t('YouTube Live','YouTube Live')"></button>
@@ -135,7 +137,9 @@
       {% endif %}
       <button hidden type="button" data-sm-leave class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Keluar dari video','Leave video')"></button>
     </div>
+    {% if not audience %}
     <p id="sm-camera-quality-hint" class="sm-room-quality-hint" x-text="t('Pilih saat kamera mati. Resolusi menyesuaikan kemampuan kamera; efek latar memakai mode ringan.','Choose while the camera is off. Resolution depends on the camera; background effects use a lighter mode.')"></p>
+    {% endif %}
     <p class="sm-room-quality-hint" role="status" aria-live="polite" data-sm-camera-resolution hidden></p>
     {% if background_on %}{% include 'scanmeet/_camera_background.html' %}{% endif %}
   </section>
@@ -160,7 +164,7 @@
     <button type="submit" class="min-h-[44px] rounded-lg border border-surface-200 px-4 text-surface-800" x-text="t('Akhiri rapat untuk semua','End meeting for everyone')"></button>
   </form>
   {% endif %}
-  {% if role %}
+  {% if role and not audience %}
   <section class="card p-5 md:p-8">
     <h2 class="text-xl font-bold text-surface-900" x-text="t('Cek perangkat','Device check')"></h2>
     <p class="mt-2 text-surface-600" x-text="t('Tes di perangkat Anda. Tidak ada audio atau video yang dikirim.','Test on your device. No audio or video is transmitted.')"></p>

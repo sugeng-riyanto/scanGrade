@@ -1,0 +1,151 @@
+-- Default-off large school events. Ordinary class and exam limits are unchanged.
+ALTER TABLE public.scanmeet_school_entitlements
+  ADD COLUMN IF NOT EXISTS class_event_limit integer CHECK (class_event_limit BETWEEN 41 AND 300);
+ALTER TABLE public.scanmeet_class_rooms
+  ADD COLUMN IF NOT EXISTS requested_event_capacity integer;
+ALTER TABLE public.scanmeet_class_rooms
+  DROP CONSTRAINT IF EXISTS scanmeet_class_rooms_participant_limit_check,
+  DROP CONSTRAINT IF EXISTS scanmeet_class_rooms_event_capacity_check;
+ALTER TABLE public.scanmeet_class_rooms
+  ADD CONSTRAINT scanmeet_class_rooms_event_capacity_check CHECK (
+    (requested_event_capacity IS NULL AND (participant_limit IS NULL OR participant_limit BETWEEN 2 AND 40))
+    OR
+    (room_kind = 'school' AND requested_event_capacity IS NOT NULL AND requested_event_capacity BETWEEN 41 AND 300
+      AND (participant_limit IS NULL OR participant_limit = requested_event_capacity))
+  );
+
+CREATE OR REPLACE FUNCTION public.scanmeet_start_class_room(p_school_id uuid, p_room_id uuid, p_host_id uuid)
+RETURNS SETOF public.scanmeet_class_rooms
+LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE
+  license public.scanmeet_school_entitlements%ROWTYPE;
+  candidate public.scanmeet_class_rooms%ROWTYPE;
+  observed_at timestamptz;
+  room_expires timestamptz;
+  room_cap integer;
+  room_limit integer;
+  pilot_only boolean;
+BEGIN
+  SELECT * INTO license FROM public.scanmeet_school_entitlements
+    WHERE school_id = p_school_id FOR UPDATE;
+  observed_at := clock_timestamp();
+  IF NOT FOUND OR NOT license.enabled OR NOT license.class_mode_enabled
+    OR license.status NOT IN ('trial','paid') OR license.archived_at IS NOT NULL THEN
+      RAISE EXCEPTION 'scanmeet_license_inactive';
+  END IF;
+  pilot_only := license.valid_until IS NULL OR license.valid_until <= observed_at;
+  IF pilot_only THEN
+    IF license.class_pilot_until IS NULL OR license.class_pilot_until <= observed_at THEN
+      RAISE EXCEPTION 'scanmeet_license_inactive';
+    END IF;
+    room_expires := LEAST(license.class_pilot_until, observed_at + interval '45 minutes');
+    room_cap := LEAST(8, license.class_participant_limit);
+    room_limit := 1;
+  ELSIF license.session_limit_minutes IS NULL OR license.session_limit_minutes < 1
+    OR license.participant_limit IS NULL OR license.participant_limit < 2
+    OR (license.session_allowance IS NULL AND NOT (
+      license.status = 'paid' AND license.plan_code IN ('kelas','sekolah')
+      AND COALESCE(license.concurrent_room_limit,0) = 1)) THEN
+      RAISE EXCEPTION 'scanmeet_license_inactive';
+  ELSE
+    room_expires := LEAST(license.valid_until, observed_at + make_interval(mins => license.session_limit_minutes));
+    room_cap := LEAST(license.class_participant_limit,license.participant_limit);
+    room_limit := COALESCE(license.concurrent_room_limit,1);
+  END IF;
+  SELECT * INTO candidate FROM public.scanmeet_class_rooms
+    WHERE id = p_room_id AND school_id = p_school_id AND host_id = p_host_id FOR UPDATE;
+  IF NOT FOUND OR NOT EXISTS (
+    SELECT 1 FROM public.profiles p
+      WHERE p.id = candidate.host_id AND p.school_id = p_school_id AND p.status = 'active'
+      AND CASE candidate.room_kind
+        WHEN 'class' THEN EXISTS (
+          SELECT 1 FROM public.classes c WHERE c.id = candidate.class_id AND c.school_id = p_school_id
+          AND (p.role = 'admin_sekolah' OR (
+            p.role = 'guru' AND EXISTS (
+              SELECT 1 FROM public.teacher_assignments t
+                WHERE t.teacher_id = p.id AND t.school_id = p_school_id AND t.class_id = c.id
+            )
+          ))
+        )
+        WHEN 'staff' THEN p.role IN ('guru','admin_sekolah','principal','vice_principal')
+        WHEN 'school' THEN p.role = 'admin_sekolah' OR (
+          p.role IN ('guru','principal','vice_principal')
+          AND EXISTS (SELECT 1 FROM public.profiles a WHERE a.id = candidate.approved_by
+            AND a.school_id = p_school_id AND a.status = 'active' AND a.role = 'admin_sekolah')
+        )
+        ELSE false -- Student and seminar activation await independent release gates.
+      END
+  ) THEN
+      RAISE EXCEPTION 'scanmeet_room_unavailable';
+  END IF;
+  IF candidate.status = 'active' AND candidate.expires_at > observed_at THEN
+    RETURN NEXT candidate;
+    RETURN;
+  END IF;
+  IF candidate.status <> 'scheduled' OR candidate.scheduled_at > observed_at + interval '15 minutes' THEN
+    RAISE EXCEPTION 'scanmeet_room_unavailable';
+  END IF;
+  IF candidate.requested_event_capacity IS NOT NULL THEN
+    IF pilot_only OR license.status <> 'paid' OR license.class_event_limit IS NULL
+      OR candidate.requested_event_capacity > license.class_event_limit
+      OR NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = candidate.host_id
+        AND p.school_id = p_school_id AND p.status = 'active' AND p.role = 'admin_sekolah') THEN
+      RAISE EXCEPTION 'scanmeet_event_capacity_unavailable';
+    END IF;
+    room_cap := candidate.requested_event_capacity;
+  END IF;
+  IF (pilot_only AND license.class_pilot_sessions_used >= 1) OR (
+    NOT pilot_only AND license.session_allowance IS NOT NULL AND license.sessions_used >= license.session_allowance
+  ) THEN
+    RAISE EXCEPTION 'scanmeet_session_allowance_exhausted';
+  END IF;
+  IF (
+    (SELECT count(*) FROM public.scan_live_sessions WHERE school_id = p_school_id AND status = 'active'
+      AND (expires_at IS NULL OR expires_at > observed_at))
+    +
+    (SELECT count(*) FROM public.scanmeet_class_rooms WHERE school_id = p_school_id
+      AND status IN ('active','ending'))
+  ) >= room_limit THEN
+    RAISE EXCEPTION 'scanmeet_school_room_busy';
+  END IF;
+  IF pilot_only THEN
+    UPDATE public.scanmeet_school_entitlements
+      SET class_pilot_sessions_used = class_pilot_sessions_used + 1 WHERE school_id = p_school_id;
+  ELSE
+    UPDATE public.scanmeet_school_entitlements
+      SET sessions_used = sessions_used + 1, updated_at = clock_timestamp() WHERE school_id = p_school_id;
+  END IF;
+  RETURN QUERY UPDATE public.scanmeet_class_rooms
+    SET status = 'active', started_at = observed_at,
+        expires_at = room_expires, participant_limit = room_cap
+    WHERE id = candidate.id RETURNING *;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.scanmeet_start_class_room(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.scanmeet_start_class_room(uuid,uuid,uuid) TO service_role;
+
+-- Reserve one seat per admitted identity; the host always occupies one seat.
+CREATE OR REPLACE FUNCTION public.scanmeet_guard_event_admission()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE
+  room public.scanmeet_class_rooms%ROWTYPE;
+  admitted integer;
+BEGIN
+  IF NEW.status <> 'admitted' THEN RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE' AND OLD.status = 'admitted' THEN RETURN NEW; END IF;
+  SELECT * INTO room FROM public.scanmeet_class_rooms WHERE id = NEW.room_id
+    AND requested_event_capacity IS NOT NULL FOR UPDATE;
+  IF NOT FOUND OR NEW.user_id = room.host_id THEN RETURN NEW; END IF;
+  SELECT count(*) INTO admitted FROM public.scanmeet_class_lobby
+    WHERE room_id = room.id AND status = 'admitted' AND user_id <> room.host_id
+      AND user_id <> NEW.user_id;
+  IF admitted >= room.requested_event_capacity - 1 THEN
+    RAISE EXCEPTION 'scanmeet_event_room_full';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS scanmeet_event_admission_cap ON public.scanmeet_class_lobby;
+CREATE TRIGGER scanmeet_event_admission_cap
+  BEFORE INSERT OR UPDATE OF status ON public.scanmeet_class_lobby
+  FOR EACH ROW EXECUTE FUNCTION public.scanmeet_guard_event_admission();

@@ -10,7 +10,7 @@ from uuid import UUID
 from app.services import scanmeet_packages as packages
 
 TABLE = "scanmeet_class_rooms"
-FIELDS = "id,school_id,status,expires_at,media_ready_at,media_check_after,participant_limit"
+FIELDS = "id,school_id,status,expires_at,media_ready_at,media_check_after,participant_limit,requested_event_capacity"
 CHECK_INTERVAL = timedelta(seconds=25)
 
 
@@ -48,7 +48,10 @@ def _run_one(db, provider, row, *, now, allow_open):
         return
 
     capacity = row["participant_limit"]
-    if not isinstance(capacity, int) or isinstance(capacity, bool) or not 2 <= capacity <= 40:
+    requested = row.get("requested_event_capacity")
+    event_valid = type(requested) is int and requested == capacity and 41 <= requested <= 300
+    ordinary_valid = requested is None and type(capacity) is int and 2 <= capacity <= 40
+    if not (type(capacity) is int and (ordinary_valid or event_valid)):
         raise ValueError("Invalid reserved classroom capacity")
     provider.provision(name, capacity)
     # A concurrent host end can switch active -> ending while provision is in

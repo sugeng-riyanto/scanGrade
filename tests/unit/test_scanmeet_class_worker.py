@@ -130,3 +130,17 @@ def test_successful_recheck_refreshes_health_without_reopening_room():
     provider.provision.assert_not_called()
     assert latest["media_health_at"] == NOW.isoformat()
     assert latest["media_ready_at"] == before["media_ready_at"]
+
+
+@pytest.mark.parametrize(("capacity", "selected", "valid"), [(300, 300, True), (300, None, False),
+    (301, 301, False), (200, 300, False)])
+def test_event_reserves_only_validated_capacity(capacity, selected, valid):
+    db, before, _ = _state(participant_limit=capacity, requested_event_capacity=selected)
+    provider = Mock()
+    if valid:
+        _run_one(db, provider, before, now=NOW, allow_open=True)
+        provider.provision.assert_called_once_with(NAME, 300)
+    else:
+        with pytest.raises(ValueError):
+            _run_one(db, provider, before, now=NOW, allow_open=True)
+        provider.provision.assert_not_called()
