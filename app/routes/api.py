@@ -1210,6 +1210,7 @@ def student_sync_draft():
     stored_rev = None
     try:
         from app.utils.auth import get_supabase
+        from app.services.exam_graph_answers import preserve_page_graphs, sanitize_graph_answers
         supabase = get_supabase()
         # Use cached exam fetch — avoids duplicate queries when many students sync simultaneously
         exam_data = _get_exam_cached(exam_id, supabase)
@@ -1282,11 +1283,13 @@ def student_sync_draft():
                                 # the merged map so preserved canvases are saved.
                                 v["pages"] = in_pages
                                 for pk, pdata in ex_pages.items():
-                                    if isinstance(pdata, dict) and "canvas" in pdata:
+                                    if isinstance(pdata, dict) and ("canvas" in pdata or "graph_objects" in pdata):
                                         if pk not in in_pages:
                                             in_pages[pk] = {}
-                                        if "canvas" not in in_pages[pk]:
-                                            in_pages[pk]["canvas"] = pdata["canvas"]
+                                        if isinstance(in_pages[pk], dict):
+                                            if "canvas" not in in_pages[pk] and "canvas" in pdata:
+                                                in_pages[pk]["canvas"] = pdata["canvas"]
+                                            preserve_page_graphs(in_pages[pk], pdata)
                             # Preserve paragraphs from existing if incoming doesn't have them
                             if "paragraphs" not in v and "paragraphs" in merged[k]:
                                 v["paragraphs"] = merged[k]["paragraphs"]
@@ -1309,6 +1312,7 @@ def student_sync_draft():
                         pass
             # The order this write leaves behind. The next sync must carry it (or
             # a later one), so an older payload replayed afterwards is refused.
+            answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"))
             stored_rev = _next_revision(sub, incoming_rev)
             if isinstance(answers, dict):
                 answers[DRAFT_REV_KEY] = stored_rev
@@ -1363,6 +1367,7 @@ def student_sync_draft():
             # reconciliation on later syncs — never the origin.
             started_at_dt = server_iso
             stored_rev = 1
+            answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"))
             if isinstance(answers, dict):
                 answers["_device_info"] = {
                     "user_agent": request.headers.get("User-Agent", ""),

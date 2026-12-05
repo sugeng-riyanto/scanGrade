@@ -6,6 +6,7 @@
    that asks. #}
 {% block body_class %}sg-exam{% endblock %}
 {% block head_extra %}
+<link rel="stylesheet" href="{{ asset_v('css/exam-graph-objects.css') }}">
 <link rel="stylesheet" href="{{ asset_v('css/stem-ink.css') }}">
 <style>
 /* ── the layers this page reads ──────────────────────────────────────────────
@@ -465,9 +466,37 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
 .sg-essay-para[dir="rtl"] { text-align: start; }
 .sg-tool-drag { cursor: grab; touch-action: none; }
 .sg-tool-drag:active { cursor: grabbing; }
-@media (max-width: 640px) { .sg-tool-drag { display: none; } .sg-graph, .sg-calc { top: auto !important; right: 8px !important; left: 8px !important; bottom: 8px !important; } }
+@media (max-width: 640px) { .sg-graph .sg-tool-drag { display: none; } .sg-graph { top: auto !important; right: 8px !important; left: 8px !important; bottom: 8px !important; } }
 .sg-graph-expressions { max-height: 28dvh; overflow: auto; }
 .sg-calc { width: min(23rem, calc(100vw - 16px)); max-height: 82dvh; overflow-y: auto; }
+
+.sg-calc {width:min(22rem,calc(100vw - 16px));max-height:calc(100dvh - 10px);overflow:auto;background:#20282d;color:#f3f6f9;border:2px solid #66737e;border-radius:1.1rem;box-shadow:0 12px 36px #0b122666}
+.sg-calc-top {display:flex;align-items:center;justify-content:space-between;gap:.25rem;padding:0 .3rem;background:#26313a;font-size:.8rem;font-weight:800}
+.sg-calc-top button {color:var(--on-chrome);touch-action:none}
+.sg-calc-keys {padding:.45rem}
+.sg-calc-display {min-height:72px;background:#dce9ce;color:#152518;border:2px solid #73856c;border-radius:.4rem;padding:.3rem .55rem;text-align:right;margin-bottom:.4rem}
+.sg-calc-display input {display:block;width:100%;height:44px;min-height:44px;padding:0 .2rem;background:transparent;text-align:right;font:700 1rem monospace;color:#152518}
+.sg-calc-indicators {display:flex;justify-content:space-between;font:700 .68rem monospace;min-height:1rem}
+.sg-calc-line {font:.76rem monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1rem}
+.sg-calc-display math {font-size:1.3rem}
+.sg-calc-display p {color:#7a1b12;font-size:.8rem}
+.sg-calc-grid {display:grid;gap:3px;margin:.3rem 0}
+.sg-calc-six {grid-template-columns:repeat(6,minmax(0,1fr))}
+.sg-calc-five {grid-template-columns:repeat(5,minmax(0,1fr))}
+.sg-calc-grid button {min-width:0;height:auto;position:relative;padding:2px;color:var(--on-chrome);background:#303b45;border:1px solid #586674;border-radius:.35rem;font-size:.77rem;font-weight:750}
+.sg-calc-five button {background:#48555e;font-size:.97rem}
+.sg-calc-grid button:hover,.sg-calc-grid button[aria-pressed=true] {background:#435c71}
+.sg-calc-grid button:focus-visible,.sg-calc-top button:focus-visible {outline:2px solid var(--on-chrome);outline-offset:-2px}
+.sg-calc-grid button small {display:flex;min-height:.7rem;justify-content:center;gap:.2rem;font-size:.62rem;color:#ffde79}
+.sg-calc-grid button small i,.sg-calc-alpha {color:#ffd0dd}
+.sg-calc-shift {color:#ffde79}
+.sg-calc-five .sg-calc-clear {background:#477337;color:var(--on-chrome)}
+.sg-calc-menu,.sg-calc-actions {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}
+.sg-calc-menu button,.sg-calc-actions button,.sg-calc-data button {min-height:44px;padding:0 .45rem;border-radius:.35rem;background:#344454;color:var(--on-chrome)}
+.sg-calc-data {display:grid;gap:.3rem;font-size:.82rem}
+.sg-calc-data label {display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
+.sg-calc-data input,.sg-calc-data textarea {min-height:44px;width:100%;background:#f0f4f8;color:#152337;padding:.2rem .4rem;border-radius:.3rem}
+.sg-calc-table-result {white-space:pre-wrap;max-height:10rem;overflow:auto}
 .sg-calc-keys button { min-height: 44px; }
 .sg-equation-pop { width: min(17rem, calc(100vw - 3rem)); max-height: 52dvh; overflow: auto; }
 .sg-equation-fields input { width: 100%; min-height: 36px; padding: .3rem .5rem; border: 1px solid var(--border-strong); border-radius: .4rem; }
@@ -930,109 +959,114 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
         </div>
     </template>
 
-    <!-- Scientific Calculator (standar matematika/fisika) -->
-    <div x-show="showCalculator && !submitted && !showExamAgreement" x-transition x-cloak
-         class="sg-calc sg-layer-float fixed bottom-20 right-4 w-72 bg-slate-900 rounded-2xl shadow-2xl border border-slate-700 overflow-hidden select-none"
+    <!-- Scientific calculator: same exam permission and movable panel. -->
+    <div x-show="showCalculator && antiCheat.allow_calculator && !submitted && !showExamAgreement" x-transition x-cloak
+         class="sg-calc sg-layer-float fixed bottom-20 right-4 overflow-hidden select-none"
          :style="floatingStyle('calc', $el)" @keydown.escape.stop="showCalculator = false">
-        <div class="flex items-center justify-between px-3 py-1.5 bg-slate-800 border-b border-slate-700">
+        <div class="sg-calc-top">
             <button type="button" class="sg-tool-drag tap-44 text-white" @pointerdown="startFloatingDrag('calc', $event)" @keydown.arrow-left.prevent="moveFloating('calc', $event, -24, 0)" @keydown.arrow-right.prevent="moveFloating('calc', $event, 24, 0)" @keydown.arrow-up.prevent="moveFloating('calc', $event, 0, -24)" @keydown.arrow-down.prevent="moveFloating('calc', $event, 0, 24)" :aria-label="t('Pindahkan kalkulator dengan tombol panah','Move calculator with arrow keys')"><i class="fas fa-up-down-left-right" aria-hidden="true"></i></button>
-            <span class="text-[11px] font-extrabold text-slate-200 flex items-center gap-1.5"><i class="fas fa-calculator text-orange-400"></i> Scientific</span>
-            <div class="flex items-center gap-2">
-                <button @click="calcAngleMode = calcAngleMode === 'DEG' ? 'RAD' : 'DEG'"
-                        class="text-[9px] font-extrabold px-1.5 py-0.5 rounded"
-                        :class="calcAngleMode === 'DEG' ? 'bg-orange-500/30 text-orange-300' : 'bg-slate-700 text-slate-300'"
-                        x-text="calcAngleMode"></button>
-                <button @click="showCalculator = false" class="text-slate-400 hover:text-white text-xs">&times;</button>
-            </div>
+            <span x-text="t('Kalkulator Ilmiah','Scientific calculator')"></span>
+            <button type="button" class="tap-44" @click="showCalculator = false" :aria-label="t('Tutup kalkulator','Close calculator')">×</button>
         </div>
-        <div class="sg-calc-keys p-1.5 bg-slate-900">
-            <!-- 2-line display -->
-            <div class="sg-calc-display bg-slate-800 rounded-lg px-2.5 py-1.5 text-right mb-1.5 min-h-[52px]">
-                <div class="text-[9px] text-slate-500 font-mono truncate" x-text="calcExpression || ' '"></div>
-                <input type="text" dir="ltr" maxlength="200" inputmode="decimal" autocomplete="off"
-                       class="w-full bg-transparent text-right text-lg font-bold text-white font-mono"
-                       :aria-label="t('Ekspresi kalkulator','Calculator expression')" x-model="calcInput"
-                       @input="calcJustEvaluated = false; calcRefresh()" @keydown.enter.stop.prevent="calcEquals()">
-                <p class="text-sm text-orange-300" x-show="calcError" role="status" x-text="t('Periksa ekspresi atau domain fungsi','Check the expression or function domain')"></p>
+        <div class="sg-calc-keys">
+            <div class="sg-calc-display" dir="ltr">
+                <div class="sg-calc-indicators"><span x-text="calcShift ? 'SHIFT' : calcAlpha ? 'ALPHA' : ' '"></span><span x-text="calcHasMem ? 'M' : ''"></span><span x-text="calcMode + ' · ' + calcAngleMode"></span></div>
+                <template x-if="calcMode === 'COMP'"><div>
+                    <div class="sg-calc-line" x-text="calcJustEvaluated ? calcExpression : ' '"></div>
+                    <input x-ref="calcEntry" type="text" dir="ltr" maxlength="200" inputmode="none" autocomplete="off"
+                        :aria-label="t('Ekspresi kalkulator','Calculator expression')" x-model="calcInput"
+                        @input="calcJustEvaluated = false; calcCursorPosition = null; calcRefresh()" @keydown.enter.stop.prevent="calcEquals()">
+                    <math x-show="calcJustEvaluated && calcFraction" :aria-label="calcFraction ? calcFraction.join('/') : ''">
+                        <mfrac><mn x-text="calcFraction?.[0]"></mn><mn x-text="calcFraction?.[1]"></mn></mfrac>
+                    </math>
+                    <math x-show="calcJustEvaluated && calcSurd && calcSurd[1] !== '1'" :aria-label="calcSurd ? calcSurd[0] + '√' + calcSurd[2] + '/' + calcSurd[1] : ''">
+                        <mfrac><mrow><mn x-text="calcSurd?.[0]"></mn><msqrt><mn x-text="calcSurd?.[2]"></mn></msqrt></mrow><mn x-text="calcSurd?.[1]"></mn></mfrac>
+                    </math>
+                    <math x-show="calcJustEvaluated && calcSurd && calcSurd[1] === '1'">
+                        <mrow><mn x-text="calcSurd?.[0]"></mn><msqrt><mn x-text="calcSurd?.[2]"></mn></msqrt></mrow>
+                    </math>
+                </div></template>
+                <p x-show="calcError && calcMode === 'COMP'" role="status" x-text="t('Periksa ekspresi atau domain fungsi','Check the expression or function domain')"></p>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-sm text-white">
-                <button type="button" class="tap-44" x-show="isEssayCurrent" :disabled="!calcJustEvaluated" @click="insertSymbol(currentQ, calcInput)" x-text="t('Sisipkan hasil','Insert result')"></button>
-                <label x-show="calcHistory.length"><span x-text="t('Riwayat','History')"></span>
-                    <select class="bg-slate-800" @change="if ($event.target.value !== '') { calcInput = calcHistory[Number($event.target.value)].result; calcRefresh(); $event.target.value = '' }">
-                        <option value="">—</option>
-                        <template x-for="(item, index) in calcHistory" :key="index"><option :value="index" x-text="item.expression + ' = ' + item.result"></option></template>
-                    </select>
-                </label>
+            <div class="sg-calc-grid sg-calc-six">
+                <button type="button" class="sg-calc-shift" :aria-pressed="calcShift" @click="calcShift = !calcShift; calcAlpha = false; calcStoreNext = false">SHIFT</button>
+                <button type="button" class="sg-calc-alpha" :aria-pressed="calcAlpha" @click="calcAlpha = !calcAlpha; calcShift = false">ALPHA</button>
+                <button type="button" @click="calcReplay()" :aria-label="t('Ulangi ekspresi sebelumnya','Replay previous expression')">↑</button>
+                <button type="button" @click="calcReplay(-1)" :aria-label="t('Ekspresi berikutnya','Next expression')">↓</button>
+                <button type="button" @click="calcMenu = calcShift ? 'setup' : (calcMenu ? '' : 'mode'); calcShift = false; calcAlpha = false; calcStoreNext = false">MODE</button>
+                <button type="button" @click="calcClear(false); calcMenu = ''; calcShift = false; calcAlpha = false">ON</button>
             </div>
-            <!-- Scientific keys. An external board's papers expect more than the
-                 four functions this keypad used to carry: trig with its
-                 inverses, logs and their bases, powers and roots, factorial,
-                 permutations/combinations, the constants and a memory. Every key
-                 inserts a character of the one expression, so a bracket changes
-                 what is evaluated and a wrong key is backspaced rather than the
-                 whole calculation being cleared. -->
-            <div class="grid grid-cols-6 gap-[2px] mb-[2px]">
-                <button type="button" @click="calcSciFunc('sin')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">sin</button>
-                <button type="button" @click="calcSciFunc('cos')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">cos</button>
-                <button type="button" @click="calcSciFunc('tan')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">tan</button>
-                <button type="button" @click="calcSciFunc('asin')" class="py-1.5 text-[8px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">sin⁻¹</button>
-                <button type="button" @click="calcSciFunc('acos')" class="py-1.5 text-[8px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">cos⁻¹</button>
-                <button type="button" @click="calcSciFunc('atan')" class="py-1.5 text-[8px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">tan⁻¹</button>
+            <div class="sg-calc-menu" x-show="calcMenu === 'mode'">
+                <button type="button" @click="calcMode = 'COMP'; calcMenu = ''">COMP</button>
+                <button type="button" @click="calcMode = 'STAT'; calcMenu = ''">STAT</button>
+                <button type="button" @click="calcMode = 'TABLE'; calcMenu = ''">TABLE</button>
             </div>
-            <div class="grid grid-cols-6 gap-[2px] mb-[2px]">
-                <button type="button" @click="calcSciFunc('log')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">log</button>
-                <button type="button" @click="calcSciFunc('ln')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">ln</button>
-                <button type="button" @click="calcInsert('10^')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">10^x</button>
-                <button type="button" @click="calcInsert('e^')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">e^x</button>
-                <button type="button" @click="calcSciFunc('sqrt')" class="py-1.5 text-[10px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">√</button>
-                <button type="button" @click="calcSciFunc('cbrt')" class="py-1.5 text-[10px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">∛</button>
+            <div class="sg-calc-menu" x-show="calcMenu === 'setup'">
+                {% for unit in ('DEG','RAD','GRA') %}<button type="button" @click="calcAngleMode = '{{unit}}'; calcMenu = ''; calcRefresh()">{{unit}}</button>{% endfor %}
             </div>
-            <div class="grid grid-cols-6 gap-[2px] mb-[2px]">
-                <button type="button" @click="calcInsert('^2')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">x²</button>
-                <button type="button" @click="calcInsert('^3')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">x³</button>
-                <button type="button" @click="calcInsert('^')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">x^y</button>
-                <button type="button" @click="calcInsert('!')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">x!</button>
-                <button type="button" @click="calcInsert('1/(')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">1/x</button>
-                <button type="button" @click="calcSciFunc('abs')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">|x|</button>
+            <div x-show="calcMode === 'STAT'" class="sg-calc-data">
+                <label><span x-text="t('Satu variabel; pisahkan angka dengan spasi','One variable; separate numbers with spaces')"></span>
+                    <textarea maxlength="500" x-model="calcStatInput" rows="2"></textarea></label>
+                <button type="button" @click="calcRunStat()" x-text="t('Hitung statistik','Calculate statistics')"></button>
+                <output x-text="calcStatError ? t('Periksa data angka','Check your numbers') : calcStatOutput"></output>
             </div>
-            <div class="grid grid-cols-6 gap-[2px] mb-[2px]">
-                <button type="button" @click="calcConstant('pi')" class="py-1.5 text-[10px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-amber-400 transition">π</button>
-                <button type="button" @click="calcConstant('e')" class="py-1.5 text-[10px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-amber-400 transition">e</button>
-                <button type="button" @click="calcSciFunc('nCr')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">nCr</button>
-                <button type="button" @click="calcSciFunc('nPr')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">nPr</button>
-                <button type="button" @click="calcConstant('ans')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-amber-400 transition">Ans</button>
-                <button type="button" @click="calcInsert('%')" class="py-1.5 text-[9px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-emerald-400 transition">%</button>
+            <div x-show="calcMode === 'TABLE'" class="sg-calc-data">
+                <label>f(x) <input type="text" maxlength="100" x-model="calcTableExpr"></label>
+                <label><span x-text="t('Awal','Start')"></span> <input type="number" x-model="calcTableStart"></label>
+                <label><span x-text="t('Akhir','End')"></span> <input type="number" x-model="calcTableEnd"></label>
+                <label><span x-text="t('Langkah','Step')"></span> <input type="number" min="0" x-model="calcTableStep"></label>
+                <button type="button" @click="calcRunTable()" x-text="t('Buat tabel','Generate table')"></button>
+                <output class="sg-calc-table-result" x-text="calcTableError ? t('Periksa rentang (maks. 32 baris)','Check the range (32 rows max)') : calcTableOutput"></output>
             </div>
-            <div class="grid grid-cols-6 gap-[2px] mb-[2px]">
-                <button type="button" @click="calcMem('MC')" class="py-1 text-[8px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-slate-400 transition">MC</button>
-                <button type="button" @click="calcMem('MR')" class="py-1 text-[8px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-slate-400 transition">MR</button>
-                <button type="button" @click="calcMem('M+')" class="py-1 text-[8px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-slate-400 transition">M+</button>
-                <button type="button" @click="calcMem('M-')" class="py-1 text-[8px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-slate-400 transition">M−</button>
-                <button type="button" @click="calcParen('(')" class="py-1 text-[10px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition">(</button>
-                <button type="button" @click="calcParen(')')" class="py-1 text-[10px] font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition">)</button>
-            </div>
-            <!-- Number pad + operators -->
-            <div class="grid grid-cols-4 gap-[2px]">
-                <button type="button" @click="calcClear(true)" class="py-2 text-xs font-extrabold rounded bg-red-900/40 hover:bg-red-800/60 text-red-300 transition">C</button>
-                <button type="button" @click="calcClear(false)" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition">CE</button>
-                <button type="button" @click="calcDel()" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition" :aria-label="t('Hapus satu','Backspace')">DEL</button>
-                <button type="button" @click="calcOp('÷')" class="py-2 text-xs font-extrabold rounded bg-slate-700 hover:bg-slate-600 text-orange-400 transition">÷</button>
-                <button type="button" @click="calcButton('7')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">7</button>
-                <button type="button" @click="calcButton('8')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">8</button>
-                <button type="button" @click="calcButton('9')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">9</button>
-                <button type="button" @click="calcOp('×')" class="py-2 text-xs font-extrabold rounded bg-slate-700 hover:bg-slate-600 text-orange-400 transition">×</button>
-                <button type="button" @click="calcButton('4')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">4</button>
-                <button type="button" @click="calcButton('5')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">5</button>
-                <button type="button" @click="calcButton('6')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">6</button>
-                <button type="button" @click="calcOp('-')" class="py-2 text-xs font-extrabold rounded bg-slate-700 hover:bg-slate-600 text-orange-400 transition">−</button>
-                <button type="button" @click="calcButton('1')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">1</button>
-                <button type="button" @click="calcButton('2')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">2</button>
-                <button type="button" @click="calcButton('3')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">3</button>
-                <button type="button" @click="calcOp('+')" class="py-2 text-xs font-extrabold rounded bg-slate-700 hover:bg-slate-600 text-orange-400 transition">+</button>
-                <button type="button" @click="calcOp('pm')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">+/−</button>
-                <button type="button" @click="calcButton('0')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">0</button>
-                <button type="button" @click="calcButton('.')" class="py-2 text-xs font-extrabold rounded bg-slate-800 hover:bg-slate-700 text-white transition">.</button>
-                <button type="button" @click="calcEquals()" class="py-2 text-xs font-extrabold rounded bg-orange-500 hover:bg-orange-600 text-white transition">=</button>
+            <div x-show="calcMode === 'COMP'">
+                <div class="sg-calc-grid sg-calc-six">
+                    <button type="button" @click="calcApply(() => calcSciFunc('abs'))">Abs</button>
+                    <button type="button" @click="calcApply(() => calcInsert('^3'), () => calcSciFunc('cbrt'))"><small aria-hidden="true"><span>∛</span><i></i></small>x³</button>
+                    <button type="button" @click="calcApply(() => calcReciprocal(), () => calcInsert('!'))"><small aria-hidden="true"><span>x!</span><i></i></small>x⁻¹</button>
+                    <button type="button" @click="calcApply(() => calcSciFunc('log'), () => calcInsert('10^'))"><small aria-hidden="true"><span>10ˣ</span><i></i></small>log</button>
+                    <button type="button" @click="calcApply(() => calcSciFunc('ln'), () => calcInsert('e^'))"><small aria-hidden="true"><span>eˣ</span><i></i></small>ln</button>
+                    <button type="button" @click="calcApply(() => calcSciFunc('sqrt'), () => calcInsert('^'))"><small aria-hidden="true"><span>xʸ</span><i></i></small>√</button>
+                    <button type="button" @click="calcApply(() => calcInsert('/'))">a/b</button>
+                    <button type="button" @click="calcApply(() => calcInsert('^2'))">x²</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcInsert('π') } else calcApply(() => calcParen('('))"><small aria-hidden="true"><span></span><i>π</i></small>(</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcInsert('e') } else calcApply(() => calcParen(')'))"><small aria-hidden="true"><span></span><i>e</i></small>)</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcVariable('A') } else calcApply(() => calcSciFunc('sin'), () => calcSciFunc('asin'))"><small aria-hidden="true"><span>sin⁻¹</span><i>A</i></small>sin</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcVariable('B') } else calcApply(() => calcSciFunc('cos'), () => calcSciFunc('acos'))"><small aria-hidden="true"><span>cos⁻¹</span><i>B</i></small>cos</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcVariable('C') } else calcApply(() => calcSciFunc('tan'), () => calcSciFunc('atan'))"><small aria-hidden="true"><span>tan⁻¹</span><i>C</i></small>tan</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcVariable('D') } else calcApply(() => calcInsert('-'))"><small aria-hidden="true"><span></span><i>D</i></small>(-)</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcVariable('E') } else calcApply(() => calcMem('MR'), () => calcStore())"><small aria-hidden="true"><span>STO</span><i>E</i></small>RCL</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcVariable('F') } else calcApply(() => calcEngineering(), () => calcInsert('×10^'))"><small aria-hidden="true"><span>×10ˣ</span><i>F</i></small>ENG</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcVariable('X') } else calcApply(() => calcToggleFraction())"><small aria-hidden="true"><span></span><i>X</i></small>S↔D</button>
+                    <button type="button" @click="if (calcAlpha) { calcAlpha = false; calcVariable('Y') } else calcApply(() => calcMem('M+'), () => calcMem('M-'))"><small aria-hidden="true"><span>M−</span><i>Y</i></small>M+</button>
+                </div>
+                <div class="sg-calc-grid sg-calc-five">
+                    <button type="button" @click="calcApply(() => calcButton('7'))">7</button>
+                    <button type="button" @click="calcApply(() => calcButton('8'))">8</button>
+                    <button type="button" @click="calcApply(() => calcButton('9'))">9</button>
+                    <button type="button" class="sg-calc-clear" @click="calcApply(() => calcDel())">DEL</button>
+                    <button type="button" class="sg-calc-clear" @click="calcApply(() => calcClear(false))">AC</button>
+                    <button type="button" @click="calcApply(() => calcButton('4'))">4</button>
+                    <button type="button" @click="calcApply(() => calcButton('5'))">5</button>
+                    <button type="button" @click="calcApply(() => calcButton('6'))">6</button>
+                    <button type="button" @click="calcApply(() => calcOp('×'), () => calcPermutation('nPr'))"><small aria-hidden="true"><span>nPr</span></small>×</button>
+                    <button type="button" @click="calcApply(() => calcOp('÷'), () => calcPermutation('nCr'))"><small aria-hidden="true"><span>nCr</span></small>÷</button>
+                    <button type="button" @click="calcApply(() => calcButton('1'))">1</button>
+                    <button type="button" @click="calcApply(() => calcButton('2'))">2</button>
+                    <button type="button" @click="calcApply(() => calcButton('3'))">3</button>
+                    <button type="button" @click="calcApply(() => calcOp('+'))">+</button>
+                    <button type="button" @click="calcApply(() => calcOp('-'))">−</button>
+                    <button type="button" @click="calcApply(() => calcButton('0'))">0</button>
+                    <button type="button" @click="calcApply(() => calcButton('.'), () => calcInsert('%'))"><small aria-hidden="true"><span>%</span></small>.</button>
+                    <button type="button" @click="calcApply(() => calcInsert('×10^'))">×10ˣ</button>
+                    <button type="button" @click="calcApply(() => calcConstant('ans'))">Ans</button>
+                    <button type="button" @click="calcApply(() => calcEquals())">=</button>
+                </div>
+                <div class="sg-calc-actions">
+                    <button type="button" class="tap-44" @click="calcCursor(-1)" :aria-label="t('Kursor kiri','Cursor left')">←</button>
+                    <button type="button" class="tap-44" @click="calcCursor(1)" :aria-label="t('Kursor kanan','Cursor right')">→</button>
+                    <button type="button" class="tap-44" x-show="isEssayCurrent" :disabled="!calcJustEvaluated"
+                        @click="insertSymbol(currentQ, calcInput)" x-text="t('Sisipkan hasil','Insert result')"></button>
+                </div>
             </div>
         </div>
     </div>
@@ -1541,7 +1575,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                             <button type="button" class="tap-44 px-2.5 text-[11px] font-bold"
                                     x-show="qKind(i) === 'essay'" :aria-controls="'paper-equation-' + i"
                                     @click="const panel = document.getElementById('paper-equation-' + i); const pad = panel?.querySelector('details'); if (pad) { pad.open = true; pad.scrollIntoView({block: 'nearest'}); pad.querySelector('summary')?.focus({preventScroll: true}) }">
-                                <i class="fas fa-square-root-variable mr-1" aria-hidden="true"></i><span x-text="t('Tulis rumus','Write equation')"></span>
+                                <i class="fas fa-square-root-variable mr-1" aria-hidden="true"></i><span x-text="t('Rumus anotasi','Equation annotation')"></span>
                             </button>
                             <template x-if="antiCheat.allow_calculator">
                                 <button type="button" @click="toggleGraph()" :class="showGraph ? 'bg-emerald-100 ring-2 ring-emerald-400' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Buka grafik','Open the graph')"><i class="fas fa-chart-line mr-1"></i><span x-text="t('Grafik','Graph')"></span></button>
@@ -1636,13 +1670,33 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 <span class="text-[10px] font-bold text-stone-400 ml-auto" x-text="activeBox[i] == null ? t('Klik halaman untuk menambah teks','Click the page to add text') : t('Kotak teks aktif','Text box active')"></span>
                             </div>
                         <div class="draw-toolbar px-3 py-2 border-b border-stone-100"
-                             x-show="graphAnswerStatus(i)" x-cloak>
+                             x-show="graphAnswerStatus(i) || graphCanUndo(i) || graphCanRedo(i) || graphObjectError" x-cloak>
                                                         <span x-show="graphAnswerStatus(i)" role="status" class="text-sm font-semibold">
                                                             <i class="fas" aria-hidden="true" :class="graphAnswerStatus(i) === 'saved' ? 'fa-circle-check text-emerald-600' : 'fa-cloud-arrow-up text-surface-500'"></i>
                                                             <span x-text="graphAnswerLabel(i)"></span>
                                                         </span>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="placeGraphAtDefault(i)" x-text="t('Letakkan grafik di tengah','Place graph in the center')"></button>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="pendingGraph = null" x-text="t('Batal sisipkan grafik','Cancel graph placement')"></button>
+                            <div role="group" class="sg-graph-controls" :aria-label="t('Kelola grafik di lembar','Manage graphs on the answer sheet')">
+                                <button type="button" class="tap-44" x-show="graphObjects(i).length && !pendingGraph"
+                                        :aria-pressed="graphEditMode" @click="toggleGraphEditing(i)"
+                                        x-text="graphEditMode ? t('Selesai edit grafik','Done editing graphs') : t('Pilih grafik','Select graph')"></button>
+                                <button type="button" class="tap-44" :disabled="paperBlocked || !graphCanUndo(i)"
+                                        @click="stepGraph(i, 'undo')" x-text="t('Urungkan grafik','Undo graph')"></button>
+                                <button type="button" class="tap-44" :disabled="paperBlocked || !graphCanRedo(i)"
+                                        @click="stepGraph(i, 'redo')" x-text="t('Ulangi grafik','Redo graph')"></button>
+                                <div class="sg-graph-controls" x-show="graphEditMode && selectedGraph(i)">
+                                    <button type="button" class="tap-44" :aria-label="t('Geser grafik ke kiri','Move graph left')" @click="nudgeGraph(i, -.025, 0)">←</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Geser grafik ke kanan','Move graph right')" @click="nudgeGraph(i, .025, 0)">→</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Geser grafik ke atas','Move graph up')" @click="nudgeGraph(i, 0, -.025)">↑</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Geser grafik ke bawah','Move graph down')" @click="nudgeGraph(i, 0, .025)">↓</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Perkecil grafik','Shrink graph')" @click="scaleGraph(i, .9)">−</button>
+                                    <button type="button" class="tap-44" :aria-label="t('Perbesar grafik','Enlarge graph')" @click="scaleGraph(i, 1.1)">+</button>
+                                    <button type="button" class="tap-44" @click="deleteGraph(i)" x-text="t('Hapus grafik','Delete graph')"></button>
+                                </div>
+                                <p role="status" x-show="graphObjectError"
+                                   x-text="t('Grafik tidak dapat diedit sekarang. Batasnya tiga per halaman dan delapan per ujian. Coba lagi jika gambar sedang dimuat.','This graph cannot be edited now. You can use three per page and eight per exam. Try again if images are still loading.')"></p>
+                            </div>
                         </div>
                         <nav class="paper-page-bar border-b border-stone-100" x-show="pages.length > 0"
                              :aria-label="t('Navigasi halaman atas','Top page navigation')">
@@ -1694,6 +1748,26 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                         <i class="fas fa-image text-4xl mb-2"></i>
                                         <p class="text-sm font-semibold" x-text="t('PDF belum diupload — kanvas kosong','No PDF uploaded — the canvas is empty')"></p>
                                     </div>
+                                </div>
+                                <div class="sg-graph-objects" :data-editing="graphEditMode && !pendingGraph ? 'yes' : 'no'">
+                                    <template x-for="(object, index) in graphObjects(i)" :key="object.id">
+                                        <div class="sg-graph-object" :style="graphObjectStyle(object)"
+                                             :data-selected="selectedGraph(i)?.id === object.id ? 'yes' : 'no'">
+                                            <img :src="object.src" :alt="t('Grafik jawaban','Answer graph') + ' ' + (index + 1)" draggable="false">
+                                            <button type="button" class="sg-graph-select"
+                                                    x-show="graphEditMode && !pendingGraph"
+                                                    :aria-pressed="selectedGraph(i)?.id === object.id"
+                                                    :aria-label="t('Pilih grafik','Select graph') + ' ' + (index + 1)"
+                                                    @click="selectGraph(i, object.id)"
+                                                    @pointerdown="startGraphPointer(i, object.id, $event, 'move')"
+                                                    @keydown="graphObjectKey(i, object.id, $event)"></button>
+                                            <button type="button" class="sg-graph-resize"
+                                                    x-show="graphEditMode && !pendingGraph && selectedGraph(i)?.id === object.id"
+                                                    :aria-label="t('Seret untuk ubah ukuran grafik','Drag to resize graph')"
+                                                    @pointerdown="startGraphPointer(i, object.id, $event, 'resize')"
+                                                    @keydown="graphObjectKey(i, object.id, $event)">↘</button>
+                                        </div>
+                                    </template>
                                 </div>
                                 <canvas :id="'ec-canvas-' + i"
                                         class="absolute inset-0 w-full ec-canvas-layer"
@@ -2842,6 +2916,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
      because the component reads `window.SGEssayEditor` while it is built. -->
 <script src="{{ asset_v('js/exam-graph.js') }}"></script>
 <script src="{{ asset_v('js/exam-graph-local.js') }}"></script>
+<script src="{{ asset_v('js/exam-graph-objects.js') }}"></script>
 <script src="{{ asset_v('js/stem-ink.js') }}"></script>
 <script src="{{ asset_v('js/essay-editor.js') }}"></script>
 <script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
@@ -3530,6 +3605,11 @@ function examApp(duration, totalQ) {
         calcResult: 0,
         calcExpression: '',
         calcAngleMode: 'DEG',
+        calcMode: 'COMP', calcShift: false, calcAlpha: false, calcMenu: '',
+        calcReplayIndex: -1, calcFraction: null, calcSurd: null, calcCursorPosition: null,
+        calcStatInput: '', calcStatOutput: '', calcStatError: false, calcVars: {},
+        calcStoreNext: false, calcTableExpr: 'x^2', calcTableOutput: '',
+        calcTableStart: 0, calcTableEnd: 5, calcTableStep: 1, calcTableError: false,
         calcMemVal: 0,
         calcHasMem: false,
         calcAns: 0,
@@ -3549,7 +3629,13 @@ function examApp(duration, totalQ) {
         graphCapturing: false,
         graphCaptureFailed: false,
         pendingGraph: null,
-        insertedGraph: null,
+        graphLayers: {},
+        graphComposite: {},
+        graphHistories: {},
+        graphSelection: null,
+        graphPreview: null,
+        graphEditMode: false,
+        graphObjectError: false,
         _draftRetryTimer: null,
         _draftRetryCount: 0,
         // The local plot's formula and why it did not draw, if it did not. The
@@ -3635,6 +3721,7 @@ function examApp(duration, totalQ) {
             this.previewMode = true;
             {% endif %}
             this.$watch('currentQ', (val, oldVal) => {
+                this.resetGraphEditing();
                 if (oldVal !== undefined) this.closeAllTools(oldVal);
                 // Move the paper only when the question does not live on the page
                 // being read. Jumping to the range start on every switch threw away
@@ -3689,7 +3776,7 @@ function examApp(duration, totalQ) {
                         if (!qAnswer.pages) qAnswer.pages = {};
                         Object.keys(this.canvasDirty[qk]).forEach(pk => {
                             const pi = parseInt(pk);
-                            const canvasUrl = this.canvasData[qi]?.[pi];
+                            const canvasUrl = this.answerCanvas(qi, pi);
                             if (canvasUrl) {
                                 if (!qAnswer.pages[pk]) qAnswer.pages[pk] = {};
                                 qAnswer.pages[pk].canvas = canvasUrl;
@@ -4953,6 +5040,7 @@ function examApp(duration, totalQ) {
             const owner = this.pageOwner(p);
             if (owner >= 0 && owner !== this.currentQ) {
                 this._saveCurrentPage();
+                this.resetGraphEditing();
                 this.page = p;
                 this.currentQ = owner;
                 this._ev('question_changed', {question_index: owner});
@@ -4966,6 +5054,7 @@ function examApp(duration, totalQ) {
         turnPaperPage(p) {
             if (p === this.page) return;
             this._saveCurrentPage();
+            this.resetGraphEditing();
             this.page = p;
             this.activeBox[this.currentQ] = null;
             this._ev('question_changed');
@@ -5280,6 +5369,7 @@ function examApp(duration, totalQ) {
                 lineSnapshot = circleSnapshot = null;
                 if (e.cancelable) e.preventDefault();
                 this.saveCanvasState(i);
+                if (this.graphLayers?.[i]?.[this.page - 1]) this._saveCurrentPage(i);
                 if (!this.canvasDirty[i]) this.canvasDirty[i] = {};
                 this.canvasDirty[i][this.page - 1] = true;
                 this.markDirty();
@@ -5348,7 +5438,7 @@ function examApp(duration, totalQ) {
         // box goes through `addTextBoxAt`, and every way of opening one through
         // `focusTextBox` — including the Teks tool, which is why the toolbar under
         // it is never grey on the press.
-        addTextBoxAt(i, xPct, yPct) {
+        addTextBoxAt(i, xPct, yPct, focus = true) {
             const p = this.page - 1;
             if (!this.textBoxes[i]) this.textBoxes[i] = {};
             if (!this.textBoxes[i][p]) this.textBoxes[i][p] = [];
@@ -5369,7 +5459,7 @@ function examApp(duration, totalQ) {
             // No `markAnswered` here: a box with nothing in it is not an answer,
             // and the tool press that places it must not tick the question on the
             // rail. `onTextBoxInput` marks it the moment there is text.
-            this.$nextTick(() => this.focusTextBox(i, this.activeBox[i]));
+            if (focus) this.$nextTick(() => this.focusTextBox(i, this.activeBox[i]));
             return this.activeBox[i];
         },
         focusTextBox(i, bi, attempt) {
@@ -5431,7 +5521,8 @@ function examApp(duration, totalQ) {
                 // An essay may be answered in its paragraphs: deleting the last box
                 // on the paper is not deleting the essay.
                 const typed = (this.answersText[i] || '').trim();
-                const drawn = Object.values(this.hasDrawn[i] || {}).some(Boolean);
+                const drawn = Object.values(this.hasDrawn[i] || {}).some(Boolean) ||
+                    Object.values(this.graphLayers?.[i] || {}).some(graphs => graphs.length);
                 if (allEmpty && !typed && !drawn) {
                     this.answered[i] = false;
                     this.questions[i].answer = null;
@@ -5509,6 +5600,7 @@ function examApp(duration, totalQ) {
             }
             if (!this.hasDrawn[i]) this.hasDrawn[i] = {};
             this.hasDrawn[i][p] = !!(d && this._hasNonEmptyCanvas(i));
+            this.refreshGraphCanvas(i, p);
         },
         _hasNonEmptyCanvas(i) {
             const d = this.canvasDraw[i];
@@ -5537,6 +5629,10 @@ function examApp(duration, totalQ) {
             delete this.canvasRestoring[i];
             if (!d?.ctx) return;
             d.ctx.clearRect(0, 0, d.el.width, d.el.height);
+            const graphs = this.graphObjects(i, p);
+            if (graphs.length && window.SGGraphObjects) {
+                window.SGGraphObjects.load(graphs).then(() => this.refreshGraphCanvas(i, p));
+            }
             if (!saved) return;
             this.canvasRestoring[i] = p;
             const img = new Image();
@@ -5544,6 +5640,7 @@ function examApp(duration, totalQ) {
                 if (this.currentQ !== i || this.page - 1 !== p || this.canvasRestoring[i] !== p) return;
                 d.ctx.drawImage(img, 0, 0, d.el.width, d.el.height);
                 delete this.canvasRestoring[i];
+                this.refreshGraphCanvas(i, p);
             };
             img.onerror = () => {
                 if (this.canvasRestoring[i] === p) delete this.canvasRestoring[i];
@@ -6014,7 +6111,7 @@ function examApp(duration, totalQ) {
                 (this.canvasData[i] ||= {})[page] = d.el.toDataURL('image/png');
                 (this.hasDrawn[i] ||= {})[page] = this._hasNonEmptyCanvas(i);
                 (this.canvasDirty[i] ||= {})[page] = true;
-                if (this.insertedGraph?.question === i && this.insertedGraph.page === page + 1) this.insertedGraph = null;
+                this.refreshGraphCanvas(i, page);
                 this.markDirty();
             };
             img.src = prev;
@@ -6288,22 +6385,35 @@ function examApp(duration, totalQ) {
             return text.replace(/([_^])([+-]?\d+)/g, (_, marker, digits) =>
                 Array.from(digits, digit => scripts[marker]['0123456789+-'.indexOf(digit)]).join(''));
         },
-        insertStemDraft(i, draft) {
+        stemDraftText(i, draft) {
             const text = typeof draft === 'string' ? draft.trim().slice(0, 240) : '';
             if (!text || text.includes('□') || this.paperBlocked || this.submitted ||
-                this.currentQ !== i || this.qKind(i) !== 'essay') return false;
+                this.currentQ !== i || this.qKind(i) !== 'essay') return '';
+            return text;
+        },
+        insertStemDraft(i, draft) {
+            const text = this.stemDraftText(i, draft);
+            if (!text || (this.essayMode[i] || (this.isCanvasEssay(i) ? 'canvas' : 'text')) !== 'text') return false;
             const target = this.essayTarget(i);
-            if (target.el && target.el.getClientRects().length && window.SGEssayEditor) {
-                return this.runEssayCommand(i, (el, api) => api.insertText(el, text)) === true;
-            }
-            // Canvas-only papers store this as their ordinary text box, never
-            // as HTML taken from the scratch field or as a second answer type.
-            const boxList = (this.textBoxes[i] || {})[this.page - 1] || [];
-            const nextY = Math.min(.80, .08 + boxList.length * .07);
-            const bi = this.addTextBoxAt(i, .06, nextY);
+            if (!target.el || !target.el.getClientRects().length || !window.SGEssayEditor) return false;
+            return this.runEssayCommand(i, (el, api) => text.split(/\r?\n/).every((line, n) =>
+                (!n || api.lineBreak(el)) && (!line || api.insertText(el, line)))) === true;
+        },
+        insertStemAnnotation(i, draft) {
+            const text = this.stemDraftText(i, draft);
+            if (!text) return false;
+            // A pupil's existing text-box overlay always stays separate from
+            // the teacher-authored question. Store each line as text, with
+            // only editor line-break nodes created by the application.
+            const boxes = (this.textBoxes[i] || {})[this.page - 1] || [];
+            const nextY = Math.min(.80, .08 + boxes.length * .07);
+            const bi = this.addTextBoxAt(i, .06, nextY, false);
             const box = this.textBoxes[i][this.page - 1][bi];
             const escaped = document.createElement('span');
-            escaped.textContent = text;
+            text.split(/\r?\n/).forEach((line, n) => {
+                if (n) escaped.append(document.createElement('br'));
+                escaped.append(document.createTextNode(line));
+            });
             box.text = text;
             box.html = escaped.innerHTML;
             this.onTextBoxInput(i);
@@ -6352,7 +6462,8 @@ function examApp(duration, totalQ) {
             if (!this.paragraphs[qIdx]) return;
             const fullText = this.paragraphs[qIdx].map(p => p.text).join('\n\n').trim();
             this.answersText[qIdx] = fullText;
-            this.answered[qIdx] = fullText.length > 0;
+            this.answered[qIdx] = fullText.length > 0 ||
+                Object.values(this.graphLayers?.[qIdx] || {}).some(graphs => graphs.length);
             this.markDirty();
         },
         // Bold / italic / underline, on the same target every other writing tool
@@ -6379,6 +6490,11 @@ function examApp(duration, totalQ) {
             if (this.canvasHistory[i]?.[this.page - 1]) this.canvasHistory[i][this.page - 1] = [this.canvasHistory[i][this.page - 1][0]];
             // Also clear saved data
             if (this.canvasData[i]) delete this.canvasData[i][this.page - 1];
+            if (this.graphLayers?.[i]?.[this.page - 1]) {
+                this.refreshGraphCanvas(i, this.page - 1);
+                (this.canvasDirty[i] ||= {})[this.page - 1] = true;
+                this.markDirty();
+            }
         },
         resizeCanvas(i, delta) {
             this.canvasHeight[i] = (this.canvasHeight[i] || 120) + delta;
@@ -6389,7 +6505,7 @@ function examApp(duration, totalQ) {
         },
         saveToLocal() {
             try {
-                const data = this.getAnswersLight();
+                const data = this.getAnswersLight(true);
                 // Inject canvas data for active page + any drawn pages (for device-switch recovery)
                 this.questions.forEach((q, i) => {
                     const oi = q.origIdx !== undefined ? q.origIdx : i;
@@ -6398,7 +6514,7 @@ function examApp(duration, totalQ) {
                     if (!qAnswer || typeof qAnswer !== 'object') return;
                     if (!qAnswer.pages) qAnswer.pages = {};
                     Object.keys(this.canvasData[i]).forEach(p => {
-                        const canvasUrl = this.canvasData[i][p];
+                        const canvasUrl = this.answerCanvas(i, Number(p));
                         if (canvasUrl && this.hasDrawn[i]?.[p]) {
                             if (!qAnswer.pages[p]) qAnswer.pages[p] = {};
                             qAnswer.pages[p].canvas = canvasUrl;
@@ -6425,7 +6541,7 @@ function examApp(duration, totalQ) {
                 }
             }
         },
-        getAnswersLight() {
+        getAnswersLight(includeAllGraphPages = false) {
             const data = {};
             this.questions.forEach((q, i) => {
                 const oi = q.origIdx !== undefined ? q.origIdx : i;
@@ -6443,6 +6559,13 @@ function examApp(duration, totalQ) {
                     for (let p = 0; p < totalP; p++) {
                         const boxes = (this.textBoxes[i]?.[p] || []).filter(b => b.text.trim());
                         if (boxes.length > 0) pagesData[p] = { textBoxes: boxes };
+                        const graphs = this.graphLayers?.[i]?.[p];
+                        if (Array.isArray(graphs) && (includeAllGraphPages || this.canvasDirty[i]?.[p])) {
+                            const target = pagesData[p] ||= {};
+                            target.graph_objects = graphs;
+                            target.graph_ink = this.hasDrawn[i]?.[p] ? (this.canvasData[i]?.[p] || null) : null;
+                            target.canvas = this.answerCanvas(i, p) || null;
+                        }
                     }
                     data[oi] = { type: q.type, text: textAnswer, pages: pagesData };
                     if (hasParas) {
@@ -6479,7 +6602,7 @@ function examApp(duration, totalQ) {
         },
         getAnswersWithCanvas() {
             this._saveCurrentPage();
-            const data = this.getAnswersLight();
+            const data = this.getAnswersLight(true);
             this.questions.forEach((q, i) => {
                 const oi = q.origIdx !== undefined ? q.origIdx : i;
                 const pagesObj = data[oi] && typeof data[oi] === 'object' ? data[oi].pages : null;
@@ -6489,7 +6612,7 @@ function examApp(duration, totalQ) {
                     const totalP = this.totalPages || 1;
                     for (let p = 0; p < totalP; p++) {
                         const hasDrawing = !!(this.hasDrawn[i]?.[p]);
-                        const canvasUrl = this.canvasData[i]?.[p];
+                        const canvasUrl = this.answerCanvas(i, p);
                         if ((hasDrawing || canvasUrl) && !target[p]) target[p] = {};
                         if (hasDrawing && canvasUrl) target[p].canvas = canvasUrl;
                     }
@@ -6514,10 +6637,11 @@ function examApp(duration, totalQ) {
                 const pages = this.canvasDirty[qi];
                 Object.keys(pages).forEach(pk => {
                     const pi = parseInt(pk);
-                    const canvasUrl = this.canvasData[qi]?.[pi];
+                    const canvasUrl = this.answerCanvas(qi, pi);
                     if (canvasUrl) {
-                        if (!body.dirty_canvases[qk]) body.dirty_canvases[qk] = {};
-                        body.dirty_canvases[qk][pk] = canvasUrl;
+                        const answerIndex = String(this.questions[qi]?.origIdx ?? qi);
+                        if (!body.dirty_canvases[answerIndex]) body.dirty_canvases[answerIndex] = {};
+                        body.dirty_canvases[answerIndex][pk] = canvasUrl;
                     }
                 });
             });
@@ -6643,19 +6767,29 @@ function examApp(duration, totalQ) {
                     const restorePages = (pages) => {
                         if (!pages) return;
                         Object.entries(pages).forEach(([p, pageData]) => {
+                            if (!pageData || typeof pageData !== 'object') return;
                             const pIdx = parseInt(p);
                             if (pageData.textBoxes) {
                                 if (!this.textBoxes[i]) this.textBoxes[i] = {};
                                 this.textBoxes[i][pIdx] = pageData.textBoxes;
                             }
-                            if (pageData.canvas) {
-                                if (!this.canvasData[i]) this.canvasData[i] = {};
-                                this.canvasData[i][pIdx] = pageData.canvas;
+                            const cleanGraphs = window.SGGraphObjects?.clean(pageData.graph_objects);
+                            const layered = cleanGraphs && Array.isArray(pageData.graph_objects) &&
+                                cleanGraphs.length === pageData.graph_objects.length;
+                            const ink = layered ? pageData.graph_ink : pageData.canvas;
+                            if (layered) {
+                                (this.graphLayers[i] ||= {})[pIdx] = cleanGraphs;
+                                (this.graphComposite[i] ||= {})[pIdx] = pageData.canvas || null;
+                                window.SGGraphObjects.load(cleanGraphs).then(() => this.refreshGraphCanvas(i, pIdx));
                             }
-                            if (!this.hasDrawn[i]) this.hasDrawn[i] = {};
-                            this.hasDrawn[i][pIdx] = !!pageData.canvas;
+                            if (ink) (this.canvasData[i] ||= {})[pIdx] = ink;
+                            (this.hasDrawn[i] ||= {})[pIdx] = !!ink;
                         });
-                        if (Object.keys(pages).length > 0) this.answered[i] = true;
+                        if (Object.values(pages).some(pageData => pageData &&
+                                (!Array.isArray(pageData.graph_objects) || pageData.graph_objects.length ||
+                                    pageData.canvas || pageData.textBoxes?.some(box => box.text?.trim())))) {
+                            this.answered[i] = true;
+                        }
                     };
                     const kind = sgKind(q.type);
                     if (kind === 'essay') {
@@ -7068,7 +7202,7 @@ function examApp(duration, totalQ) {
             this.placeFloating(name, panel, rect.left + dx, rect.top + dy);
         },
         startFloatingDrag(name, event) {
-            if (event.button !== 0 || window.innerWidth <= 640) return;
+            if (event.button !== 0 || (name !== 'calc' && window.innerWidth <= 640)) return;
             const handle = event.currentTarget;
             const panel = handle.closest('.sg-layer-float');
             const rect = panel.getBoundingClientRect();
@@ -7079,14 +7213,190 @@ function examApp(duration, totalQ) {
             handle.addEventListener('pointermove', move);
             handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), {once: true});
         },
+        graphObjects(i, p = this.page - 1) { return this.graphLayers?.[i]?.[p] || []; },
+        resetGraphEditing() {
+            this.graphSelection = null;
+            this.graphPreview = null;
+            this.graphEditMode = false;
+            this.graphObjectError = false;
+            this.pendingGraph = null;
+        },
+        graphPaperActive(i) {
+            return i === this.currentQ && this.isEssayCurrent && !this.paperBlocked && !this.submitted;
+        },
+        graphObjectStyle(object) {
+            const box = this.graphPreview?.id === object.id ? this.graphPreview : object;
+            return {left: box.x * 100 + '%', top: box.y * 100 + '%',
+                width: box.w * 100 + '%', height: box.h * 100 + '%'};
+        },
+        graphHistory(i, p = this.page - 1) {
+            return (this.graphHistories[i] ||= {})[p] ||= {undo: [], redo: []};
+        },
+        graphCanUndo(i) { return !!this.graphHistories[i]?.[this.page - 1]?.undo.length; },
+        graphCanRedo(i) { return !!this.graphHistories[i]?.[this.page - 1]?.redo.length; },
+        toggleGraphEditing(i) {
+            if (!this.graphPaperActive(i)) return;
+            if (this.graphEditMode) { this.resetGraphEditing(); return; }
+            const first = this.graphObjects(i)[0];
+            if (first) this.selectGraph(i, first.id);
+        },
+        selectedGraph(i) {
+            const s = this.graphSelection;
+            return this.graphEditMode && s?.question === i && s.page === this.page
+                ? this.graphObjects(i).find(o => o.id === s.id) : null;
+        },
+        selectGraph(i, id) {
+            if (!this.graphPaperActive(i) || !this.graphObjects(i).some(o => o.id === id)) return;
+            this.graphEditMode = true;
+            this.graphSelection = {question: i, page: this.page, id};
+        },
+        refreshGraphCanvas(i, p) {
+            const existing = this.graphObjects(i, p);
+            if (!existing.length || this.currentQ !== i || this.page - 1 !== p || this.canvasRestoring[i] === p) return;
+            const ink = this.canvasDraw[i]?.el;
+            const png = ink && window.SGGraphObjects?.flatten(ink, existing);
+            if (png) (this.graphComposite[i] ||= {})[p] = png;
+        },
+        answerCanvas(i, p) {
+            if (this.graphObjects(i, p).length && this.graphComposite[i]?.[p]) return this.graphComposite[i][p];
+            return this.hasDrawn[i]?.[p] ? this.canvasData[i]?.[p] : null;
+        },
+        commitGraph(i, objects, historyMode = 'record') {
+            const tools = window.SGGraphObjects;
+            const p = this.page - 1;
+            const ink = this.canvasDraw[i]?.el;
+            if (!tools || !ink || !this.graphPaperActive(i) || this.canvasRestoring[i] === p) return false;
+            // A restored layer may still be decoding. Refuse editing rather than
+            // overwrite the last composite without the image.
+            const png = objects.length ? tools.flatten(ink, objects) : null;
+            if (objects.length && !png) { this.graphObjectError = true; return false; }
+            const current = this.graphObjects(i, p);
+            const acrossPages = Object.values(this.graphLayers).flatMap(pages => Object.values(pages))
+                .reduce((count, page) => count + page.length, 0);
+            if (objects.length > tools.MAX_PER_PAGE || acrossPages - current.length + objects.length > tools.MAX_PER_ATTEMPT) {
+                this.graphObjectError = true;
+                return false;
+            }
+            if (historyMode === 'record' && !tools.record(this.graphHistory(i), current, objects)) return false;
+            (this.graphLayers[i] ||= {})[p] = objects;
+            (this.graphComposite[i] ||= {})[p] = png;
+            this._saveCurrentPage(i);
+            (this.canvasDirty[i] ||= {})[p] = true;
+            const answer = (this.answersText[i] || '').trim() ||
+                Object.values(this.graphLayers?.[i] || {}).some(page => page.length) ||
+                Object.values(this.hasDrawn[i] || {}).some(Boolean) ||
+                Object.values(this.textBoxes[i] || {}).some(page => page.some(box => box.text?.trim()));
+            this.answered[i] = !!answer;
+            this.graphObjectError = false;
+            this.markDirty();
+            if (!this.previewMode) {
+                this.syncStatus = 'saving';
+                this.setSyncLabel(navigator.onLine ? 'syncing' : 'waiting');
+                this.saveToLocal();
+                if (navigator.onLine) this.syncToServer();
+            }
+            return true;
+        },
+        patchGraph(i, revised) {
+            if (!revised) return;
+            const all = this.graphObjects(i).map(o => o.id === revised.id ? revised : o);
+            this.commitGraph(i, all);
+        },
+        nudgeGraph(i, dx, dy) {
+            const o = this.selectedGraph(i);
+            if (o) this.patchGraph(i, window.SGGraphObjects.move(o, dx, dy));
+        },
+        scaleGraph(i, scale) {
+            const o = this.selectedGraph(i);
+            if (o) this.patchGraph(i, window.SGGraphObjects.resize(o, scale));
+        },
+        deleteGraph(i) {
+            const o = this.selectedGraph(i);
+            if (o && this.commitGraph(i, this.graphObjects(i).filter(x => x.id !== o.id))) this.graphSelection = null;
+        },
+        async stepGraph(i, direction) {
+            if (!this.graphPaperActive(i) || !['undo', 'redo'].includes(direction)) return;
+            const tools = window.SGGraphObjects;
+            const history = this.graphHistory(i);
+            const candidate = history[direction].at(-1);
+            const current = this.graphObjects(i);
+            const page = this.page;
+            if (!candidate) return;
+            const loaded = await tools.load(candidate);
+            if (!this.graphPaperActive(i) || page !== this.page || history[direction].at(-1) !== candidate
+                    || current !== this.graphObjects(i)) return;
+            if (loaded.some(ok => !ok)) { this.graphObjectError = true; return; }
+            const inverse = direction === 'undo' ? 'redo' : 'undo';
+            const next = tools.step(history, current, direction);
+            if (!next) return;
+            if (!this.commitGraph(i, next, 'history')) {
+                history[inverse].pop();
+                history[direction].push(next);
+                return;
+            }
+            if (this.graphSelection && !next.some(x => x.id === this.graphSelection.id)) this.graphSelection = null;
+        },
+        graphObjectKey(i, id, event) {
+            if (!this.graphPaperActive(i)) return;
+            const xy = { ArrowLeft: [-.025, 0], ArrowRight: [.025, 0], ArrowUp: [0, -.025], ArrowDown: [0, .025] };
+            if (!xy[event.key] && !['Delete', 'Escape'].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.selectGraph(i, id);
+            if (xy[event.key]) this.nudgeGraph(i, ...xy[event.key]);
+            else if (event.key === 'Delete') this.deleteGraph(i);
+            else this.resetGraphEditing();
+        },
+        startGraphPointer(i, id, event, mode) {
+            if (event.button !== 0 || !this.graphPaperActive(i)) return;
+            const holder = event.currentTarget;
+            const area = document.getElementById('ec-area-' + i);
+            const bounds = area?.getBoundingClientRect();
+            const page = this.page;
+            if (!bounds?.width || !bounds.height) return;
+            this.selectGraph(i, id);
+            const current = this.selectedGraph(i);
+            if (!current) return;
+            event.stopPropagation();
+            const x = event.clientX, y = event.clientY, pointer = event.pointerId;
+            const tools = window.SGGraphObjects;
+            let candidate = null;
+            if (typeof holder.setPointerCapture === 'function') {
+                try { holder.setPointerCapture(pointer); } catch (_) { return; }
+            }
+            const move = e => {
+                if (e.pointerId !== pointer || page !== this.page || !this.graphPaperActive(i)) return;
+                const dx = (e.clientX - x) / bounds.width, dy = (e.clientY - y) / bounds.height;
+                const scale = 1 + (dx / current.w + dy / current.h) / 2;
+                candidate = mode === 'move' ? tools.move(current, dx, dy) : tools.resize(current, scale);
+                this.graphPreview = candidate;
+            };
+            const done = e => {
+                if (e.pointerId !== pointer) return;
+                holder.removeEventListener('pointermove', move);
+                holder.removeEventListener('pointerup', done);
+                holder.removeEventListener('pointercancel', done);
+                holder.removeEventListener('lostpointercapture', done);
+                this.graphPreview = null;
+                if (e.type === 'pointerup' && candidate && this.graphPaperActive(i) && this.page === page) this.patchGraph(i, candidate);
+            };
+            holder.addEventListener('pointermove', move);
+            holder.addEventListener('pointerup', done);
+            holder.addEventListener('pointercancel', done);
+            holder.addEventListener('lostpointercapture', done);
+        },
         async prepareGraphAnswer() {
             const question = this.currentQ, page = this.page;
-            if (!this.isEssayCurrent || this.paperBlocked || this.graphCapturing) return;
+            const tools = window.SGGraphObjects;
+            if (!tools || !this.graphPaperActive(question) || this.graphCapturing) return;
             this.graphCapturing = true;
             this.graphCaptureFailed = false;
             try {
-                const source = await this.graphApi.snapshot();
-                if (this.currentQ !== question || this.page !== page || this.submitted || this.paperBlocked) return;
+                const raster = await this.graphApi.snapshot();
+                if (!this.graphPaperActive(question) || this.page !== page) return;
+                const source = tools.capture(raster);
+                if (!source) throw new Error('Graph image does not fit the portable limit');
+                this.resetGraphEditing();
                 this.pendingGraph = { source, question, page };
                 this.closeGraph();
             } catch (error) {
@@ -7096,44 +7406,36 @@ function examApp(duration, totalQ) {
             }
         },
         placeGraphAtDefault(question) {
-            const drawing = this.canvasDraw[question];
-            if (!drawing) return;
-            const canvas = drawing.el;
-            this.placeGraphAnswer(question, {x: canvas.width * .22, y: canvas.height * .28}, canvas, drawing.ctx);
+            const canvas = this.canvasDraw[question]?.el;
+            if (canvas) this.placeGraphAnswer(question, {x: canvas.width * .22, y: canvas.height * .28}, canvas);
         },
-        placeGraphAnswer(question, point, canvas, ctx) {
-            const graph = this.pendingGraph;
-            if (!graph || graph.question !== question || graph.page !== this.page || this.paperBlocked) return false;
+        placeGraphAnswer(question, point, canvas) {
+            const graph = this.pendingGraph, tools = window.SGGraphObjects;
+            if (!tools || !graph || graph.question !== question || graph.page !== this.page ||
+                    !this.graphPaperActive(question)) return false;
+            const existing = this.graphObjects(question);
+            const total = Object.values(this.graphLayers).flatMap(pages => Object.values(pages))
+                .reduce((n, page) => n + page.length, 0);
+            if (existing.length >= tools.MAX_PER_PAGE || total >= tools.MAX_PER_ATTEMPT || !canvas.width || !canvas.height) {
+                this.graphObjectError = true;
+                return true;
+            }
             const { source } = graph;
             const scale = Math.min(canvas.width * .55 / source.width, canvas.height * .45 / source.height);
-            const width = source.width * scale, height = source.height * scale;
-            const x = Math.max(0, Math.min(point.x, canvas.width - width));
-            const y = Math.max(0, Math.min(point.y, canvas.height - height));
-            if (!this.canvasHistory[question]?.[this.page - 1]?.length) this.saveCanvasState(question);
-            ctx.save();
-            ctx.globalCompositeOperation = 'source-over';
-            ctx.fillStyle = '#fff';
-            ctx.fillRect(x, y, width, height);
-            ctx.drawImage(source, x, y, width, height);
-            ctx.restore();
-            this.saveCanvasState(question);
-            (this.canvasData[question] ||= {})[this.page - 1] = canvas.toDataURL('image/png');
-            (this.hasDrawn[question] ||= {})[this.page - 1] = true;
-            (this.canvasDirty[question] ||= {})[this.page - 1] = true;
-            this.pendingGraph = null;
-            this.markAnswered(question, true);
-            this.insertedGraph = {question, page: this.page};
-            if (!this.previewMode) {
-                this.syncStatus = 'saving';
-                this.setSyncLabel(navigator.onLine ? 'syncing' : 'waiting');
-                this.saveToLocal();
-                if (navigator.onLine) this.syncToServer();
+            const object = {id: (window.crypto?.randomUUID?.() || 'g-' + Date.now() + '-' +
+                Math.floor(Math.random() * 1e8)), src: source.src, ...tools.rect({
+                x: point.x / canvas.width, y: point.y / canvas.height,
+                w: source.width * scale / canvas.width, h: source.height * scale / canvas.height,
+            })};
+            if (this.commitGraph(question, [...existing, object])) {
+                this.pendingGraph = null;
+                this.selectGraph(question, object.id);
             }
             return true;
         },
         graphAnswerStatus(question) {
             if (this.pendingGraph?.question === question && this.pendingGraph.page === this.page) return 'place';
-            if (this.insertedGraph?.question !== question || this.insertedGraph.page !== this.page) return '';
+            if (!this.graphObjects(question).length) return '';
             if (this.previewMode) return 'preview';
             return this.syncStatus === 'synced' && !this.dirty ? 'saved' : 'pending';
         },
@@ -7279,17 +7581,204 @@ function examApp(duration, totalQ) {
         // stored now and evaluated by a real parser, so 2×(3+4)^2 is 98 and
         // sin(30) is 0.5 in DEG. Every key is a character in that expression,
         // which is also why a wrong key can be backspaced rather than cleared.
+        calcApply(normal, shifted) {
+            const action = this.calcShift && shifted ? shifted : normal;
+            this.calcShift = false;
+            this.calcAlpha = false;
+            action();
+        },
+        calcCursor(delta) {
+            this.calcJustEvaluated = false;
+            this.calcFraction = null;
+            this.calcSurd = null;
+            const pos = this.calcCursorPosition ?? this.calcInput.length;
+            const next = Math.max(0, Math.min(this.calcInput.length, pos + delta));
+            this.calcCursorPosition = next;
+            this.$nextTick(() => { const input = this.$refs.calcEntry; input?.focus(); input?.setSelectionRange(next, next); });
+        },
+        calcReplay(delta = 1) {
+            if (!this.calcHistory.length) return;
+            this.calcReplayIndex = Math.max(0, Math.min(this.calcHistory.length - 1, this.calcReplayIndex + delta));
+            this.calcInput = this.calcHistory[this.calcReplayIndex].expression;
+            this.calcJustEvaluated = false;
+            this.calcCursorPosition = null;
+            this.calcRefresh();
+        },
+        calcVariable(name) {
+            if (this.calcStoreNext) {
+                this.calcStoreNext = false;
+                const v = this.calcEval(this.calcInput);
+                if (v !== null && Number.isFinite(v)) this.calcVars[name] = v;
+                return;
+            }
+            this.calcInsert(name);
+        },
+        calcStore() {
+            this.calcStoreNext = true;
+            this.calcAlpha = true;
+        },
+        calcPermutation(name) {
+            this.calcInput = name + '(' + this.calcInput + ',';
+            this.calcJustEvaluated = false;
+            this.calcCursorPosition = null;
+            this.calcRefresh();
+        },
+        calcReciprocal() {
+            this.calcInput = '1/(' + this.calcInput + ')';
+            this.calcJustEvaluated = false;
+            this.calcCursorPosition = null;
+            this.calcRefresh();
+        },
+        calcEngineering() {
+            if (!this.calcJustEvaluated && !this.calcEquals()) return;
+            const value = this.calcResult;
+            if (!value) return;
+            const exp = Math.floor(Math.log10(Math.abs(value)) / 3) * 3;
+            this.calcFraction = null;
+            this.calcSurd = null;
+            this.calcInput = this.calcFormat(value / 10 ** exp) + '×10^(' + exp + ')';
+        },
+        calcToggleFraction() {
+            if (!this.calcJustEvaluated) return;
+            const expr = this.calcHistory[0]?.expression;
+            const hasExact = this.calcFraction || this.calcSurd;
+            this.calcFraction = hasExact ? null : this.calcRational(expr);
+            this.calcSurd = hasExact ? null : this.calcExactSurd(expr);
+            this.calcInput = this.calcFormat(this.calcResult);
+        },
+        calcRational(src) {
+            const raw = String(src || '').replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/\s/g,'');
+            if (raw.length > 100 || !raw.includes('/') || /[^0-9.()+*/-]/.test(raw)) return null;
+            const parts = raw.match(/\d+(?:\.\d*)?|\.\d+|[()+*/-]/g) || [];
+            if (parts.join('') !== raw) return null;
+            let at = 0;
+            const gcd = (a, b) => b ? gcd(b, a % b) : a < 0n ? -a : a;
+            const norm = (a, b) => {
+                if (!b) throw Error('domain');
+                const d = (b < 0n ? -1n : 1n) * gcd(a, b);
+                return [a / d, b / d];
+            };
+            const atom = () => {
+                const tok = parts[at++];
+                if (tok === '-') { const [a,b] = atom(); return [-a,b]; }
+                if (tok === '+') return atom();
+                if (tok === '(') { const inside = expression(); if (parts[at++] !== ')') throw Error('syntax'); return inside; }
+                if (!tok || !/^\d*\.?\d*$/.test(tok)) throw Error('syntax');
+                const [a,b=''] = tok.split('.');
+                return norm(BigInt((a || '0') + b),10n ** BigInt(b.length));
+            };
+            const term = () => {
+                let [a,b] = atom();
+                while (parts[at] === '*' || parts[at] === '/') {
+                    const op = parts[at++], [c,d] = atom();
+                    [a,b] = op === '*' ? norm(a*c,b*d) : norm(a*d,b*c);
+                }
+                return [a,b];
+            };
+            const expression = () => {
+                let [a,b] = term();
+                while (parts[at] === '+' || parts[at] === '-') {
+                    const op = parts[at++], [c,d] = term();
+                    [a,b] = norm(a*d + (op === '+' ? c*b : -c*b), b*d);
+                }
+                return [a,b];
+            };
+            try {
+                const [a,b] = expression();
+                return at === parts.length && b !== 1n && String(a).length + String(b).length < 25 ? [String(a),String(b)] : null;
+            } catch (_) { return null; }
+        },
+        calcExactSurd(source) {
+            // Exact arithmetic in a single square-root field. Inputs outside
+            // this small grammar retain the underlying decimal result.
+            const src=String(source || '').replace(/√/g,'sqrt').replace(/×/g,'*').replace(/÷/g,'/')
+                .replace(/−/g,'-').replace(/\s/g,'');
+            if (src.length > 110 || !src.includes('sqrt(')) return null;
+            const tokens=src.match(/sqrt\(\d{1,5}\)|\d+|[()+*/-]/g) || [];
+            if (tokens.join('') !== src) return null;
+            let cursor=0, radical=0n;
+            const gcd=(a,b)=>b ? gcd(b,a%b) : a<0n ? -a : a;
+            const norm=(a,b,d)=>{
+                if(!d) throw Error('domain');
+                const k=(d<0n?-1n:1n)*gcd(gcd(a,b),d);
+                return [a/k,b/k,d/k];
+            };
+            const atom=()=>{
+                const tok=tokens[cursor++];
+                if(tok==='-'){const [a,b,d]=atom();return [-a,-b,d];}
+                if(tok==='+')return atom();
+                if(tok==='('){const value=sum();if(tokens[cursor++]!==')')throw Error('syntax');return value;}
+                if(/^\d+$/.test(tok || ''))return [BigInt(tok),0n,1n];
+                if(tok?.startsWith('sqrt(')){
+                    let rad=Number(tok.slice(5,-1)), scale=1;
+                    if(rad>10000)throw Error('bound');
+                    if(!rad)return [0n,0n,1n];
+                    for(let n=2;n*n<=rad;n++)while(rad%(n*n)===0){rad/=n*n;scale*=n;}
+                    if(rad===1)return [BigInt(scale),0n,1n];
+                    if(radical && radical!==BigInt(rad))throw Error('mixed radicals');
+                    radical=BigInt(rad);
+                    return [0n,BigInt(scale),1n];
+                }
+                throw Error('syntax');
+            };
+            const product=()=>{
+                let [a,b,d]=atom();
+                while(tokens[cursor]==='*'||tokens[cursor]==='/'||/^(?:\d|sqrt|\()/.test(tokens[cursor]||'')){
+                    const op=tokens[cursor]==='/'||tokens[cursor]==='*' ? tokens[cursor++] : '*';
+                    const [c,e,f]=atom();
+                    [a,b,d]=op==='*' ? norm(a*c+b*e*radical,a*e+b*c,d*f)
+                        : norm(f*(a*c-b*e*radical),f*(b*c-a*e),d*(c*c-e*e*radical));
+                }
+                return [a,b,d];
+            };
+            const sum=()=>{
+                let [a,b,d]=product();
+                while(tokens[cursor]==='+'||tokens[cursor]==='-'){
+                    const sign=tokens[cursor++]==='+' ? 1n : -1n, [c,e,f]=product();
+                    [a,b,d]=norm(a*f+sign*c*d,b*f+sign*e*d,d*f);
+                }
+                return [a,b,d];
+            };
+            try {
+                const [a,b,d]=sum();
+                return cursor===tokens.length && !a && b && String(b).length+String(d).length<24
+                    ? [b===1n?'':b===-1n?'−':String(b),String(d),String(radical)] : null;
+            } catch (_) { return null; }
+        },
+        calcRunStat() {
+            const items = this.calcStatInput.trim().split(/[\s,;]+/).filter(Boolean);
+            const xs = items.map(Number);
+            if (!xs.length || xs.length > 100 || xs.some(x => !Number.isFinite(x) || Math.abs(x) > 1e100)) {
+                this.calcStatError = true;
+                return;
+            }
+            this.calcStatError = false;
+            const n = xs.length, sum = xs.reduce((a,b)=>a+b,0), mean = sum/n;
+            const ss = xs.reduce((a,b)=>a+(b-mean)**2,0);
+            const fmt = x => this.calcFormat(x);
+            this.calcStatOutput = 'n = '+n+' · Σx = '+fmt(sum)+' · x̄ = '+fmt(mean)+' · σx = '+fmt(Math.sqrt(ss/n))
+                + (n > 1 ? ' · sx = '+fmt(Math.sqrt(ss/(n-1))) : '');
+        },
+        calcRunTable() {
+            const start=Number(this.calcTableStart), end=Number(this.calcTableEnd), step=Number(this.calcTableStep);
+            const total=Math.floor((end-start)/step+1e-10)+1;
+            if (!Number.isFinite(total) || total<1 || total>32 || step<=0 || !String(this.calcTableStep).trim()) {
+                this.calcTableError = true;
+                return;
+            }
+            this.calcTableError = false;
+            this.calcTableOutput=Array.from({length:total},(_,i)=>{
+                const x=start+i*step, y=this.calcEval(this.calcTableExpr,x);
+                return this.calcFormat(x)+'  │  '+(y===null || !Number.isFinite(y) ? '—' : this.calcFormat(y));
+            }).join('\n');
+        },
         _getVal() {
             const value = this.calcEval(this.calcInput);
             return (value === null || !isFinite(value)) ? 0 : value;
         },
         calcButton(val) {
-            if (this.calcJustEvaluated && /^[0-9.]/.test(val)) this.calcInput = '';
-            this.calcJustEvaluated = false;
-            if (this.calcInput === '0' && /^[0-9.]$/.test(val)) this.calcInput = '';
             if (val === '.' && /\.$/.test(this.calcInput)) return;
-            this.calcInput += val;
-            this.calcRefresh();
+            this.calcInsert(val);
         },
         calcOp(op) {
             if (op === 'pm') {
@@ -7301,10 +7790,14 @@ function examApp(duration, totalQ) {
             this.calcInsert(op === 'pow' ? '^' : op);
         },
         calcInsert(value) {
-            if (this.calcJustEvaluated && /^[0-9.]/.test(value)) this.calcInput = '';
+            const fresh = this.calcJustEvaluated && /^[0-9.a-zA-Zπ(]/.test(value);
+            const base = fresh || (this.calcInput === '0' && /^[0-9a-zA-Zπ(-]/.test(value)) ? '' : this.calcInput;
+            const at = Math.min(this.calcCursorPosition ?? base.length, base.length);
+            const next = base.slice(0,at)+value+base.slice(at);
+            if (next.length > 200) return;
+            this.calcInput = next;
+            if (this.calcCursorPosition !== null) this.calcCursorPosition = at + value.length;
             this.calcJustEvaluated = false;
-            if (this.calcInput === '0' && /^[0-9.]/.test(value)) this.calcInput = '';
-            this.calcInput += value;
             this.calcRefresh();
         },
         // A function key inserts `name(`, so sin(30) is entered rather than
@@ -7317,26 +7810,40 @@ function examApp(duration, totalQ) {
         },
         calcParen(ch) { this.calcInsert(ch); },
         calcDel() {
-            this.calcInput = this.calcInput.slice(0, -1) || '0';
+            const pos = this.calcCursorPosition ?? this.calcInput.length;
+            if (pos === 0) return;
+            this.calcInput = (this.calcInput.slice(0, pos - 1) + this.calcInput.slice(pos)) || '0';
+            if (this.calcCursorPosition !== null) this.calcCursorPosition = pos - 1;
             this.calcJustEvaluated = false;
             this.calcRefresh();
         },
         calcEquals() {
-            const value = this.calcEval(this.calcInput);
+            const src = this.calcInput;
+            const unclosed = (src.match(/\(/g) || []).length - (src.match(/\)/g) || []).length;
+            const value = this.calcEval(unclosed > 0 && unclosed < 20 ? src + ')'.repeat(unclosed) : src);
             if (value === null || !isFinite(value)) {
                 this.calcError = true;
-                return;
+                return false;
             }
             this.calcError = false;
+            this.calcFraction = this.calcRational(src);
+            this.calcSurd = this.calcExactSurd(src);
+            this.calcReplayIndex = -1;
+            this.calcCursorPosition = null;
             this.calcHistory = [{expression: this.calcInput, result: this.calcFormat(value)}, ...this.calcHistory].slice(0, 8);
             this.calcAns = value;
             this.calcExpression = this.calcInput + ' =';
             this.calcInput = this.calcFormat(value);
             this.calcResult = value;
             this.calcJustEvaluated = true;
+            return true;
         },
         calcClear(all) {
             this.calcError = false;
+            this.calcFraction = null;
+            this.calcSurd = null;
+            this.calcCursorPosition = null;
+            this.calcStoreNext = false;
             this.calcInput = '0';
             this.calcResult = 0;
             if (all) { this.calcExpression = ''; this.calcAns = 0; }
@@ -7363,11 +7870,12 @@ function examApp(duration, totalQ) {
             }
             return String(parseFloat(value.toPrecision(12)));
         },
-        calcEval(src) {
+        calcEval(src, variable) {
             const raw = String(src || '')
                 .replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-')
                 .replace(/π/g, 'PI').replace(/√/g, 'sqrt').replace(/∛/g, 'cbrt')
                 .replace(/²/g, '^2').replace(/³/g, '^3').replace(/\s+/g, '');
+            if (raw.length > 220) return null;
             const toks = [];
             let i = 0;
             const FUNCS = ['asin', 'acos', 'atan', 'sin', 'cos', 'tan', 'log', 'ln',
@@ -7375,10 +7883,16 @@ function examApp(duration, totalQ) {
             while (i < raw.length) {
                 const ch = raw.charAt(i);
                 if (/[0-9.]/.test(ch)) {
-                    let j = i;
-                    while (j < raw.length && /[0-9.]/.test(raw.charAt(j))) j++;
-                    toks.push({ t: 'num', v: parseFloat(raw.slice(i, j)) });
-                    i = j;
+                    const literal = raw.slice(i).match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/)?.[0];
+                    if (!literal || raw.charAt(i+literal.length) === '.' || !Number.isFinite(Number(literal))) return null;
+                    toks.push({ t: 'num', v: Number(literal) });
+                    i += literal.length;
+                    continue;
+                }
+                if ((ch === 'x' && Number.isFinite(variable)) || /[BCDFXY]/.test(ch)
+                    || (/^[AE]$/.test(ch) && raw.slice(i,i+3)!=='Ans')) {
+                    toks.push({t:'const', v: ch === 'x' ? variable : (this.calcVars?.[ch] ?? 0)});
+                    i++;
                     continue;
                 }
                 let matched = null;
@@ -7398,11 +7912,11 @@ function examApp(duration, totalQ) {
             }
             if (!toks.length) return null;
             let p = 0;
-            const deg = this.calcAngleMode === 'DEG';
-            const toRad = (v) => deg ? v * Math.PI / 180 : v;
-            const fromRad = (v) => deg ? v * 180 / Math.PI : v;
+            const factor = this.calcAngleMode === 'DEG' ? Math.PI / 180 : this.calcAngleMode === 'GRA' ? Math.PI / 200 : 1;
+            const toRad = v => v * factor;
+            const fromRad = v => v / factor;
             const factorial = (n) => {
-                if (n < 0 || Math.abs(n - Math.round(n)) > 1e-9) return NaN;
+                if (!Number.isInteger(n) || n < 0 || n > 170) return NaN;
                 let r = 1;
                 for (let k = 2; k <= Math.round(n); k++) r *= k;
                 return r;
@@ -7466,7 +7980,7 @@ function examApp(duration, totalQ) {
                     if (!eat(')')) return NaN;
                     if (tk.v === 'sin') return Math.sin(toRad(a));
                     if (tk.v === 'cos') return Math.cos(toRad(a));
-                    if (tk.v === 'tan') return Math.tan(toRad(a));
+                    if (tk.v === 'tan') return Math.abs(Math.cos(toRad(a))) < 1e-14 ? NaN : Math.tan(toRad(a));
                     if (tk.v === 'asin') return fromRad(Math.asin(a));
                     if (tk.v === 'acos') return fromRad(Math.acos(a));
                     if (tk.v === 'atan') return fromRad(Math.atan(a));

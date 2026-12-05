@@ -1,0 +1,12 @@
+/* Graph editing runs above the ink only when explicitly selected. */
+.sg-graph-objects { position: absolute; inset: 0; pointer-events: none; }
+.sg-graph-objects[data-editing="yes"] { z-index: var(--sg-layer-canvas-item); }
+.sg-graph-object { position: absolute; pointer-events: none; }
+.sg-graph-object img { display: block; width: 100%; height: 100%; user-select: none; }
+.sg-graph-object[data-selected="yes"] { outline: 2px solid #0961c5; outline-offset: 2px; }
+.sg-graph-select, .sg-graph-resize { position: absolute; pointer-events: auto; touch-action: none; }
+.sg-graph-select { inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: move; }
+.sg-graph-select:focus-visible, .sg-graph-resize:focus-visible { outline: 3px solid #0961c5; outline-offset: 2px; }
+.sg-graph-resize { right: 0; bottom: 0; width: 44px; height: 44px; border: 2px solid #0961c5; border-radius: 10px;
+                   background: #fff; color: #173e68; font-size: 20px; cursor: nwse-resize; }
+.sg-graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
