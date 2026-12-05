@@ -12,7 +12,14 @@
 .sg-key-step {min-width:0;scroll-margin-top:4.5rem}
 .sg-key-upload {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));align-items:end;gap:.75rem;margin-top:1rem}
 .sg-key-upload > * {min-width:0;overflow-wrap:anywhere}
-.sg-key-upload p {grid-column:1/-1}
+.sg-key-upload > p {grid-column:1/-1}
+.sg-key-upload input[type="file"] {padding:.4rem 0}
+.sg-key-upload-link {display:inline-flex;align-items:center;min-height:44px}
+@media (max-width: 40rem) {
+    .sg-key-upload {grid-template-columns:1fr}
+    .sg-key-upload button {width:100%}
+}
+
 </style>
 {% endblock %}
 {% block content %}
@@ -24,44 +31,43 @@
             <h1 class="text-2xl font-bold mt-1">{{ exam.title }}</h1>
             <p class="text-sm text-gray-500"><span x-text="t('Kelola kunci objektif dan jawaban acuan esai','Manage objective keys and essay reference answers')">Manage objective keys and essay reference answers</span></p>
         </div>
-        <button form="answer-form" type="submit" class="btn btn-primary">
-            <i class="fas fa-save"></i> <span x-text="t('Simpan & Hitung Ulang','Save & Recalculate')">Save & Recalculate</span>
-        </button>
     </div>
 
     <nav aria-label="{{ 'Langkah kunci jawaban' if server_id else 'Answer key steps' }}" :aria-label="t('Langkah kunci jawaban','Answer key steps')" class="mb-4 flex flex-wrap gap-2">
-        <a class="btn btn-secondary" href="#key-upload" x-text="t('1. Unggah','1. Upload')">{{ '1. Unggah' if server_id else '1. Upload' }}</a>
-        <a class="btn btn-secondary" href="#key-edit" x-text="t('2. Simpan','2. Save')">{{ '2. Simpan' if server_id else '2. Save' }}</a>
-        <a class="btn btn-secondary" href="#key-download" x-text="t('3. Unduh','3. Download')">{{ '3. Unduh' if server_id else '3. Download' }}</a>
+        <a class="btn btn-secondary tap-44" href="#key-upload" x-text="t('1. Unggah','1. Upload')">{{ '1. Unggah' if server_id else '1. Upload' }}</a>
+        <a class="btn btn-secondary tap-44" href="#key-edit" x-text="t('2. Tinjau dan simpan','2. Review and save')">{{ '2. Tinjau dan simpan' if server_id else '2. Review and save' }}</a>
+        <a class="btn btn-secondary tap-44" href="#key-download" x-text="t('3. Unduh','3. Download')">{{ '3. Unduh' if server_id else '3. Download' }}</a>
     </nav>
-    <section class="card p-4 mb-4 sg-key-step" id="key-upload">
-        <h2 class="font-bold">1. <span x-text="t('Unggah kunci jawaban','Upload answer key')">{{ 'Unggah kunci jawaban' if server_id else 'Upload answer key' }}</span></h2>
-        <p class="mt-2 text-sm" x-text="t('Punya file kunci? Unggah di sini. Jika ingin mengetik manual, langsung ke langkah 2.','Already have a key file? Upload it here. To type manually, go to step 2.')">{{ 'Punya file kunci? Unggah di sini. Jika ingin mengetik manual, langsung ke langkah 2.' if server_id else 'Already have a key file? Upload it here. To type manually, go to step 2.' }}</p>
+    <section class="card p-4 mb-4 sg-key-step" id="key-upload" aria-labelledby="key-upload-title">
+        <h2 class="font-bold" id="key-upload-title">1. <span x-text="t('Unggah kunci jawaban','Upload answer key')">{{ 'Unggah kunci jawaban' if server_id else 'Upload answer key' }}</span></h2>
+        <p class="mt-2 text-sm" x-text="t('ScanGrade menampilkan pratinjau sebelum mengubah kunci yang tersimpan.','ScanGrade shows a preview before changing the saved key.')">{{ 'ScanGrade menampilkan pratinjau sebelum mengubah kunci yang tersimpan.' if server_id else 'ScanGrade shows a preview before changing the saved key.' }}</p>
             <form method="POST" enctype="multipart/form-data" class="sg-key-upload" x-data="{ reading: false }" @submit="if (saving || revision !== savedRevision) { $event.preventDefault(); retrySave(); } else { reading = true; }">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="xlsx_action" value="source_preview">
                 <label class="block text-sm font-bold">
                     <span x-text="t('File resmi kunci jawaban','Official answer key file')">Official answer key file</span>
                     <input class="block w-full min-h-[44px] font-normal" type="file" name="workbook" required
-                           accept=".docx,.xlsx,.pdf,.png,.jpg,.jpeg,.webp,.md,.qmd">
+                           aria-describedby="key-upload-format" accept=".docx,.xlsx,.pdf,.png,.jpg,.jpeg,.webp,.md,.qmd">
                 </label>
                 <label class="block text-sm font-bold">
                     <span x-text="t('Bahasa OCR (foto atau PDF scan)','OCR language (image or scanned PDF)')">OCR language (image or scanned PDF)</span>
-                    <select name="ocr_language" class="block w-full rounded-xl border border-gray-200 px-3 py-2">
+                    <select name="ocr_language" class="block w-full rounded-xl border border-gray-200 px-3 py-2 tap-44">
                         <option value="ind">Bahasa Indonesia</option>
                         <option value="eng">English</option>
                         <option value="ara" lang="ar">العربية</option>
                         <option value="chi_sim" lang="zh-Hans">简体中文</option>
                     </select>
                 </label>
-                <button type="submit" class="btn btn-primary" :disabled="reading" :aria-busy="reading"><span x-text="t('Baca file dan tinjau','Read file and review')">Review source</span></button>
-                <p class="w-full text-sm text-gray-500">
-                    <span x-text="t('DOCX, XLSX, PDF, JPG/PNG/WebP, MD atau QMD, maks. 5 MB. Gunakan label seperti Jawaban 1: B. Nomor yang kosong tidak diisi otomatis.','DOCX, XLSX, PDF, JPG/PNG/WebP, MD or QMD, max 5 MB. Label answers explicitly, e.g., Answer 1: B. Missing answers are never filled automatically.')"></span>
+                <button type="submit" class="btn btn-primary tap-44" :disabled="reading" :aria-busy="reading"><span x-text="t('Baca file dan tinjau','Read file and review')">{{ 'Baca file dan tinjau' if server_id else 'Read file and review' }}</span></button>
+                <p class="w-full text-sm text-gray-500" id="key-upload-format">
+                    <span x-text="t('DOCX, XLSX, PDF, JPG/PNG/WebP, MD atau QMD, maks. 5 MB. Gunakan label seperti Jawaban 1: B. Nomor yang kosong tidak diisi otomatis.','DOCX, XLSX, PDF, JPG/PNG/WebP, MD or QMD, max 5 MB. Label answers explicitly, e.g., Answer 1: B. Missing answers are never filled automatically.')">{{ 'Maks. 5 MB. Gunakan label seperti Jawaban 1: B.' if server_id else 'Max 5 MB. Label answers explicitly, e.g., Answer 1: B.' }}</span>
                 </p>
                 <p class="text-sm" role="status" x-show="saving || revision !== savedRevision" x-cloak
                    x-text="t('Simpan perubahan manual dulu, lalu unggah file.','Wait for manual changes to save before uploading.')"></p>
                 <p class="text-sm" role="status" x-show="reading" x-cloak x-text="t('Membaca file. Kunci belum berubah.','Reading the file. Saved keys have not changed.')"></p>
             </form>
+        <a class="sg-key-upload-link text-sm font-bold text-primary-700" href="#key-edit"
+           x-text="t('Tidak punya file? Isi kunci secara manual','No file? Enter the key manually')">{{ 'Tidak punya file? Isi kunci secara manual' if server_id else 'No file? Enter the key manually' }}</a>
     </section>
     <details class="card p-4 mb-4">
         <summary class="font-bold cursor-pointer"><span x-text="t('Template dan prompt AI (opsional)','Template and AI prompt (optional)')">{{ 'Template dan prompt AI (opsional)' if server_id else 'Template and AI prompt (optional)' }}</span></summary>
@@ -106,7 +112,7 @@
     </details>
 
     <h2 class="font-bold mb-2 sg-key-step" id="key-edit">2. <span x-text="t('Tinjau dan simpan','Review and save')">{{ 'Tinjau dan simpan' if server_id else 'Review and save' }}</span></h2>
-    <p class="text-sm mb-3" x-text="t('Unggahan diperiksa sebelum tersimpan. Anda juga bisa memeriksa dan mengedit kunci di bawah ini.','Uploads are reviewed before saving. You can also review and edit the keys below.')"></p>
+    <p class="text-sm mb-3" x-text="t('Cocokkan kunci dan poin tiap soal. Simpan untuk menghitung ulang nilai dari jawaban yang sudah terkumpul.','Check each key and its points. Saving recalculates marks from the responses already submitted.')">{{ 'Cocokkan kunci dan poin tiap soal. Simpan untuk menghitung ulang nilai dari jawaban yang sudah terkumpul.' if server_id else 'Check each key and its points. Saving recalculates marks from the responses already submitted.' }}</p>
     <details class="card p-4 mb-4">
         <summary class="font-bold cursor-pointer" x-text="t('Cara menulis rumus dan grafik','How to enter formulas and charts')">How to enter formulas and charts</summary>
         <div class="space-y-2 mt-3 text-sm">
