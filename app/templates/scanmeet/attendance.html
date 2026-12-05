@@ -2,8 +2,7 @@
 {% block title %}ScanMeet · Kehadiran{% endblock %}
 {% block page_title %}ScanMeet{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-report.css') }}">
-{% if can_copy_private_attendance|default(false) %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-links.css') }}">
-<script src="{{ asset_v('js/scanmeet-attendance-links.js') }}" defer></script>{% endif %}
+{% if can_copy_private_attendance|default(false) %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-links.css') }}">{% endif %}
 {% endblock %}
 {% block content %}
 {% set view = visuals|default(none) %}
@@ -163,4 +162,8 @@
   </section>
   {% endif %}
 </div>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+{% if can_copy_private_attendance|default(false) %}<script src="{{ asset_v('js/scanmeet-attendance-links.js') }}"></script>{% endif %}
 {% endblock %}

@@ -1,41 +1,45 @@
 <!doctype html>
-<html lang="id">
+<html lang="{{ lang }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="referrer" content="no-referrer">
-  <title>ScanMeet · Ringkasan kehadiran</title>
+  <title>ScanMeet · {{ copy.title }}</title>
   <link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-links.css') }}">
-  <script src="{{ asset_v('js/scanmeet-attendance-links.js') }}" defer></script>
 </head>
 <body class="sma-public-page">
   <main class="sma-public-card">
-    <p class="sma-public-brand">ScanMeet · Ringkasan publik</p>
+    <p class="sma-public-brand">ScanMeet · {{ copy.title }}</p>
     {% if minted_link %}
-    <h1>Tautan publik dibuat</h1>
-    <p>Salin sekarang. Tautan lengkap hanya ditampilkan saat dibuat; membuat ulang menonaktifkan tautan ini.</p>
-    <label for="sma-public-url">Tautan ringkasan</label>
+    <h1>{{ copy.created }}</h1>
+    <p>{{ copy.copy_now }}</p>
+    <label for="sma-public-url">{{ copy.link }}</label>
     <div class="sma-copy-row">
       <input id="sma-public-url" data-sm-copy-value readonly value="{{ minted_link }}">
-      <button type="button" data-sm-copy="sma-public-url">Salin tautan</button>
+      <button type="button" data-sm-copy="sma-public-url">{{ copy.copy }}</button>
     </div>
     <p role="status" data-sm-copy-status></p>
-    <a href="{{ return_link }}">Kembali ke laporan privat</a>
+    <a href="{{ return_link }}">{{ copy.back }}</a>
     {% elif too_few %}
-    <h1>Ringkasan belum bisa dibagikan</h1>
-    <p>Jumlah peserta yang tercatat tersambung kurang dari 5. Tidak ada tautan baru yang dibuat. Laporan lengkap tetap privat.</p>
-    <a href="{{ return_link }}">Kembali ke laporan privat</a>
+    <h1>{{ copy.not_ready }}</h1>
+    <p>{{ copy.too_few }}</p>
+    <a href="{{ return_link }}">{{ copy.back }}</a>
     {% elif show_summary %}
-    <h1>Kehadiran rapat</h1>
-    <p data-sm-public-status role="status" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_data') }}">Memeriksa tautan…</p>
+    <nav aria-label="{{ copy.languages }}" class="sma-language">
+      <a lang="en" data-sm-summary-lang href="{{ url_for('scanmeet_attendance.public_summary') }}"{% if lang == 'en' %} aria-current="page"{% endif %}>English</a>
+      <a lang="id" data-sm-summary-lang href="{{ url_for('scanmeet_attendance.public_summary', lang='id') }}"{% if lang == 'id' %} aria-current="page"{% endif %}>Bahasa Indonesia</a>
+    </nav>
+    <h1>{{ copy.heading }}</h1>
+    <p data-sm-public-status role="status" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_data') }}">{{ copy.loading }}</p>
     <div class="sma-copy-row" data-sm-public-downloads hidden>
-      <button type="button" data-sm-public-download="xlsx" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='xlsx') }}">Unduh XLSX</button>
-      <button type="button" data-sm-public-download="pdf" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='pdf') }}">Unduh PDF</button>
+      <button type="button" data-sm-public-download="xlsx" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='xlsx', lang=lang) }}">{{ copy.xlsx }}</button>
+      <button type="button" data-sm-public-download="pdf" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='pdf', lang=lang) }}">{{ copy.pdf }}</button>
     </div>
     <p data-sm-download-status role="status"></p>
-    <noscript>Aktifkan JavaScript untuk membuka ringkasan ini.</noscript>
+    <noscript>{{ copy.no_js }}</noscript>
     {% endif %}
   </main>
+  <script src="{{ asset_v('js/scanmeet-attendance-links.js') }}"></script>
 </body>
 </html>

@@ -56,7 +56,7 @@ def sharing(browser, monkeypatch):
         assert template == "scanmeet/attendance_public.html"
         if context.get("minted_link"):
             return str(context["minted_link"])
-        return "Public summary" if context.get("show_summary") else "Under threshold"
+        return context["copy"]["title"] if context.get("show_summary") else "Under threshold"
 
     monkeypatch.setattr(route, "render_template", render)
     return app, client, db, sign
@@ -89,7 +89,9 @@ def test_private_by_default_and_public_is_redacted_and_explicit(sharing):
     token = link.fragment
     assert re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
     assert token not in str(db.calls_public)
-    assert anonymous.get(PUBLIC).status_code == 200
+    assert anonymous.get(PUBLIC).text == "Public attendance summary"
+    assert anonymous.get(PUBLIC + "?lang=id").text == "Ringkasan kehadiran publik"
+    assert anonymous.get(PUBLIC + "?lang=wrong").text == "Public attendance summary"
     allowed = read(anonymous, token)
     assert allowed.json == {"count_min": 5, "count_max": 9}
     assert allowed.cache_control.private and allowed.cache_control.no_store
@@ -143,9 +145,9 @@ def test_public_downloads_only_include_the_same_bucket(sharing):
 
     xlsx = anonymous.get(PUBLIC + "/download/xlsx", headers=headers)
     assert xlsx.status_code == 200 and xlsx.cache_control.no_store
-    assert "scanmeet-ringkasan-publik.xlsx" in xlsx.headers["Content-Disposition"]
+    assert "scanmeet-public-summary.xlsx" in xlsx.headers["Content-Disposition"]
     book = load_workbook(BytesIO(xlsx.data))
-    assert list(book.active.values)[1:3] == [("Kisaran minimum", "Kisaran maksimum"), (5, 9)]
+    assert list(book.active.values)[1:3] == [("Minimum in range", "Maximum in range"), (5, 9)]
     with ZipFile(BytesIO(xlsx.data)) as bundle:
         assert not any(name.startswith("docProps/") for name in bundle.namelist())
     assert "Synthetic" not in str(list(book.active.values))
@@ -154,7 +156,13 @@ def test_public_downloads_only_include_the_same_bucket(sharing):
     assert pdf.status_code == 200 and pdf.cache_control.no_store
     read_pdf = PdfReader(BytesIO(pdf.data))
     text = read_pdf.pages[0].extract_text()
-    assert "5–9 peserta" in text and "Synthetic" not in text and token not in text
+    assert "5–9 participants" in text and "Synthetic" not in text and token not in text
+    id_xlsx = anonymous.get(PUBLIC + "/download/xlsx?lang=id", headers=headers)
+    assert list(load_workbook(BytesIO(id_xlsx.data)).active.values)[1:3] == [
+        ("Kisaran minimum", "Kisaran maksimum"), (5, 9),
+    ]
+    id_pdf = anonymous.get(PUBLIC + "/download/pdf?lang=id", headers=headers)
+    assert "5–9 peserta" in PdfReader(BytesIO(id_pdf.data)).pages[0].extract_text()
     assert client.post(BASE + "/public-link/revoke", data={CSRF: VALID}).status_code == 303
     for kind in ("xlsx", "pdf"):
         assert anonymous.get(PUBLIC + "/download/" + kind, headers=headers).status_code == 404

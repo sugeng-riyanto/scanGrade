@@ -158,6 +158,15 @@ def _public_response(response):
     return response
 
 
+def _public_lang(value):
+    return value if value in public_attendance.LANGUAGES else "en"
+
+
+def _public_page(lang, **context):
+    return render_template("scanmeet/attendance_public.html", lang=lang,
+                           copy=public_attendance.LANGUAGES[lang], **context)
+
+
 def _digest(token):
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
@@ -180,12 +189,13 @@ def public_link_create(room_id):
         }).execute().data
     except APIError:
         abort(503)
+    lang = _public_lang(request.form.get("lang"))
     if outcome == "ok":
-        href = url_for("scanmeet_attendance.public_summary") + "#" + token
-        return _public_response(render_template("scanmeet/attendance_public.html", minted_link=href,
+        href = url_for("scanmeet_attendance.public_summary", **({"lang": "id"} if lang == "id" else {})) + "#" + token
+        return _public_response(_public_page(lang, minted_link=href,
             return_link=url_for("scanmeet_attendance.detail", room_id=room_id)))
     if outcome == "too_few":
-        return _public_response((render_template("scanmeet/attendance_public.html", too_few=True,
+        return _public_response((_public_page(lang, too_few=True,
             return_link=url_for("scanmeet_attendance.detail", room_id=room_id)), 409))
     abort(404)
 
@@ -213,8 +223,8 @@ def public_link_revoke(room_id):
 @attendance_bp.get("/scanmeet/attendance/public")
 def public_summary():
     if not public_sharing_enabled():
-        return _public_response(("Tidak tersedia", 404))
-    return _public_response(render_template("scanmeet/attendance_public.html", show_summary=True))
+        return _public_response(("Not available", 404))
+    return _public_response(_public_page(_public_lang(request.args.get("lang")), show_summary=True))
 
 
 def _public_count():
@@ -245,9 +255,11 @@ def public_summary_download(kind):
     floor = _public_count() if kind in {"xlsx", "pdf"} else None
     if floor is None:
         return _public_response((jsonify(available=False), 404))
-    body = public_attendance.download(kind, floor)
+    lang = _public_lang(request.args.get("lang"))
+    body = public_attendance.download(kind, floor, lang)
+    filename = "scanmeet-ringkasan-publik" if lang == "id" else "scanmeet-public-summary"
     return _public_response(send_file(body, as_attachment=True, conditional=False,
-                                     download_name=f"scanmeet-ringkasan-publik.{kind}"))
+                                     download_name=f"{filename}.{kind}"))
 
 
 def _visuals(rows, room):
