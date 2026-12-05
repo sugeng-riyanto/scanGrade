@@ -4565,6 +4565,7 @@ def essay_review(exam_id):
         images = paper_answer_images.records(feedback, selected_index)
         counts = paper_answer_images.scope_counts(feedback, all_questions)
         return {
+            "photo_total": sum(counts.values()),
             "photos": [dict(photo, revision=paper_answer_images.revision(photo)) for photo in images],
             "photo_scope_revision": paper_answer_images.scope_revision(images),
             "other_photo_scopes": [{"question": "" if index == paper_answer_images.PAPER_PACKET else index,
