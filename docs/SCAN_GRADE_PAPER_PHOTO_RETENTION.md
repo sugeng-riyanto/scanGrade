@@ -17,8 +17,12 @@ ScanMeet's day-31 room retention. Do not delete existing files under this propos
 3. Before scheduling deletion, validate that the persisted report can be rendered
    without the original, the school policy is enabled, the 21-day grace period
    has elapsed, and there is no teacher hold or open review/appeal. Leave unviewed
-   results alone and flag them for teacher follow-up. The proposed grace period is
-   21 days from the pupil's first opening of the final report version.
+   results alone and flag them for teacher follow-up. Count the first authorized opening of the final report as day 1. The school-approved
+   timeline is: show the teacher a reminder 72 hours before deletion (day 19), keep
+   the ZIP button available all through day 21, and purge eligible originals and
+   related cache at the start of day 22 (21 elapsed days). Display the exact local
+   deadline. A backup download does not postpone the deadline. Keep the underlying
+   published result and honor a recorded hold.
 
 ## Cleanup boundaries
 
@@ -44,3 +48,7 @@ Use synthetic pupils only to check wrong school/student, changed report/attachme
 revision, unviewed result, appeal/hold, failure then retry, duplicate job,
 successful purge with report still readable, and no broad cache invalidation.
 Verify math/physics and multilingual results render correctly without the originals.
+
+The manual per-pupil ZIP download is separate from the AI ZIP. It does not schedule
+or confirm deletion. Timed alerts and purge remain disabled until the durable receipt,
+school opt-in and lifecycle tests exist.
