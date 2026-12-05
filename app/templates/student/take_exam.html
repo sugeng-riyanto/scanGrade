@@ -5331,7 +5331,7 @@ function examApp(duration, totalQ) {
                 lineSnapshot = circleSnapshot = null;
                 if (e.cancelable) e.preventDefault();
                 this.saveCanvasState(i);
-                if (this.graphLayers[i]?.[this.page - 1]) this._saveCurrentPage(i);
+                if (this.graphLayers?.[i]?.[this.page - 1]) this._saveCurrentPage(i);
                 if (!this.canvasDirty[i]) this.canvasDirty[i] = {};
                 this.canvasDirty[i][this.page - 1] = true;
                 this.markDirty();
@@ -5484,7 +5484,7 @@ function examApp(duration, totalQ) {
                 // on the paper is not deleting the essay.
                 const typed = (this.answersText[i] || '').trim();
                 const drawn = Object.values(this.hasDrawn[i] || {}).some(Boolean) ||
-                    Object.values(this.graphLayers[i] || {}).some(graphs => graphs.length);
+                    Object.values(this.graphLayers?.[i] || {}).some(graphs => graphs.length);
                 if (allEmpty && !typed && !drawn) {
                     this.answered[i] = false;
                     this.questions[i].answer = null;
@@ -6412,7 +6412,7 @@ function examApp(duration, totalQ) {
             const fullText = this.paragraphs[qIdx].map(p => p.text).join('\n\n').trim();
             this.answersText[qIdx] = fullText;
             this.answered[qIdx] = fullText.length > 0 ||
-                Object.values(this.graphLayers[qIdx] || {}).some(graphs => graphs.length);
+                Object.values(this.graphLayers?.[qIdx] || {}).some(graphs => graphs.length);
             this.markDirty();
         },
         // Bold / italic / underline, on the same target every other writing tool
@@ -6439,7 +6439,7 @@ function examApp(duration, totalQ) {
             if (this.canvasHistory[i]?.[this.page - 1]) this.canvasHistory[i][this.page - 1] = [this.canvasHistory[i][this.page - 1][0]];
             // Also clear saved data
             if (this.canvasData[i]) delete this.canvasData[i][this.page - 1];
-            if (this.graphLayers[i]?.[this.page - 1]) {
+            if (this.graphLayers?.[i]?.[this.page - 1]) {
                 this.refreshGraphCanvas(i, this.page - 1);
                 (this.canvasDirty[i] ||= {})[this.page - 1] = true;
                 this.markDirty();
@@ -6508,7 +6508,7 @@ function examApp(duration, totalQ) {
                     for (let p = 0; p < totalP; p++) {
                         const boxes = (this.textBoxes[i]?.[p] || []).filter(b => b.text.trim());
                         if (boxes.length > 0) pagesData[p] = { textBoxes: boxes };
-                        const graphs = this.graphLayers[i]?.[p];
+                        const graphs = this.graphLayers?.[i]?.[p];
                         if (Array.isArray(graphs) && (includeAllGraphPages || this.canvasDirty[i]?.[p])) {
                             const target = pagesData[p] ||= {};
                             target.graph_objects = graphs;
@@ -7162,7 +7162,7 @@ function examApp(duration, totalQ) {
             handle.addEventListener('pointermove', move);
             handle.addEventListener('lostpointercapture', () => handle.removeEventListener('pointermove', move), {once: true});
         },
-        graphObjects(i, p = this.page - 1) { return this.graphLayers[i]?.[p] || []; },
+        graphObjects(i, p = this.page - 1) { return this.graphLayers?.[i]?.[p] || []; },
         resetGraphEditing() {
             this.graphSelection = null;
             this.graphPreview = null;
@@ -7232,7 +7232,7 @@ function examApp(duration, totalQ) {
             this._saveCurrentPage(i);
             (this.canvasDirty[i] ||= {})[p] = true;
             const answer = (this.answersText[i] || '').trim() ||
-                Object.values(this.graphLayers[i] || {}).some(page => page.length) ||
+                Object.values(this.graphLayers?.[i] || {}).some(page => page.length) ||
                 Object.values(this.hasDrawn[i] || {}).some(Boolean) ||
                 Object.values(this.textBoxes[i] || {}).some(page => page.some(box => box.text?.trim()));
             this.answered[i] = !!answer;
