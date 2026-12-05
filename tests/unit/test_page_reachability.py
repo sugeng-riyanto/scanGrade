@@ -43,6 +43,8 @@ TEMPLATE_DIR = ROOT / "app" / "templates"
 #: the route rule as Flask registers it. The list is deliberately short: it is the
 #: set of pages for which "some page links it" is the wrong question.
 EXEMPT: dict[str, str] = {
+    "/scanmeet/attendance/public":
+        "a no-navigation summary opened only via an expiring host-generated capability link",
     # A login door: the link to it arrives by email, never from inside the app.
     "/auth/reset-password":
         "a password-reset door reached from the emailed link, not from a page",
