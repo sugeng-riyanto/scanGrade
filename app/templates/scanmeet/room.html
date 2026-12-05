@@ -39,11 +39,22 @@
   </header>
   {% if can_connect %}
   <div class="sm-room-layout{% if collaboration_on %} sm-room-layout-wide{% endif %}">
-  <section class="card sm-room-video" data-sm-call data-ticket="{{ url_for('scanmeet.rooms.ticket', room_id=room.id) }}"
+  <section id="sm-meeting-video" class="card sm-room-video" data-sm-call data-ticket="{{ url_for('scanmeet.rooms.ticket', room_id=room.id) }}"
     data-sdk="{{ asset_v('vendor/livekit/2.23.0/livekit-client.umd.min.js') }}"
     {% if media_moderation_on and role in ['host','cohost'] %}data-moderate-media="{{ url_for('scanmeet.rooms.moderate_media', room_id=room.id) }}"{% endif %}>
     <input type="hidden" value="{{ csrf_token() }}" data-sm-call-csrf>
-    <h2 class="sm-room-video-title" x-text="t('Video rapat','Meeting video')"></h2>
+    <div class="sm-room-window-bar" data-sm-window-bar>
+      <h2 class="sm-room-video-title" x-text="t('Video rapat','Meeting video')"></h2>
+      <button type="button" data-sm-window-open hidden aria-controls="sm-meeting-video" aria-pressed="false"
+              x-text="t('Jendela melayang','Float window')"></button>
+      <div class="sm-room-window-tools" data-sm-window-tools hidden role="group" :aria-label="t('Kontrol jendela','Window controls')">
+        <button type="button" data-sm-window-move :aria-label="t('Geser jendela (tombol panah)','Move window (arrow keys)')" title="↔"><span aria-hidden="true">↔</span></button>
+        <button type="button" data-sm-window-size="-1" :aria-label="t('Perkecil jendela','Shrink window')">−</button>
+        <button type="button" data-sm-window-size="1" :aria-label="t('Perbesar jendela','Enlarge window')">+</button>
+        <button type="button" data-sm-window-resize :aria-label="t('Seret untuk ubah ukuran','Drag to resize')"><span aria-hidden="true">↘</span></button>
+        <button type="button" data-sm-window-restore x-text="t('Kembalikan','Restore')"></button>
+      </div>
+    </div>
     <p class="mt-2 text-surface-600" role="status" data-sm-call-status></p>
     <p class="mt-2 text-surface-600" x-text="t('Kamera dan mikrofon mati saat masuk.','Your camera and microphone are off on entry.')"></p>
     <div class="sm-room-view" data-sm-view>
@@ -246,6 +257,7 @@
 {% if can_connect %}
 {% if background_on %}<script src="{{ asset_v('js/scanmeet-background.js') }}"></script>{% endif %}
 <script src="{{ asset_v('js/scanmeet-call.js') }}"></script>
+<script src="{{ asset_v('js/scanmeet-floating.js') }}"></script>
 {% if collaboration_on %}<script src="{{ asset_v('js/scanmeet-collaboration.js') }}"></script>{% endif %}
 {% if board_on %}<script src="{{ asset_v('js/scanmeet-board.js') }}"></script>{% endif %}
 {% endif %}
