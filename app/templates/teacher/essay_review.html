@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Koreksi Ujian - ScanGrade{% endblock %}
 {% block page_title %}Koreksi Ujian{% endblock %}
-{% block head_extra %}{{ super() }}
+{% block head_extra %}
+{{ super() }}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <link rel="stylesheet" href="{{ asset_v('css/essay-file-transfer.css') }}">
 {% endblock %}
 {% macro file_status(id='') %}
@@ -134,8 +136,8 @@
         {% for item in context %}
         <h2 class="font-extrabold" x-text="t('Soal','Question') + ' ' + {{ item.index + 1 }}"></h2>
         {% if item.page %}<p class="text-sm">PDF · {{ item.page }}</p>{% endif %}
-        <p class="text-sm whitespace-pre-wrap">{{ item.text }}</p>
-        {% if item.rubric %}<p class="text-sm whitespace-pre-wrap">{{ item.rubric }}</p>{% endif %}
+        <p dir="auto" class="sg-language-text text-sm whitespace-pre-wrap">{{ item.text }}</p>
+        {% if item.rubric %}<p dir="auto" class="sg-language-text text-sm whitespace-pre-wrap">{{ item.rubric }}</p>{% endif %}
 
         {% endfor %}
     </section>
@@ -194,6 +196,7 @@
         {% endif %}
         <div data-pupil-list class="pb-28">
         {% for paper in papers %}
+        {% set next_paper = loop.nextitem if not loop.last else none %}
         <article id="paper-{{ paper.id }}" data-pupil-card class="border-t pt-3 space-y-2" style="scroll-margin-top: 5rem">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -232,17 +235,18 @@
                     <div class="grid gap-2 sm:grid-cols-2">
                         <div class="rounded border p-2">
                             <h4 class="text-sm font-bold" x-text="t('Jawaban murid','Pupil answer')"></h4>
-                            <p class="whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.answer or '—' }}</p>
+                            <p class="sg-language-text whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.answer or '—' }}</p>
                         </div>
                         <div class="rounded border p-2">
                             <h4 class="text-sm font-bold" x-text="t('Kunci jawaban resmi','Official answer key')"></h4>
-                            <p class="whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.key or '—' }}</p>
+                            <p class="sg-language-text whitespace-pre-wrap break-words text-sm" dir="auto">{{ entry.key or '—' }}</p>
                         </div>
                     </div>
                     {% endif %}
                     <form method="post" enctype="multipart/form-data"
                           action="{{ url_for('teacher.essay_review_photos', exam_id=exam.id) }}"
-                          data-choose-photos data-photo-transfer
+                          data-choose-photos data-photo-transfer data-photo-queue
+                          data-saved-count="{{ entry.photos|default([])|length }}"
                           :data-missing="t('Pilih foto dari galeri atau ambil foto dulu.', 'Choose a photo or open the camera first.')"
                           :data-too-large="t('Setiap foto maksimal 4 MB.', 'Each photo must be 4 MB or smaller.')"
                           class="space-y-2 mt-3">
@@ -250,26 +254,42 @@
                         <input type="hidden" name="class_id" value="{{ selected.id }}">
                         <input type="hidden" name="submission_id" value="{{ paper.id }}">
                         <input type="hidden" name="question" value="{{ question }}">
-                        <label class="block text-sm font-bold">
-                            <span class="block" x-text="t({{ ('Foto untuk soal ini' if question else 'Halaman jawaban murid')|tojson|forceescape }}, {{ ('Photos for this question' if question else 'Pupil’s answer pages')|tojson|forceescape }})"></span>
-                            <input name="photos" type="file" multiple accept="image/jpeg,image/png,image/webp"
-                                   class="tap-44 max-w-full text-sm">
-                        </label>
-                        <label class="block text-sm font-bold">
-                            <span class="block" x-text="t('Atau ambil satu foto dengan kamera','Or take one photo with the camera')"></span>
-                            <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
-                                   class="tap-44 max-w-full text-sm">
-                        </label>
+                        <div class="sg-photo-heading">
+                            <h4><span x-text="t({{ ('Foto untuk soal ini' if question else 'Halaman jawaban murid')|tojson|forceescape }}, {{ ('Photos for this question' if question else 'Pupil’s answer pages')|tojson|forceescape }})">{{ 'Foto untuk soal ini' if question else 'Halaman jawaban murid' }}</span> · {{ (paper.profiles or {}).full_name or '—' }}</h4>
+                            <span class="sg-photo-count" data-photo-saved>{{ entry.photos|default([])|length }} / 6 <span x-text="t('tersimpan','saved')">tersimpan</span></span>
+                        </div>
+                        <p class="text-sm" x-text="t('Ambil satu foto per halaman. Lihat urutannya sebelum mengunggah.','Take one photo per page. Check the order before uploading.')">{{ 'Ambil satu foto per halaman. Lihat urutannya sebelum mengunggah.' }}</p>
+                        <div class="sg-photo-pickers">
+                            <label class="sg-photo-picker">
+                                <span x-text="t('Ambil foto','Take photo')">Ambil foto</span>
+                                <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
+                                       :aria-label="t('Ambil foto','Take photo')" data-photo-picker class="tap-44 max-w-full text-sm">
+                            </label>
+                            <label class="sg-photo-picker">
+                                <span x-text="t('Pilih dari galeri','Choose from gallery')">{{ 'Pilih dari galeri' }}</span>
+                                <input name="photos" type="file" multiple accept="image/jpeg,image/png,image/webp"
+                                       :aria-label="t('Pilih dari galeri','Choose from gallery')" data-photo-picker class="tap-44 max-w-full text-sm">
+                            </label>
+                        </div>
+                        <ol data-photo-pending hidden class="sg-photo-pending"></ol>
                         {{ ocr_language() }}
-                        <p class="text-sm" x-text="t('Hingga 6 foto per jawaban, 4 MB per foto. Pilihan bahasa berlaku untuk foto yang diunggah bersama; setelah itu bahasa tiap foto bisa diubah.','Up to 6 photos per answer, 4 MB per photo. The language applies to this batch; adjust each photo separately after upload.')"></p>
+                        <p class="text-sm" x-text="t('PNG, JPG, atau WebP · maksimal 6 halaman, 4 MB per foto. Bahasa ini untuk foto baru.','PNG, JPG, or WebP · up to 6 pages, 4 MB per photo. This language applies to new photos.')"></p>
                         <p role="status" data-photo-selection-status class="text-sm"></p>
                         {{ file_status() }}
-                        <button type="submit" name="photo_action" value="upload" class="tap-44 border rounded px-3" x-text="t('Unggah foto','Upload photos')"></button>
+                        <div class="flex flex-wrap gap-2">
+                            {% if next_paper and not question %}
+                            <button hidden type="submit" name="photo_action" value="upload" data-photo-next="paper-{{ next_paper.id }}"
+                                    class="tap-44 bg-primary-600 text-white rounded px-4 font-bold"
+                                    x-text="t('Simpan &amp; Murid Berikutnya','Save &amp; Next Pupil')">Simpan &amp; Murid Berikutnya</button>
+                            {% endif %}
+                            <button type="submit" name="photo_action" value="upload" {% if next_paper and not question %}data-photo-stay{% endif %}
+                                    class="tap-44 bg-primary-600 text-white rounded px-4 font-bold"
+                                    x-text="t('Simpan foto','Save photos')">Simpan foto</button>
+                        </div>
                         {% if entry.photos|default([]) %}
-                        <span class="text-sm">{{ entry.photos|length }} <span x-text="t('foto tersimpan','photos saved')"></span></span>
                         <button type="submit" name="photo_action" value="clear" class="tap-44 border rounded px-3"
                                 @click="if (!confirm(t('Hapus semua foto jawaban ini?', 'Delete all photos for this answer?'))) $event.preventDefault()"
-                                x-text="t('Hapus foto','Delete photos')"></button>
+                                x-text="t('Hapus semua foto tersimpan','Delete all saved photos')"></button>
                         {% endif %}
                     </form>
                     {% if entry.photos|default([]) %}
@@ -351,7 +371,7 @@
                             </p>
                             <label class="block text-sm font-bold">
                                 <span class="block" x-text="t('Transkripsi','Transcript')"></span>
-                                <textarea name="transcript" dir="auto" rows="4" maxlength="12000"
+                                <textarea name="transcript" dir="auto" data-sg-language-field rows="4" maxlength="12000"
                                           class="w-full border rounded p-2">{{ '
 ' }}{{ photo.get('reviewed_transcript', photo.get('transcript', '')) }}</textarea>
                             </label>
@@ -406,7 +426,7 @@
                     {% endif %}
                     <label class="block text-sm font-bold">
                         <span class="block" x-text="t('Umpan balik guru','Teacher feedback')"></span>
-                        <textarea name="comment" rows="3" maxlength="4000" class="w-full border rounded p-2">{{ entry.comment }}</textarea>
+                        <textarea name="comment" dir="auto" data-sg-language-field rows="3" maxlength="4000" class="w-full border rounded p-2">{{ entry.comment }}</textarea>
                     </label>
                     <label class="block text-sm font-bold">
                         <span class="block" x-text="t('Kategori','Category')"></span>
@@ -430,7 +450,7 @@
                     </label>
                     <label class="block text-sm font-bold">
                         <span class="block" x-text="t('Target latihan','Practice goal')"></span>
-                        <textarea name="practice" dir="auto" rows="2" maxlength="1000" class="w-full border rounded p-2">{{ decision.get('practice', '') }}</textarea>
+                        <textarea name="practice" dir="auto" data-sg-language-field rows="2" maxlength="1000" class="w-full border rounded p-2">{{ decision.get('practice', '') }}</textarea>
                     </label>
                     {% if hint and not hint.error_message %}
                     {% set suggestion_fields = hint.editable|default({'comment': hint.alasan}) %}
@@ -564,4 +584,8 @@
 </script>
 <script src="{{ asset_v('js/essay-review-autosave.js') }}"></script>
 <script src="{{ asset_v('js/essay-file-transfer.js') }}"></script>
+<script src="{{ asset_v('js/essay-photo-queue.js') }}"></script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}

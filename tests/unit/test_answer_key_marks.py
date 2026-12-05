@@ -49,8 +49,12 @@ class _FakeSupabase:
             def eq(self, *a, **k):
                 return self
 
+            def limit(self, count):
+                assert name == "answer_key_shares" and count == 1
+                return self
+
             def execute(self):
-                return SimpleNamespace(data=None if name == "answer_key_shares" else fake.write_result)
+                return SimpleNamespace(data=[] if name == "answer_key_shares" else fake.write_result)
 
         return _Query()
 

@@ -7,6 +7,7 @@ from math import ceil
 from pathlib import Path
 import re
 from xml.sax.saxutils import escape
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -27,6 +28,7 @@ MIME_TYPES = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "zip": "application/zip",
 }
 OPTION_LABELS = {
     "lefts": "Kolom kiri", "rights": "Kolom kanan", "chips": "Pilihan",
@@ -394,8 +396,31 @@ def render_report(exam, render, pdf_path=None):
     return output
 
 
+def _saved_zip(title, rows, source):
+    # Export only the current saved key and exam content, never a pending
+    # import, student answers, blank AI templates, or a share token.
+    archive = BytesIO()
+    cap = 48 * 1024 * 1024
+    total = 0
+    with ZipFile(archive, "w", ZIP_DEFLATED) as output:
+        for name, render in (
+            ("Soal_dan_Kunci_Tersimpan.xlsx", _xlsx),
+            ("Soal_dan_Kunci_Tersimpan.pdf", _pdf),
+        ):
+            with render(title, rows, source) as document:
+                data = document.getvalue()
+                total += len(data)
+                if total > cap:
+                    raise ValueError("Paket ZIP terlalu besar. Unduh PDF atau XLSX secara terpisah.")
+                output.writestr(name, data)
+        output.writestr("Baca_Dulu.txt", "Paket ini berisi soal dan kunci jawaban yang sudah tersimpan. "
+                       "Baris 'Belum diisi' memerlukan pemeriksaan guru. Bukan template untuk diimpor kembali.")
+    archive.seek(0)
+    return archive
+
+
 def export(exam, format_name, pdf_path=None):
-    render = {"md": _md, "qmd": _qmd, "xlsx": _xlsx, "pdf": _pdf, "docx": _docx}[format_name]
+    render = {"md": _md, "qmd": _qmd, "xlsx": _xlsx, "pdf": _pdf, "docx": _docx, "zip": _saved_zip}[format_name]
     output = render_report(exam, render, pdf_path)
     output.seek(0)
     return output

@@ -12,8 +12,11 @@ _TABLE = "answer_key_shares"
 
 
 def token_for_exam(db, exam_id):
-    row = row_or_none(db.table(_TABLE).select("token").eq("exam_id", exam_id).maybe_single().execute())
-    return row["token"] if row else None
+    # A teacher often opens this private editor before publishing a share.
+    # Read a bounded list: gateways that send 204 for no singular row must
+    # not make the unshared exam's answer-key editor return HTTP 500.
+    rows = db.table(_TABLE).select("token").eq("exam_id", exam_id).limit(1).execute().data or []
+    return rows[0]["token"] if rows else None
 
 
 def publish(db, exam_id):

@@ -10,6 +10,68 @@
         ['ئ', 'ء', 'ؤ', 'ر', 'لا', 'ى', 'ة', 'و', 'ز', 'ظ', 'ذ'],
         Array.from('أإآٱـ'), Array.from('ًٌٍَُِّْ'), Array.from('١٢٣٤٥٦٧٨٩٠،؛؟')
     ];
+    var kana = ['あいうえおかきくけこ', 'さしすせそたちつてと',
+        'なにぬねのはひふへほ', 'まみむめもやゆよ', 'らりるれろわをん',
+        'がぎぐげござじずぜぞ', 'だぢづでどばびぶべぼ', 'ぱぴぷぺぽ',
+        'ぁぃぅぇぉゃゅょっゔ', 'ー。、！？'];
+    var hangulRows = ['ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ', 'ㅁㄴㅇㄹㅎㅗㅓㅏㅣ', 'ㅋㅌㅊㅍㅠㅜㅡ', 'ㅃㅉㄸㄲㅆㅒㅖ'];
+    var hangulInitial = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+    var hangulVowel = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+    var hangulFinal = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ';
+    var joinedVowel = {'ㅗㅏ':'ㅘ', 'ㅗㅐ':'ㅙ', 'ㅗㅣ':'ㅚ', 'ㅜㅓ':'ㅝ', 'ㅜㅔ':'ㅞ', 'ㅜㅣ':'ㅟ', 'ㅡㅣ':'ㅢ'};
+    var joinedFinal = {'ㄱㅅ':'ㄳ', 'ㄴㅈ':'ㄵ', 'ㄴㅎ':'ㄶ', 'ㄹㄱ':'ㄺ', 'ㄹㅁ':'ㄻ',
+        'ㄹㅂ':'ㄼ', 'ㄹㅅ':'ㄽ', 'ㄹㅌ':'ㄾ', 'ㄹㅍ':'ㄿ', 'ㄹㅎ':'ㅀ', 'ㅂㅅ':'ㅄ'};
+    var splitFinal = Object.fromEntries(Object.entries(joinedFinal).map(function (pair) {
+        return [pair[1], pair[0]];
+    }));
+
+    // The small, local Dubeolsik composer operates only on explicitly tapped
+    // keys. It offers no word predictions and does not intercept the native IME.
+    function composeHangul(keys) {
+        var output = '', initial = '', vowel = '', final = '';
+        function emit() {
+            if (initial && vowel) {
+                output += String.fromCharCode(0xac00 + (hangulInitial.indexOf(initial) * 21
+                    + hangulVowel.indexOf(vowel)) * 28 + (final ? hangulFinal.indexOf(final) : 0));
+            } else {
+                output += initial || vowel;
+            }
+            initial = vowel = final = '';
+        }
+        for (var key of keys) {
+            if (hangulVowel.includes(key)) {
+                if (!vowel) {
+                    vowel = key;
+                } else if (final) {
+                    var split = splitFinal[final];
+                    var next = split ? split[1] : final;
+                    final = split ? split[0] : '';
+                    emit();
+                    initial = next;
+                    vowel = key;
+                } else if (joinedVowel[vowel + key]) {
+                    vowel = joinedVowel[vowel + key];
+                } else {
+                    emit();
+                    vowel = key;
+                }
+            } else if (hangulInitial.includes(key)) {
+                if (initial && vowel && !final && hangulFinal.includes(key)) {
+                    final = key;
+                } else if (final && joinedFinal[final + key]) {
+                    final = joinedFinal[final + key];
+                } else {
+                    emit();
+                    initial = key;
+                }
+            } else {
+                emit();
+                output += key;
+            }
+        }
+        emit();
+        return output;
+    }
 
     function normalizePinyin(value) {
         return value.toLowerCase().replace(/u:|ü/g, 'v').normalize('NFD')
@@ -95,11 +157,15 @@
                 answerKeyboardShift: false,
                 answerPinyin: '',
                 answerPinyinPage: 0,
+                answerKanaKatakana: false,
+                answerHangulKeys: '',
                 setAnswerInputLanguage: function (language) {
-                    if (!['id', 'en', 'ar', 'zh-Hans'].includes(language)) return;
+                    if (!['', 'id', 'en', 'ar', 'zh-Hans', 'ja', 'ko'].includes(language)) return;
                     this.answerInputLanguage = language;
-                    this.answerKeyboardOpen = true;
+                    this.answerKeyboardOpen = language !== '';
                     this.answerKeyboardShift = false;
+                    this.answerKanaKatakana = false;
+                    this.answerHangulKeys = '';
                     this.updateAnswerPinyin('');
                 },
                 updateAnswerPinyin: function (value) {
@@ -113,8 +179,22 @@
                     return this.answerPinyinCandidates().slice(this.answerPinyinPage * 12,
                         (this.answerPinyinPage + 1) * 12);
                 },
+                answerHangulText: function () { return composeHangul(this.answerHangulKeys); },
+                updateAnswerHangul: function (key) {
+                    if (this.answerHangulKeys.length < 128) this.answerHangulKeys += key;
+                },
                 answerKeyboardRows: function () {
                     if (this.answerInputLanguage === 'ar') return arabic;
+                    if (this.answerInputLanguage === 'ko') return hangulRows.map(function (row) { return Array.from(row); });
+                    if (this.answerInputLanguage === 'ja') {
+                        var katakana = this.answerKanaKatakana;
+                        return kana.map(function (row) {
+                            return Array.from(row, function (key) {
+                                return katakana && key >= 'ぁ' && key <= 'ゔ'
+                                    ? String.fromCharCode(key.charCodeAt(0) + 0x60) : key;
+                            });
+                        });
+                    }
                     var rows = latin.map(function (row) { return Array.from(row); });
                     if (this.answerInputLanguage === 'zh-Hans') {
                         return rows.slice(0, 4).concat([Array.from('ü。，！？；：（）')]);

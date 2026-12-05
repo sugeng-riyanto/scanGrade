@@ -101,6 +101,9 @@
         event.preventDefault();
         event.returnValue = '';
     });
+    document.addEventListener('essay-photo-before-reload', event => {
+        if (guards.some(guard => guard.pending())) event.preventDefault();
+    });
     // Avoid publishing the grade already in the database while a newer edit is pending.
     document.addEventListener('submit', event => {
         const publication = event.target.querySelector('[data-publish-grade]');
@@ -117,10 +120,12 @@
         const message = form.querySelector('[data-photo-selection-status]');
         const files = () => [...form.querySelectorAll('input[type=file]')].flatMap(input => [...input.files]);
         form.addEventListener('change', () => {
+            if (form.dataset.photoQueueReady) return;
             message.textContent = files().some(file => file.size > 4 * 1024 * 1024)
                 ? form.dataset.tooLarge : files().map(file => file.name).join(', ');
         });
         form.addEventListener('submit', event => {
+            if (form.dataset.photoQueueReady) return;
             if (event.submitter?.value === 'clear') return;
             const uploads = files();
             if (!uploads.length || uploads.some(file => file.size > 4 * 1024 * 1024)) {

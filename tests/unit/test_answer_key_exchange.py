@@ -1,8 +1,13 @@
 """Check the real ZIP/XLSX handoff with mixed question types."""
 from io import BytesIO
+from pathlib import Path
+import shutil
+import subprocess
 from zipfile import ZipFile
 
+from jinja2 import Template
 from openpyxl import load_workbook
+import pytest
 
 from app.services import answer_key_exchange as exchange
 from app.services import question_types as qt
@@ -101,6 +106,85 @@ def test_english_package_returns_a_different_workbook_name_with_the_same_import_
     answers, issues = exchange.read_import(_save(book), exam)
     assert answers == {"0": "D"}
     assert not issues
+
+
+@pytest.mark.parametrize(("language", "filename", "prompt_fragment"), [
+    ("zh-Hans", "Answer_Key_Template_ZH.xlsx", "简体中文"),
+    ("ar", "Answer_Key_Template_AR.xlsx", "بالعربية"),
+])
+def test_localized_workbook_preserves_the_schema_and_multilingual_marking_text(language, filename, prompt_fragment):
+    exam = _exam()
+    reference = r"简体中文：相等。 الإجابةُ: النصفُ، $\frac{1}{2}$."
+    with ZipFile(exchange.export_package(exam, language=language)) as package:
+        assert prompt_fragment in package.read("Prompt_AI.txt").decode("utf-8")
+        book = load_workbook(BytesIO(package.read(filename)))
+    sheet = book[exchange.SHEET]
+    assert tuple(cell.value for cell in sheet[1][:5]) == exchange.HEADERS
+    assert sheet.sheet_view.rightToLeft is (language == "ar")
+    sheet["E6"] = reference
+    assert sheet["E6"].data_type == "s"
+    answers, issues = exchange.read_import(_save(book), exam)
+    assert not issues
+    assert exchange.changes(exam, answers)[1:] == ({"4": reference}, [(5, reference)])
+
+
+def test_import_visual_rendering_has_a_global_bound(monkeypatch):
+    from app.services import answer_key_visuals
+
+    attempts = []
+
+    def blocks(text, *, limit):
+        attempts.append((text, limit))
+        yield "答案", None
+        yield "x", b"png"
+
+    monkeypatch.setattr(answer_key_visuals, "blocks", blocks)
+    candidate = [(0, "العربية"), *[(i, "$x$") for i in range(1, 20)]]
+    result = exchange.preview_visuals(candidate)
+    assert attempts == [("$x$", 2)] * 6
+    assert list(result) == [1, 2, 3, 4, 5, 6]
+    assert result[1] == [("答案", None), ("x", "data:image/png;base64,cG5n")]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_manual_key_math_uses_shared_language_widget_and_submits_plain_text():
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "app/templates/teacher/answer_keys.html").read_text(encoding="utf-8")
+    start = source.index("function answerKeyEditor()")
+    script = Template(source[start:source.index("</script>", start)]).render(questions=[])
+    for name in ("essay-pinyin-data.js", "essay-keyboard.js", "teacher-language-tools.js"):
+        assert source.count("asset_v('js/" + name + "')") == 1
+    assert 'data-sg-language-field data-key-reference="' in source
+    assert 'data-sg-language-field data-sg-language-change data-numeric-accepted="' in source
+    assert "teacherKeyInput" not in source
+    assert '@input="if (!$event.isComposing) fieldEdited($event.target)"' in source
+    assert '@compositionend="fieldEdited($event.target)"' in source
+    test = r"""
+    const assert = require('node:assert/strict');
+    const editor = answerKeyEditor();
+    const field = {
+      value: '', selectionStart: 0, selectionEnd: 0, maxLength: 4000, inputEvents: 0,
+      setRangeText(text, start, end) {
+        this.value = this.value.slice(0, start) + text + this.value.slice(end);
+        this.selectionStart = this.selectionEnd = start + text.length;
+      },
+      setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+      focus() {}, dispatchEvent(event) { if (event.type === 'input' && event.bubbles) this.inputEvents++; }
+    };
+    editor.insertKeyText(field, '你');
+    editor.insertKeyText(field, 'ش');
+    editor.insertKeyMath(field, 'fraction');
+    assert.equal(field.value, '你ش$\\frac{a}{b}$');
+    assert.equal(field.value.slice(field.selectionStart, field.selectionEnd), 'a');
+    assert.equal(field.inputEvents, 3);
+    field.maxLength = field.value.length;
+    editor.insertKeyMath(field, 'root');
+    assert.equal(field.value, '你ش$\\frac{a}{b}$');
+    assert.equal(field.inputEvents, 3);
+    """
+    result = subprocess.run(["node"], input="globalThis.window = globalThis;\n" + script + test,
+                            capture_output=True, encoding="utf-8", timeout=20)
+    assert result.returncode == 0, result.stderr
 
 
 def test_template_tracks_saved_order_and_all_editor_modes():

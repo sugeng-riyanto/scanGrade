@@ -324,32 +324,13 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
     .opt-btn { min-width: 44px; min-height: 44px; }
 }
 
-/* The drafting tools fold behind one button on a phone. `display: contents` so
-   the wrapper is invisible to the layout on a wide screen — the four buttons sit
-   in the toolbar row exactly as they did — and becomes a group that can be put
-   away below 640px. */
-.math-tools { display: none; }
-.math-tools.sg-open { display: contents; }
-.math-tools-toggle { display: inline-flex; align-items: center; }
 @media (max-width: 640px) {
-    .math-tools { display: none; }
-    .math-tools.sg-open { display: contents; }
-    .math-tools-toggle {
-        display: inline-flex; align-items: center;
-        min-height: 44px; padding: 8px 12px; font-size: 13px;
-        background: var(--bg-card); border: 1.5px solid var(--border-strong);
-        border-radius: 10px; cursor: pointer; color: var(--text);
-    }
-    .math-tools-toggle:not(.active):hover { background: var(--bg-hover); }
-    /* The fill is the app's saturated accent and stays the same in both themes,
-       so the label on it is the accent label rather than the theme's `--text`. */
-    .math-tools-toggle.active { background: #f97316; color: var(--on-accent); border-color: #f97316; }
     /* Two sticky bars sit above the paper — the app header, and this one — and
        this one measured 154px on a phone: 19% of the screen, held by four short
        rows. Title and subject share a line and the padding and Submit come down
        to phone size. The timer and Submit itself stay: a student needs both for
        the whole sitting, so they are the two things worth the space. */
-    .sticky-topbar { padding: 8px 10px; }
+    .sticky-topbar { padding: 5px 8px; }
     .sg-exam-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
     .sg-exam-head h1 { max-width: 118px; flex: 0 0 auto; }
     .sg-exam-head > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -397,6 +378,22 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
    the next time one of them moves. */
 .sg-sit-strip.sg-sit-strip-foremost { z-index: var(--sg-layer-strip-over); }
 .draw-toolbar { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.draw-toolbar.paper-primary-tools, .draw-toolbar.paper-tool-shelf { flex-wrap: wrap !important; overflow: visible !important; }
+.draw-toolbar.paper-tool-shelf { background: var(--bg-subtle); }
+.draw-toolbar.paper-tool-shelf select { width: auto !important; }
+.draw-toolbar.paper-primary-tools button { min-height: 44px; min-width: 44px; }
+.paper-page-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .75rem; padding: .25rem .65rem; }
+.paper-page-bar-bottom { justify-content: center; }
+.paper-pager, .paper-page-options { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; min-width: 0; }
+.paper-pager { flex-wrap: nowrap; }
+.paper-page-button { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; padding: 0 .45rem; border: 1px solid var(--border-strong); border-radius: .55rem; background: var(--bg-card); color: var(--text); font-size: .75rem; font-weight: 700; }
+.paper-page-button:disabled { opacity: .42; }
+.paper-page-number { white-space: nowrap; font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+    .paper-page-bar { justify-content: center; }
+    .paper-page-options { justify-content: center; }
+}
+
 /* One declaration per control, for both themes: the toolbar is the row of tools
    a pupil reaches for mid-paper, and a white button under the dark theme's own
    light `--text` was light-on-light. The border is a token too, because the
@@ -518,7 +515,6 @@ body.sg-exam .sg-content { max-width: none; margin-left: 0; margin-right: 0; }
    the phone's tighter spacing. Both orientations are covered by one range
    because the width is what the rules key on, not the orientation. */
 @media (min-width: 769px) and (max-width: 1023px) {
-    .math-tools-toggle,
     .draw-toolbar button,
     .tool-ctrl-btn,
     .opt-btn,
@@ -586,6 +582,11 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
     .exam-qcol--rail { width: 100px; }
 }
 .sg-exam-tone { color: var(--text); background: var(--bg-card); }
+.sg-sit-settings { position: relative; }
+.sg-sit-settings-toggle { display: inline-flex; align-items: center; gap: .3rem; padding: 0 .5rem; cursor: pointer; }
+.sg-sit-settings-panel { position: absolute; inset-inline-end: 0; top: 100%; display: flex; flex-wrap: wrap; gap: .4rem; width: min(22rem, calc(100vw - 2.5rem)); max-height: 55vh; overflow: auto; padding: .65rem; border: 1px solid var(--border-strong); border-radius: .7rem; background: var(--bg-card); color: var(--text); z-index: var(--sg-layer-float); }
+.sg-sit-settings-panel button { min-height: 44px; min-width: 44px; }
+
 </style>
 {% endblock %}
 {% from "shared/_pdf_page_reader.html" import page_reader %}
@@ -602,10 +603,10 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
     {% if preview %}
     {# Said once, at the top, in both languages: this is a picture of the paper,
        not a sitting — so a teacher never mistakes a stopped clock for a fault. #}
-    <div class="mb-2 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900 flex items-start gap-2"
+    <div class="mb-1 rounded-lg border border-sky-300 bg-sky-50 px-2 py-1 text-xs font-semibold text-sky-900 flex items-start gap-2"
          data-preview-banner="1" role="note">
         <i class="fas fa-eye mt-0.5"></i>
-        <span x-text="t('Pratinjau tampilan murid — bukan ujian sungguhan. Tidak ada jawaban yang tersimpan, tidak ada penilaian, dan tidak ada anti-cheat yang berjalan. Jam ujian ditampilkan sebagai angka, tidak berjalan.','Pupil view preview — not a real sitting. Nothing is saved, nothing is scored, and no anti-cheat runs. The exam clock is shown as a number; it does not run.')"></span>
+        <span x-text="t('Pratinjau murid, bukan ujian sungguhan: jawaban tidak disimpan atau dinilai, anti-cheat nonaktif, dan waktu tidak berjalan.','Pupil preview, not a real sitting: no saving, scoring or anti-cheat. The clock does not run.')"></span>
     </div>
     {% endif %}
     <!-- sit strip -->
@@ -615,10 +616,10 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
          own identity — and the switches a student reaches for during a two-hour
          paper: the theme, the language, the connection, the alert level, the
          microphone and the battery. -->
-    <div class="sg-sit-strip bg-white rounded-2xl border border-surface-100 shadow-sm px-3 py-2 mb-2 flex flex-wrap items-center gap-x-3 gap-y-2"
+    <div class="sg-sit-strip bg-white rounded-2xl border border-surface-100 shadow-sm px-2 py-1 mb-1 flex flex-wrap items-center gap-x-2 gap-y-1"
          :class="(stripLifted ? 'sg-sit-strip-pinned' : '') + (stripForemost ? ' sg-sit-strip-foremost' : '')">
         <div class="sg-sit-who flex items-center gap-2 min-w-0">
-            <span class="w-9 h-9 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-extrabold text-sm shrink-0">{{ (student_name or "?")[:1]|upper }}</span>
+            <span class="w-7 h-7 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-extrabold text-sm shrink-0">{{ (student_name or "?")[:1]|upper }}</span>
             <div class="min-w-0">
                 <p class="font-extrabold text-xs text-surface-800 truncate max-w-[46vw] sm:max-w-[22rem]">{{ student_name }}</p>
                 <p class="text-[10px] font-semibold text-surface-400 truncate">
@@ -628,6 +629,28 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
         </div>
 
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 ml-auto text-[10px] font-bold text-surface-500">
+            <!-- The connection, read from state and never from navigator.onLine in
+                 the markup: the property is not reactive, so a pill bound to it
+                 directly was drawn once and kept its first reading all paper. -->
+            <span class="sg-sit-net flex items-center gap-1.5 px-2.5 py-1 rounded-full border"
+                  :class="isOnline ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-red-50 text-red-500 border-red-200'"
+                  :title="isOnline ? t('Jaringan','Network') : t('Internet terputus. Jawaban tetap tersimpan di perangkat ini.','No connection. Answers are still saved on this device.')">
+                <i class="fas" :class="isOnline ? 'fa-wifi' : 'fa-plug-circle-xmark'"></i>
+                <span x-text="isOnline ? (connectionLabel || t('Tersambung','Online')) : t('Terputus','Offline')"></span>
+            </span>
+
+            <!-- The battery, in the one place a two-hour paper on a school laptop
+                 actually needs it. -->
+            <span class="sg-sit-bat flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-surface-200"
+                  :title="t('Baterai','Battery')">
+                <i class="fas" :class="deviceCharging ? 'fa-bolt text-amber-500' : deviceBattery > 50 ? 'fa-battery-three-quarters text-emerald-500' : deviceBattery > 20 ? 'fa-battery-half text-amber-500' : 'fa-battery-quarter text-red-500'"></i>
+                <span x-text="deviceBattery + '%'" :class="deviceBattery < 20 ? 'text-red-500' : ''"></span>
+            </span>
+            <details class="sg-sit-settings">
+                <summary class="tap-44 sg-sit-settings-toggle">
+                    <i class="fas fa-sliders" aria-hidden="true"></i><span x-text="t('Pengaturan','Settings')"></span>
+                </summary>
+                <div class="sg-sit-settings-panel">
             <!-- The theme. The chrome hides its own button for the sitting, so this
                  is the only one a student can reach while the paper is open. -->
             <button type="button" @click="toggleDark()"
@@ -659,16 +682,6 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                     :aria-label="lang === 'id' ? 'Switch to English' : 'Ganti ke Bahasa Indonesia'"
                     x-text="lang === 'id' ? 'EN' : 'ID'"></button>
 
-            <!-- The connection, read from state and never from navigator.onLine in
-                 the markup: the property is not reactive, so a pill bound to it
-                 directly was drawn once and kept its first reading all paper. -->
-            <span class="sg-sit-net flex items-center gap-1.5 px-2.5 py-1 rounded-full border"
-                  :class="isOnline ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-red-50 text-red-500 border-red-200'"
-                  :title="isOnline ? t('Jaringan','Network') : t('Internet terputus. Jawaban tetap tersimpan di perangkat ini.','No connection. Answers are still saved on this device.')">
-                <i class="fas" :class="isOnline ? 'fa-wifi' : 'fa-plug-circle-xmark'"></i>
-                <span x-text="isOnline ? (connectionLabel || t('Tersambung','Online')) : t('Terputus','Offline')"></span>
-            </span>
-
             <!-- The page's alert level. A web page cannot set the system volume, so
                  the label says what this governs rather than implying more. -->
             <div class="sg-sit-vol flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-surface-200"
@@ -694,19 +707,14 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                 <span x-text="audioInputs > 0 ? t('Mikrofon tidak dipakai','Microphone unused') : t('Tidak terdeteksi','Not detected')"></span>
             </span>
 
-            <!-- The battery, in the one place a two-hour paper on a school laptop
-                 actually needs it. -->
-            <span class="sg-sit-bat flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-surface-200"
-                  :title="t('Baterai','Battery')">
-                <i class="fas" :class="deviceCharging ? 'fa-bolt text-amber-500' : deviceBattery > 50 ? 'fa-battery-three-quarters text-emerald-500' : deviceBattery > 20 ? 'fa-battery-half text-amber-500' : 'fa-battery-quarter text-red-500'"></i>
-                <span x-text="deviceBattery + '%'" :class="deviceBattery < 20 ? 'text-red-500' : ''"></span>
-            </span>
+                </div>
+            </details>
         </div>
     </div>
     <!-- /sit strip -->
 
     <!-- Top Bar -->
-    <div class="bg-white rounded-2xl shadow-lg shadow-surface-200/40 p-3 mb-3 sticky-topbar flex flex-wrap items-center justify-between gap-y-2 border border-surface-100">
+    <div class="bg-white rounded-2xl shadow-lg shadow-surface-200/40 px-2 py-1.5 mb-2 sticky-topbar flex flex-wrap items-center justify-between gap-y-1 border border-surface-100">
         <div class="flex items-center gap-3 min-w-0">
             <div class="min-w-0 sg-exam-head">
                 <h1 class="font-extrabold text-sm lg:text-base truncate max-w-[150px] lg:max-w-none text-surface-800">{{ exam.title }}</h1>
@@ -790,7 +798,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
             <div x-show="!submitted" class="text-xl font-extrabold tabular-nums" x-text="timeLeft === null ? t('Tak terbatas','Unlimited') : formatTime(timeLeft)" :class="timeLeft !== null && timeLeft < 60 ? 'text-red-500' : 'text-primary-600'"></div>
             <button x-show="!submitted" @click="submitExam()" :disabled="submitting || previewMode"
                     :title="previewMode ? t('Pratinjau: pengumpulan tidak aktif','Preview: submitting is off') : ''"
-                    class="sg-submit bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-lg shadow-primary-500/25 transition disabled:opacity-50 disabled:cursor-not-allowed">
+                    class="sg-submit tap-44 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-lg shadow-primary-500/25 transition disabled:opacity-50 disabled:cursor-not-allowed">
                 <i class="fas mr-1.5" :class="submitting ? 'fa-spinner fa-spin' : 'fa-check'"></i><span x-text="previewMode ? t('Simulasi','Simulated') : (submitting ? t('Mengirim...','Sending...') : t('Kumpulkan','Submit'))"></span>
             </button>
         </div>
@@ -1170,6 +1178,20 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                 <p class="text-[10px] text-surface-400 font-semibold pl-6" x-text="t('Catat angkanya. Kalau perangkat atau koneksi bermasalah, buka menu Lanjutkan Ujian dan masukkan kode ini untuk meneruskan tanpa kehilangan jawaban.','Write it down. If the device or the connection fails, open Resume Exam and enter this code to carry on without losing your answers.')"></p>
                 {% endif %}
             </div>
+            <div class="mb-4 rounded-xl border border-surface-200 p-3" x-show="questions.some(q => sgKind(q.type) === 'essay')">
+                <label for="exam-answer-keyboard" class="block text-sm font-bold text-surface-800"
+                       x-text="t('Keyboard untuk jawaban esai','Keyboard for essay answers')"></label>
+                <select id="exam-answer-keyboard" x-model="answerKeyboardPreset" aria-describedby="exam-answer-keyboard-note"
+                        class="tap-44 mt-1 w-full rounded-md border border-surface-200 bg-white px-2">
+                    <option value="" x-text="t('Keyboard biasa','Standard keyboard')">Standard keyboard</option>
+                    <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+                    <option value="ar" lang="ar" dir="rtl">العربية</option>
+                    <option value="ja" lang="ja">日本語</option>
+                    <option value="ko" lang="ko">한국어</option>
+                </select>
+                <p id="exam-answer-keyboard-note" class="mt-1 text-sm text-surface-600"
+                   x-text="t('Pilihan ini membuka keyboard di dalam ScanGrade. Anda bisa kembali ke keyboard biasa dari editor jawaban tanpa meninggalkan halaman ujian.','This opens a keyboard inside ScanGrade. Switch back to your standard keyboard from the answer editor without leaving the exam page.')"></p>
+            </div>
             <button type="button" @click="agreeExam"
                     class="w-full bg-gradient-to-r from-primary-500 to-primary-600 text-white py-3.5 rounded-xl font-extrabold text-sm hover:from-primary-600 hover:to-primary-700 shadow-lg shadow-primary-500/25 transition">
                 <i class="fas fa-check-circle mr-1.5"></i><span x-text="t('Saya Setuju & Mulai Ujian','I agree & start the exam')"></span>
@@ -1342,7 +1364,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
             <span class="exam-column-label" x-text="chromeHidden ? t('Tampilkan kolom','Show column') : t('Sembunyikan kolom','Hide column')"></span>
         </button>
         <span class="ml-auto text-[10px] font-bold text-surface-400 tabular-nums"
-              x-text="t('Soal ','Question ') + (currentQ + 1) + '/' + totalQ + ' · ' + t('Hal ','Page ') + page + '/' + (totalPages || 1)"></span>
+              x-text="t('Soal ','Question ') + (currentQ + 1) + '/' + totalQ"></span>
     </div>
 
     <div class="flex gap-3 items-start">
@@ -1476,11 +1498,24 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                         <div class="flex items-center gap-2 px-4 py-2.5 border-b text-xs font-bold bg-gradient-to-r from-stone-50 to-orange-50/30 text-stone-700">
                             <i class="fas fa-pencil-alt"></i>
                             <span><span x-text="t('Soal #','Question #')"></span><span x-text="i+1"></span> <span x-text="qKind(i) === 'choice' ? t('— Corat-coret pada halaman PDF','— Scribble over the PDF page') : (qKind(i) === 'essay' ? t('— Canvas + PDF','— Canvas + PDF') : t('— Dijawab di bawah','— Answered below'))"></span></span>
-                            <span class="ml-auto" x-text="totalPages>0 ? (pageLabel ? pageLabel + ' — ' : '') + t('Hal ','Page ') + page + '/' + totalPages : ''"></span>
                         </div>
-                        <div class="draw-toolbar px-3 py-2 bg-gradient-to-r from-stone-50 to-orange-50/30 border-b border-stone-100">
-                            <span class="text-[9px] font-extrabold text-stone-400 uppercase tracking-wider mr-1" x-text="t('Gambar:','Draw:')"></span>
+                        <div class="draw-toolbar paper-primary-tools px-3 py-2 border-b border-stone-100"
+                             role="group" :aria-label="t('Alat utama lembar soal','Primary paper tools')">
                             <button type="button" @click="setEssayCanvasMode(i, 'pen')" :class="!annotationPanning && essayCanvasMode[i] === 'pen' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Pena bebas','Freehand pen')"><i class="fas fa-pencil-alt mr-1"></i><span x-text="t('Pena','Pen')"></span></button>
+                            <button type="button" @click="setEssayCanvasMode(i, 'eraser')" :class="!annotationPanning && essayCanvasMode[i] === 'eraser' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Hapus','Erase')"><i class="fas fa-eraser mr-1"></i><span x-text="t('Hapus','Eraser')"></span></button>
+                            <button type="button" @click="undoCanvas(i)" :aria-label="t('Urungkan','Undo')" :title="t('Urungkan','Undo')" :disabled="!(canvasHistory[i]?.length > 1)" class="px-2.5 py-1.5 text-[11px] font-bold text-stone-500 hover:bg-stone-100 disabled:opacity-25"><i class="fas fa-undo mr-1"></i></button>
+                            <button type="button" class="px-2.5 py-1.5 text-[11px] font-bold"
+                                    x-show="qKind(i) === 'essay'" @click="$nextTick(() => document.getElementById('essay-response-' + i)?.scrollIntoView({block: 'start'}))">
+                                <i class="fas fa-pen mr-1"></i><span x-text="t('Jawaban','Answer')"></span>
+                            </button>
+                            <button type="button" class="tap-44 px-2.5 text-[11px] font-bold" @click="showMathTools = !showMathTools"
+                                    :aria-expanded="showMathTools" :aria-controls="'paper-tools-' + i">
+                                <i class="fas fa-sliders mr-1" aria-hidden="true"></i><span x-text="showMathTools ? t('Tutup alat','Hide tools') : t('Alat lainnya','More tools')"></span>
+                            </button>
+                        </div>
+                        <div :id="'paper-tools-' + i" x-show="showMathTools" x-cloak role="group"
+                             :aria-label="t('Alat gambar dan matematika lainnya','More drawing and math tools')"
+                             class="draw-toolbar paper-tool-shelf px-3 py-2 border-b border-stone-100">
                             <button type="button" @click="setEssayCanvasMode(i, 'line')" :class="!annotationPanning && essayCanvasMode[i] === 'line' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Garis lurus','Straight line')"><i class="fas fa-slash mr-1"></i><span x-text="t('Garis','Line')"></span></button>
                             <select class="tap-44" :aria-label="t('Bentuk diagram','Diagram shape')" :value="['rectangle','ellipse','arrow','cuboid'].includes(essayCanvasMode[i]) ? essayCanvasMode[i] : ''" @change="setEssayCanvasMode(i, $el.value || 'pen')">
                                 <option value="" x-text="t('Bentuk','Shapes')"></option>
@@ -1489,7 +1524,6 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 <option value="arrow" x-text="t('Panah','Arrow')"></option>
                                 <option value="cuboid" x-text="t('Balok','Cuboid')"></option>
                             </select>
-                            <button type="button" @click="setEssayCanvasMode(i, 'eraser')" :class="!annotationPanning && essayCanvasMode[i] === 'eraser' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Hapus','Erase')"><i class="fas fa-eraser mr-1"></i><span x-text="t('Hapus','Eraser')"></span></button>
                             <!-- `@mousedown.prevent`, like every control in the box row
                                  below: a button takes focus on mousedown, which lands
                                  *after* the tick that places the box and focuses it — so
@@ -1500,39 +1534,24 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                             <select x-model="essayLineWidth[i]" class="text-[9px] font-bold border rounded px-1 py-0.5 bg-white w-14 ml-1" :title="t('Ketebalan','Thickness')">
                                 <template x-for="sz in [1,1.5,2,2.5,3,4,5]"><option :value="sz" x-text="sz"></option></template>
                             </select>
-                            <span class="w-px h-4 bg-stone-300 mx-1"></span>
-                            <!-- Four drafting instruments plus a colour well and an undo
-                                 row is 301px of an 800px phone screen — 38% of the
-                                 screen spent on chrome before a single question is
-                                 read. On a phone they fold behind one button; the pen,
-                                 the eraser, undo and clear stay one tap away. -->
-                            <button type="button" class="px-2.5 py-1.5 text-[11px] font-bold"
-                                    x-show="qKind(i) === 'essay'" @click="$nextTick(() => document.getElementById('essay-response-' + i)?.scrollIntoView({block: 'start'}))">
-                                <i class="fas fa-pen mr-1"></i><span x-text="t('Ke jawaban','Go to answer')"></span>
-                            </button>
-                            <button type="button" @click="showMathTools = !showMathTools"
-                                    class="math-tools-toggle px-2.5 py-1.5 text-[11px] font-bold"
-                                    :class="showMathTools ? 'active' : ''" :aria-expanded="showMathTools"
-                                    :title="t('Alat gambar (penggaris, busur, siku, jangka)','Drafting tools (ruler, protractor, set square, compass)')">
-                                <i class="fas fa-drafting-compass mr-1"></i><span x-text="t('Alat ukur','Measuring tools')"></span>
-                            </button>
-                            <span class="math-tools" :class="showMathTools ? 'sg-open' : ''">
-                            <span class="text-[9px] font-extrabold text-stone-400 uppercase tracking-wider mr-1" x-text="t('Alat:','Tools:')"></span>
                             <button type="button" @click="toggleRuler(i)" :class="showRuler[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Penggaris — gambar garis lurus','Ruler — draw a straight line')"><i class="fas fa-ruler mr-1"></i><span x-text="t('Ruler','Ruler')"></span></button>
                             <button type="button" @click="toggleProtractor(i)" :class="showProtractor[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Busur — ukur sudut','Protractor — measure an angle')"><i class="fas fa-drafting-compass mr-1"></i><span x-text="t('Busur','Protractor')"></span></button>
                             <button type="button" @click="toggleTriangle(i)" :class="showTriangle[i] ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Segitiga — siku 45°','Set square — 45° right angle')"><i class="fas fa-draw-polygon mr-1"></i><span x-text="t('Siku','Set square')"></span></button>
                             <button type="button" @click="toggleCompass(i)" :class="!annotationPanning && essayCanvasMode[i] === 'compass' ? 'active' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Jangka — gambar lingkaran','Compass — draw a circle')"><i class="fas fa-circle mr-1"></i><span x-text="t('Jangka','Compass')"></span></button>
-                            </span>
-                            <span class="w-px h-4 bg-stone-300 mx-1"></span>
-                            <button type="button" @click="undoCanvas(i)" :disabled="!(canvasHistory[i]?.length > 1)" class="px-2.5 py-1.5 text-[11px] font-bold text-stone-500 hover:bg-stone-100 disabled:opacity-25"><i class="fas fa-undo mr-1"></i></button>
-                            <button type="button" @click="clearCanvas(i)" class="px-2.5 py-1.5 text-[11px] font-bold text-red-500 hover:bg-red-50"><i class="fas fa-trash-alt mr-1"></i></button>
+                            <button type="button" class="tap-44 px-2.5 text-[11px] font-bold"
+                                    x-show="qKind(i) === 'essay'" :aria-controls="'paper-equation-' + i"
+                                    @click="const panel = document.getElementById('paper-equation-' + i); const pad = panel?.querySelector('details'); if (pad) { pad.open = true; pad.scrollIntoView({block: 'nearest'}); pad.querySelector('summary')?.focus({preventScroll: true}) }">
+                                <i class="fas fa-square-root-variable mr-1" aria-hidden="true"></i><span x-text="t('Tulis rumus','Write equation')"></span>
+                            </button>
                             <template x-if="antiCheat.allow_calculator">
                                 <button type="button" @click="toggleGraph()" :class="showGraph ? 'bg-emerald-100 ring-2 ring-emerald-400' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Buka grafik','Open the graph')"><i class="fas fa-chart-line mr-1"></i><span x-text="t('Grafik','Graph')"></span></button>
                             </template>
                             <template x-if="antiCheat.allow_calculator">
                                 <button type="button" @click="toggleCalculator" :class="showCalculator ? 'bg-orange-100 ring-2 ring-orange-400' : ''" class="px-2.5 py-1.5 text-[11px] font-bold" :title="t('Kalkulator Ilmiah','Scientific calculator')"><i class="fas fa-calculator mr-1"></i><span x-text="t('Kalk','Calc')"></span></button>
                             </template>
-<div class="sg-box-toolbar" x-show="!annotationPanning && essayCanvasMode[i] === 'text'" x-cloak>
+                            <button type="button" @click="clearCanvas(i)" :aria-label="t('Bersihkan anotasi','Clear annotations')" :title="t('Bersihkan anotasi','Clear annotations')" class="px-2.5 py-1.5 text-[11px] font-bold text-red-500 hover:bg-red-50"><i class="fas fa-trash-alt mr-1"></i></button>
+                        </div>
+                        <div class="sg-box-toolbar" x-show="!annotationPanning && essayCanvasMode[i] === 'text'" x-cloak>
                                 <span class="text-[9px] font-extrabold text-stone-400 uppercase tracking-wider mr-1" x-text="t('Teks:','Text:')"></span>
                                 {# The row is disabled until a box exists (`activeBox[i] ==
                                    null`), and a toolbar that is entirely grey with no sentence
@@ -1616,25 +1635,31 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 <button type="button" :disabled="activeBox[i] == null" @click="deleteActiveBox(i)" class="w-8 h-8 text-red-500" :title="t('Hapus kotak teks','Delete text box')"><i class="fas fa-trash-alt"></i></button>
                                 <span class="text-[10px] font-bold text-stone-400 ml-auto" x-text="activeBox[i] == null ? t('Klik halaman untuk menambah teks','Click the page to add text') : t('Kotak teks aktif','Text box active')"></span>
                             </div>
+                        <div class="draw-toolbar px-3 py-2 border-b border-stone-100"
+                             x-show="graphAnswerStatus(i)" x-cloak>
                                                         <span x-show="graphAnswerStatus(i)" role="status" class="text-sm font-semibold">
                                                             <i class="fas" aria-hidden="true" :class="graphAnswerStatus(i) === 'saved' ? 'fa-circle-check text-emerald-600' : 'fa-cloud-arrow-up text-surface-500'"></i>
                                                             <span x-text="graphAnswerLabel(i)"></span>
                                                         </span>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="placeGraphAtDefault(i)" x-text="t('Letakkan grafik di tengah','Place graph in the center')"></button>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="pendingGraph = null" x-text="t('Batal sisipkan grafik','Cancel graph placement')"></button>
-                                                        <span class="text-[10px] font-bold text-stone-400 ml-auto" x-text="((hasDrawn[i]||{})[page-1] ? '✏️ ' : '') + ((textBoxes[i]||{})[page-1]?.length || 0) + ' ' + t('teks','text')"></span>
                         </div>
-                        <div class="flex flex-wrap items-center justify-end gap-2 px-4 py-2 bg-gradient-to-r from-stone-50 to-orange-50/30 border-b border-stone-100" x-show="pages.length > 0">
-                            {{ page_reader("pages", "page", "turnPaperPage") }}
-                            <button type="button" @click="prevPage" :disabled="page <= 1"
-                                    class="px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 disabled:opacity-40 border-stone-200 text-stone-600 transition flex items-center gap-1">
-                                <i class="fas fa-chevron-left text-[9px]"></i>
-                            </button>
-                            <span class="text-xs font-extrabold text-stone-600 tabular-nums" x-text="(pageLabel ? pageLabel + ' — ' : '') + t('Hal ','Page ') + page + ' / ' + totalPages"></span>
-                            <button type="button" @click="nextPage" :disabled="page >= totalPages"
-                                    class="px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 disabled:opacity-40 border-stone-200 text-stone-600 transition flex items-center gap-1">
-                                <i class="fas fa-chevron-right text-[9px]"></i>
-                            </button>
+                        <nav class="paper-page-bar border-b border-stone-100" x-show="pages.length > 0"
+                             :aria-label="t('Navigasi halaman atas','Top page navigation')">
+                            <div class="paper-pager">
+                                <button type="button" @click="prevPage" :disabled="page <= 1"
+                                        class="tap-44 paper-page-button">
+                                    <i class="fas fa-chevron-left" aria-hidden="true"></i><span x-text="t('Sebelumnya','Previous')"></span>
+                                </button>
+                                <span class="paper-page-number" aria-live="polite" aria-atomic="true"
+                                      :title="pageLabel" x-text="t('Halaman ','Page ') + page + ' / ' + totalPages"></span>
+                                <button type="button" @click="nextPage" :disabled="page >= totalPages"
+                                        class="tap-44 paper-page-button">
+                                    <span x-text="t('Selanjutnya','Next')"></span><i class="fas fa-chevron-right" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            <div class="paper-page-options">
+                                {{ page_reader("pages", "page", "turnPaperPage") }}
                             <div class="flex items-center rounded-lg border border-stone-200 text-stone-600">
                                 <button type="button" class="tap-44 rounded-lg text-xs font-bold disabled:opacity-40"
                                         @click="stepAnnotationScale(-1)" :disabled="annotationScale <= 100"
@@ -1645,10 +1670,11 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                         :aria-label="t('Perbesar halaman anotasi','Zoom in annotation page')">A+</button>
                             </div>
                             <button type="button" @click="openPageZoom(pages[page - 1])"
-                                    class="px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 border-stone-200 text-stone-600 transition"
+                                    class="tap-44 px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 border-stone-200 text-stone-600 transition"
                                     :title="t('Perbesar halaman','Magnify this page')"
                                     :aria-label="t('Perbesar halaman','Magnify this page')"><i class="fas fa-magnifying-glass-plus"></i></button>
-                        </div>
+                            </div>
+                        </nav>
                         <div class="pdf-container p-4 flex items-start justify-center"
                              :class="{ 'annotation-zoomed': pages.length && annotationScale > 100, 'annotation-panning': annotationPanning }"
                              :style="{ minHeight: '50vh', '--annotation-width': annotationScale + '%' }">
@@ -1815,20 +1841,23 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     x-text="t('Coba lagi','Retry')"></button>
                         </div>
                         <template x-if="qKind(i) === 'essay'">
-                            <div>{% include "student/_stem_ink.html" %}</div>
+                            <div :id="'paper-equation-' + i">{% include "student/_stem_ink.html" %}</div>
                         </template>
-                        <!-- Bottom page nav for Essay -->
-                        <div class="flex items-center justify-end gap-2 px-4 py-3 bg-gradient-to-r from-orange-50/30 to-stone-50 border-t border-stone-100" x-show="pages.length > 0">
-                            <button type="button" @click="prevPage" :disabled="page <= 1"
-                                    class="px-3 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 disabled:opacity-40 border-stone-200 text-stone-600 transition flex items-center gap-1">
-                                <i class="fas fa-chevron-left text-[9px]"></i> <span x-text="t('Sebelumnya','Previous')"></span>
-                            </button>
-                            <span class="text-xs font-extrabold text-stone-600 tabular-nums" x-text="(pageLabel ? pageLabel + ' — ' : '') + t('Hal ','Page ') + page + ' / ' + totalPages"></span>
-                            <button type="button" @click="nextPage" :disabled="page >= totalPages"
-                                    class="px-3 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 disabled:opacity-40 border-stone-200 text-stone-600 transition flex items-center gap-1">
-                                <span x-text="t('Selanjutnya','Next')"></span> <i class="fas fa-chevron-right text-[9px]"></i>
-                            </button>
-                        </div>
+                        <nav class="paper-page-bar paper-page-bar-bottom border-t border-stone-100" x-show="pages.length > 0"
+                             :aria-label="t('Navigasi halaman bawah','Bottom page navigation')">
+                            <div class="paper-pager">
+                                <button type="button" @click="prevPage" :disabled="page <= 1"
+                                        class="tap-44 paper-page-button">
+                                    <i class="fas fa-chevron-left" aria-hidden="true"></i><span x-text="t('Sebelumnya','Previous')"></span>
+                                </button>
+                                <span class="paper-page-number"
+                                      :title="pageLabel" x-text="t('Halaman ','Page ') + page + ' / ' + totalPages"></span>
+                                <button type="button" @click="nextPage" :disabled="page >= totalPages"
+                                        class="tap-44 paper-page-button">
+                                    <span x-text="t('Selanjutnya','Next')"></span><i class="fas fa-chevron-right" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </nav>
                     </div>
                 </template>
             </div>
@@ -2403,7 +2432,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 </button>
                             </div>
                             <!-- Text mode -->
-                            <div x-show="(essayMode[i]||'text')==='text'" x-data="window.SGEssayKeyboard.state()">
+                            <div x-show="(essayMode[i]||'text')==='text'" x-data="window.SGEssayKeyboard.state()"
+                                 x-effect="setAnswerInputLanguage(answerKeyboardPreset)">
                                 <div class="flex items-center gap-2 mb-2">
                                     <span class="text-xs font-extrabold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
                                         <i class="fas fa-align-left mr-0.5"></i><span x-text="t('Jawaban Teks','Text answer')"></span>
@@ -2596,7 +2626,8 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                 </button>
                             </div>
                             <!-- Text mode -->
-                            <div x-show="(essayMode[i]||'canvas')==='text'" x-data="window.SGEssayKeyboard.state()">
+                            <div x-show="(essayMode[i]||'canvas')==='text'" x-data="window.SGEssayKeyboard.state()"
+                                 x-effect="setAnswerInputLanguage(answerKeyboardPreset)">
                                 <div class="flex items-center gap-2 mb-2">
                                     <span class="text-xs font-extrabold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
                                         <i class="fas fa-align-left mr-0.5"></i><span x-text="t('Jawaban Teks','Text answer')"></span>
@@ -3488,10 +3519,10 @@ function examApp(duration, totalQ) {
         submitDraftStored: false,
         submitAnswers: null,
         showExamAgreement: (function() { try { return !localStorage.getItem(sgLS('sg_agreed_')); } catch(e) { return true; } })(),
+        answerKeyboardPreset: '',
         agreed: false,
         examRules: {{ (exam.get('exam_rules') or '') | tojson | safe }},
-        // Drafting instruments folded behind one button on a phone (see the
-        // .math-tools rule in the head block).
+        // Secondary paper tools are closed by default on every device.
         showMathTools: false,
         // Calculator — Scientific (standar matematika/fisika)
         showCalculator: false,
