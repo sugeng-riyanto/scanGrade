@@ -2,18 +2,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.scanmeet_recording_links import can_edit, drive_video_url
+from app.services.scanmeet_recording_links import can_edit, drive_material_url, material_label
 
 DRIVE = "https://drive.google.com/file/d/SyntheticVideo_A1/view"
 
 
 @pytest.mark.parametrize("suffix", ["", "?usp=sharing", "?usp=drive_link"])
 def test_normalizes_google_drive_file_link(suffix):
-    assert drive_video_url(DRIVE + suffix) == DRIVE
+    assert drive_material_url(DRIVE + suffix) == DRIVE
 
 
 def test_preserves_only_drive_resource_key():
-    assert drive_video_url(DRIVE + "?usp=sharing&resourcekey=0-abc") == DRIVE + "?resourcekey=0-abc"
+    assert drive_material_url(DRIVE + "?usp=sharing&resourcekey=0-abc") == DRIVE + "?resourcekey=0-abc"
 
 
 @pytest.mark.parametrize("value", [
@@ -21,14 +21,17 @@ def test_preserves_only_drive_resource_key():
     "https://drive.google.com.example/file/d/SyntheticVideo_A1/view",
     "https://drive.google.com:443/file/d/SyntheticVideo_A1/view",
     "https://drive.google.com@example.test/file/d/SyntheticVideo_A1/view",
-    "https://drive.google.com/drive/folders/SyntheticVideo_A1",
+    "https://drive.google.com/drive/folders/SyntheticFolder_A/anything",
+    "https://drive.google.com/drive/u/001/folders/SyntheticFolder_A",
+    "https://drive.google.com/drive/folders/%2e%2e",
+    "https://drive.google.com/drive/folders/SyntheticFolder_A#",
     DRIVE.replace("SyntheticVideo_A1", "%2fSyntheticVideo_A1"),
     DRIVE + "#fragment", DRIVE + "?redirect=https://example.test", DRIVE + "\n",
     DRIVE + "?resourcekey=a&resourcekey=b",
 ])
 def test_rejects_non_file_and_unsafe_link_forms(value):
     with pytest.raises(ValueError):
-        drive_video_url(value)
+        drive_material_url(value)
 
 
 def test_current_cohost_can_only_manage_own_private_record_host_any():
@@ -91,7 +94,7 @@ def test_post_meeting_link_visibility_confirmation_revocation(recordings):
     sign_in(PUPIL)
     assert DRIVE.encode() in client.get(PATH).data
     assert save(client, revision=current["revision"]).status_code == 403
-    assert b"Tautan rekaman" in client.get("/scanmeet/rooms").data
+    assert b"Materi pascarapat" in client.get("/scanmeet/rooms").data
     db.rows["profiles"][1]["class_id"] = OTHER_CLASS
     assert client.get(PATH).status_code == 404
 
@@ -158,3 +161,38 @@ def test_delete_revokes_scanmeet_public_link(recordings, monkeypatch):
     assert not db.rows["scanmeet_recording_links"]
     assert guest.get(public_url).status_code == 404
     assert events[-1] == ("delete", {"old_data": {"visibility": "public"}, "new_data": None})
+
+FOLDER = "https://drive.google.com/drive/folders/SyntheticFolder_A"
+
+
+@pytest.mark.parametrize("value", [
+    FOLDER,
+    FOLDER + "/?usp=sharing",
+    FOLDER.replace("/drive/folders/", "/drive/u/3/folders/"),
+])
+def test_normalizes_folder_link_and_labels_without_identifying_file_type(value):
+    assert drive_material_url(value + ("&" if "?" in value else "?") + "resourcekey=0-abc") == FOLDER + "?resourcekey=0-abc"
+    assert material_label(FOLDER) == "folder"
+    assert material_label(DRIVE) == "file"
+
+
+def test_folder_public_replacement_requires_confirmation_and_rotates_old_link(recordings):
+    app, client, db, sign_in, _ = recordings
+    app.config["SCANMEET_RECORDING_LINKS_ENABLED"] = True
+    db.rows["scanmeet_class_rooms"][0].update(status="ended", ended_at="2026-12-05T00:00:00+00:00")
+    sign_in(HOST)
+    assert save(client, visibility="public", confirm_public="yes").status_code == 303
+    row = db.rows["scanmeet_recording_links"][0]
+    old_public_url = "/scanmeet/recordings/public/" + row["public_id"]
+    guest = app.test_client()
+    assert b"Buka file di Google Drive" in guest.get(old_public_url).data
+    change = dict(revision=row["revision"], visibility="public", drive_url=FOLDER + "?usp=sharing")
+    assert save(client, **change).status_code == 400
+    assert save(client, confirm_public="yes", **change).status_code == 303
+    assert row["drive_url"] == FOLDER
+    assert guest.get(old_public_url).status_code == 404
+    assert b"Buka folder di Google Drive" in client.get(PATH).data
+    new_public_url = "/scanmeet/recordings/public/" + row["public_id"]
+    assert b"Buka folder di Google Drive" in guest.get(new_public_url).data
+    assert save(client, revision=row["revision"], visibility="private", drive_url=FOLDER).status_code == 303
+    assert guest.get(new_public_url).status_code == 404

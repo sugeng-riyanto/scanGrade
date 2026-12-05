@@ -8,7 +8,7 @@ from postgrest.exceptions import APIError
 
 from app.routes import scanmeet_rooms as rooms
 from app.services.audit_service import log_activity
-from app.services.scanmeet_recording_links import can_edit, drive_video_url
+from app.services.scanmeet_recording_links import can_edit, drive_material_url, material_label
 from app.utils.auth import get_supabase, login_required
 from app.utils.csrf import csrf_required
 
@@ -63,7 +63,7 @@ def _context(room_id):
 def data_unavailable(_exc):
     # A database exception can contain the rejected row and private Drive link.
     current_app.logger.warning("ScanMeet recording link database operation unavailable")
-    return "Tautan rekaman belum dapat dimuat. Coba lagi.", 503
+    return "Materi pascarapat belum dapat dimuat. Coba lagi.", 503
 
 
 @recordings_bp.after_request
@@ -93,6 +93,7 @@ def index():
 
 def _screen(room, role, actor, row, error="", status=200):
     return render_template("scanmeet/recording_links.html", room=room, record=row,
+                           material_kind=material_label(row["drive_url"]) if row else None,
                            edit=can_edit(role, actor.id, row), host=(role == "host"), error=error), status
 
 
@@ -131,9 +132,9 @@ def mutate(room_id):
             if form.get("confirm_public") != "yes":
                 return _screen(room, role, actor, row, "Konfirmasi akses publik sebelum menyimpan.", 400)
         try:
-            link = drive_video_url(form.get("drive_url", "").strip())
+            link = drive_material_url(form.get("drive_url", "").strip())
         except ValueError:
-            return _screen(room, role, actor, row, "Masukkan tautan file Google Drive yang valid.", 400)
+            return _screen(room, role, actor, row, "Masukkan tautan file atau folder Google Drive yang valid.", 400)
         public_id = None
         if visibility == "public":
             public_id = (row["public_id"] if row and row["drive_url"] == link and row["public_id"]
@@ -172,4 +173,5 @@ def public(public_id):
     if not rooms._enabled_school(db, room["school_id"]):
         abort(404)
     # Intentionally expose neither school, meeting title, room ID, nor uploader.
-    return render_template("scanmeet/recording_public.html", drive_url=row["drive_url"])
+    return render_template("scanmeet/recording_public.html", drive_url=row["drive_url"],
+                           material_kind=material_label(row["drive_url"]))
