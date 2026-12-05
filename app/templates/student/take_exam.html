@@ -1662,7 +1662,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                     <button type="button" class="tap-44" @click="deleteGraph(i)" x-text="t('Hapus grafik','Delete graph')"></button>
                                 </div>
                                 <p role="status" x-show="graphObjectError"
-                                   x-text="t('Grafik tidak dapat diedit sekarang. Periksa batas tiga grafik per halaman atau muat ulang.','This graph cannot be edited now. Check the three-per-page limit or reload.')"></p>
+                                   x-text="t('Grafik tidak dapat diedit sekarang. Batasnya tiga per halaman dan delapan per ujian. Coba lagi jika gambar sedang dimuat.','This graph cannot be edited now. You can use three per page and eight per exam. Try again if images are still loading.')"></p>
                             </div>
                         </div>
                         <nav class="paper-page-bar border-b border-stone-100" x-show="pages.length > 0"
@@ -5591,6 +5591,10 @@ function examApp(duration, totalQ) {
             delete this.canvasRestoring[i];
             if (!d?.ctx) return;
             d.ctx.clearRect(0, 0, d.el.width, d.el.height);
+            const graphs = this.graphObjects(i, p);
+            if (graphs.length && window.SGGraphObjects) {
+                window.SGGraphObjects.load(graphs).then(() => this.refreshGraphCanvas(i, p));
+            }
             if (!saved) return;
             this.canvasRestoring[i] = p;
             const img = new Image();
@@ -6712,6 +6716,7 @@ function examApp(duration, totalQ) {
                     const restorePages = (pages) => {
                         if (!pages) return;
                         Object.entries(pages).forEach(([p, pageData]) => {
+                            if (!pageData || typeof pageData !== 'object') return;
                             const pIdx = parseInt(p);
                             if (pageData.textBoxes) {
                                 if (!this.textBoxes[i]) this.textBoxes[i] = {};
@@ -6729,7 +6734,11 @@ function examApp(duration, totalQ) {
                             if (ink) (this.canvasData[i] ||= {})[pIdx] = ink;
                             (this.hasDrawn[i] ||= {})[pIdx] = !!ink;
                         });
-                        if (Object.keys(pages).length > 0) this.answered[i] = true;
+                        if (Object.values(pages).some(pageData => pageData &&
+                                (!Array.isArray(pageData.graph_objects) || pageData.graph_objects.length ||
+                                    pageData.canvas || pageData.textBoxes?.some(box => box.text?.trim())))) {
+                            this.answered[i] = true;
+                        }
                     };
                     const kind = sgKind(q.type);
                     if (kind === 'essay') {
@@ -7211,6 +7220,12 @@ function examApp(duration, totalQ) {
             const png = objects.length ? tools.flatten(ink, objects) : null;
             if (objects.length && !png) { this.graphObjectError = true; return false; }
             const current = this.graphObjects(i, p);
+            const acrossPages = Object.values(this.graphLayers).flatMap(pages => Object.values(pages))
+                .reduce((count, page) => count + page.length, 0);
+            if (objects.length > tools.MAX_PER_PAGE || acrossPages - current.length + objects.length > tools.MAX_PER_ATTEMPT) {
+                this.graphObjectError = true;
+                return false;
+            }
             if (historyMode === 'record' && !tools.record(this.graphHistory(i), current, objects)) return false;
             (this.graphLayers[i] ||= {})[p] = objects;
             (this.graphComposite[i] ||= {})[p] = png;
@@ -7248,11 +7263,18 @@ function examApp(duration, totalQ) {
             const o = this.selectedGraph(i);
             if (o && this.commitGraph(i, this.graphObjects(i).filter(x => x.id !== o.id))) this.graphSelection = null;
         },
-        stepGraph(i, direction) {
-            if (!this.graphPaperActive(i)) return;
+        async stepGraph(i, direction) {
+            if (!this.graphPaperActive(i) || !['undo', 'redo'].includes(direction)) return;
             const tools = window.SGGraphObjects;
             const history = this.graphHistory(i);
+            const candidate = history[direction].at(-1);
             const current = this.graphObjects(i);
+            const page = this.page;
+            if (!candidate) return;
+            const loaded = await tools.load(candidate);
+            if (!this.graphPaperActive(i) || page !== this.page || history[direction].at(-1) !== candidate
+                    || current !== this.graphObjects(i)) return;
+            if (loaded.some(ok => !ok)) { this.graphObjectError = true; return; }
             const inverse = direction === 'undo' ? 'redo' : 'undo';
             const next = tools.step(history, current, direction);
             if (!next) return;

@@ -5,7 +5,7 @@ const {JSDOM} = require('jsdom');
 const html = fs.readFileSync('app/templates/student/take_exam.html', 'utf8');
 const source = fs.readFileSync('app/static/js/exam-graph-objects.js', 'utf8');
 const {window: w} = new JSDOM('<div id="ec-area-0"><button id="selection"></button></div>',
-    {runScripts: 'outside-only', pretendToBeVisual: true});
+    {runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://synthetic.invalid'});
 const doc = w.document;
 const jpeg = 'data:image/jpeg;base64,/9j/QA==';
 const png = 'data:image/png;base64,AAAA';
@@ -21,7 +21,10 @@ w.eval(source);
 
 const graphMethods = html.slice(html.indexOf('        graphObjects(i,'), html.indexOf('        graphZoom(factor)'));
 const answerMethods = html.slice(html.indexOf('        getAnswersLight(includeAllGraphPages'), html.indexOf('        syncToServer()'));
-const methods = w.eval('({' + graphMethods + answerMethods + '})');
+const recoveryMethods = html.slice(html.indexOf('        loadDraft()'), html.indexOf('        getAnswers()'));
+const methods = w.eval('({' + graphMethods + answerMethods + recoveryMethods + '})');
+w.sgLS = prefix => prefix + 'synthetic_exam__pupil';
+w.sgSetDraftRev = () => {};
 let saves = 0, writes = 0;
 const raster = doc.createElement('canvas');
 raster.width = 800;
@@ -73,9 +76,9 @@ function key(value) {
     assert.equal(first().y, .255);
     active.scaleGraph(0, 1.1);
     assert.ok(first().w > original.w);
-    active.stepGraph(0, 'undo');
+    await active.stepGraph(0, 'undo');
     assert.equal(first().w, original.w);
-    active.stepGraph(0, 'redo');
+    await active.stepGraph(0, 'redo');
     assert.ok(first().w > original.w);
 
     const draft = active.getAnswersLight()[1].pages[0];
@@ -102,8 +105,19 @@ function key(value) {
     assert.equal(cleared.graph_objects.length, 0);
     assert.equal(cleared.canvas, png, 'deleting a graph leaves separate ink');
     assert.equal(active.answered[0], true);
-    active.stepGraph(0, 'undo');
+    await active.stepGraph(0, 'undo');
     assert.equal(first().id, original.id);
     assert.ok(saves >= 7 && writes >= 7);
+    const savedAnswer = active.getAnswersWithCanvas();
+    w.SG_RECOVERY_ANSWERS = savedAnswer;
+    active.canvasData = {};
+    active.graphComposite = {};
+    active.graphLayers = {};
+    active.graphHistories = {};
+    active.loadDraft();
+    assert.equal(active.graphObjects(0)[0].id, original.id);
+    assert.equal(active.canvasData[0][0], png, 'recovered pen bitmap remains separate');
+    assert.equal(active.graphComposite[0][0], png, 'legacy teacher composite recovered');
+    assert.equal(active.graphHistory(0).undo.length, 0, 'undo history stays local to a browser session');
     console.log('Graph layer canvas entry points and persisted answer payload passed');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => w.close());
