@@ -203,26 +203,25 @@
         </form>
         {% endif %}
         {% if papers %}
-        <nav data-pupil-navigation hidden aria-label="{{ 'Navigasi murid' if server_id else 'Pupil navigation' }}" :aria-label="t('Navigasi murid','Pupil navigation')" class="fixed sg-layer-float border rounded-xl p-2 bg-white dark:bg-stone-900 shadow-lg"
-             style="bottom:max(0.5rem, env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:min(42rem, calc(100% - 1rem))">
-            <div class="flex flex-wrap gap-2 items-center">
-                <button type="button" data-pupil-prev class="tap-44 border rounded px-2" x-text="t('Sebelumnya','Previous')"></button>
-                <label class="flex-1 text-sm">
-                    <span class="sr-only" x-text="t('Pilih murid','Choose pupil')"></span>
+        <nav data-pupil-navigation hidden aria-label="{{ 'Navigasi murid' if server_id else 'Pupil navigation' }}" :aria-label="t('Navigasi murid','Pupil navigation')" class="sg-pupil-dock">
+            <div class="sg-pupil-dock-controls">
+                <button type="button" data-pupil-prev class="tap-44 border rounded px-2" x-text="t('Sebelumnya','Previous')">{{ 'Sebelumnya' if server_id else 'Previous' }}</button>
+                <label class="sg-pupil-dock-picker text-sm">
+                    <span class="sr-only" x-text="t('Pilih murid','Choose pupil')">{{ 'Pilih murid' if server_id else 'Choose pupil' }}</span>
                     <select data-pupil-select class="tap-44 w-full border rounded px-2">
                         {% for pupil in papers %}
                         <option value="{{ pupil.id }}">{{ loop.index }}/{{ papers|length }} · {{ (pupil.profiles or {}).full_name or '—' }}</option>
                         {% endfor %}
                     </select>
                 </label>
-                <button type="button" data-pupil-next class="tap-44 border rounded px-2" x-text="t('Berikutnya','Next')"></button>
+                <button type="button" data-pupil-next class="tap-44 border rounded px-2" x-text="t('Berikutnya','Next')">{{ 'Berikutnya' if server_id else 'Next' }}</button>
                 <button type="button" data-pupil-save class="tap-44 bg-primary-600 rounded px-3 text-white font-bold"
-                        x-text="t('Simpan','Save')"></button>
+                        x-text="t('Simpan','Save')">{{ 'Simpan' if server_id else 'Save' }}</button>
             </div>
-            <p data-pupil-save-status class="text-sm"></p>
+            <p data-pupil-save-status class="text-sm" role="status"></p>
         </nav>
         {% endif %}
-        <div data-pupil-list class="pb-28">
+        <div data-pupil-list>
         {% for paper in papers %}
         {% set next_paper = loop.nextitem if not loop.last else none %}
         <article id="paper-{{ paper.id }}" data-pupil-card class="border-t pt-3 space-y-2" style="scroll-margin-top: 5rem">
