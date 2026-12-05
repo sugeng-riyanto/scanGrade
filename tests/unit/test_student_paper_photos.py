@@ -128,6 +128,9 @@ def test_result_image_endpoint_checks_scope_and_prevents_cache(monkeypatch):
         assert client.get(url).status_code == 404
         assert opened == []
         app.config["STUDENT_PAPER_PHOTOS_PREVIEW"] = True
+        assert client.get(url).status_code == 404
+        assert opened == []
+        app.config["STUDENT_PAPER_PHOTOS_PREVIEW_SCHOOLS"] = {"school-1"}
         response = client.get(url)
         assert response.status_code == 200
         assert response.headers["Cache-Control"] == "private, no-store"

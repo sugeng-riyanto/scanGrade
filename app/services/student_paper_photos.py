@@ -8,11 +8,20 @@ from hashlib import sha256
 from io import BytesIO
 import re
 
+from flask import current_app
 from PIL import Image, ImageOps
 
 from app.services import paper_answer_images
 from app.services.essay_exchange import mapping
 from app.utils.exam_access import result_released
+
+
+def preview_enabled(school_id):
+    """Require both the staging feature toggle and an explicit school allowlist."""
+    schools = current_app.config.get("STUDENT_PAPER_PHOTOS_PREVIEW_SCHOOLS", ())
+    return (current_app.config.get("STUDENT_PAPER_PHOTOS_PREVIEW") is True
+            and school_id is not None and isinstance(schools, (tuple, list, set, frozenset))
+            and str(school_id) in schools)
 
 
 @dataclass(frozen=True)

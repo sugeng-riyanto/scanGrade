@@ -1597,12 +1597,14 @@ def result_detail(submission_id):
 
     student_name = g.user_name or g.user_email or ""
     answer_photos = []
-    if current_app.config.get("STUDENT_PAPER_PHOTOS_PREVIEW") is True:
-        from app.services.student_paper_photos import available_photos
+    if released and current_app.config.get("STUDENT_PAPER_PHOTOS_PREVIEW") is True:
+        from app.services.student_paper_photos import available_photos, preview_enabled
 
-        answer_photos = available_photos(submission, viewer_id=g.user_id,
-                                         viewer_role=g.get("user_role"),
-                                         viewer_school_id=g.get("user_school_id"))
+        if preview_enabled(g.get("user_school_id")):
+            answer_photos = available_photos(
+                submission, viewer_id=g.user_id, viewer_role=g.get("user_role"),
+                viewer_school_id=g.get("user_school_id"),
+            )
     response = make_response(render_template(
         "student/result_detail.html", submission=submission, student_name=student_name,
         released=released, penalty_summary=penalty_summary, answer_photos=answer_photos,
@@ -1618,10 +1620,9 @@ def result_paper_photo(submission_id, asset_id):
     """Resolve the opaque selector against this student's current result."""
     from flask import send_file
     from app.services import paper_answer_images
-    from app.services.student_paper_photos import find_photo, pupil_image
+    from app.services.student_paper_photos import find_photo, preview_enabled, pupil_image
 
-    if (current_app.config.get("STUDENT_PAPER_PHOTOS_PREVIEW") is not True
-            or g.get("user_role") != "murid" or not g.get("user_school_id")):
+    if g.get("user_role") != "murid" or not preview_enabled(g.get("user_school_id")):
         abort(404)
     supabase = get_supabase()
     try:
