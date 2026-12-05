@@ -1,8 +1,8 @@
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
-function form(id, count, next) {
-    return `<article id="paper-${id}" data-pupil-card><form action="/upload" data-photo-queue data-saved-count="${count}">
+function form(id, count, next, limit) {
+    return `<article id="paper-${id}" data-pupil-card><form action="/upload" data-photo-queue data-saved-count="${count}" ${limit ? `data-photo-max-bytes="${limit}"` : ''}>
       <input name="submission_id" value="${id}"><input type="file" data-photo-picker name="photos" capture="environment">
       <input type="file" data-photo-picker name="photos" multiple><ol data-photo-pending hidden></ol>
       <p data-photo-selection-status></p><p data-photo-saved><span data-photo-saved-number>${count}</span> / 6 <span data-photo-i18n>saved</span></p><p data-file-status></p>
@@ -10,7 +10,7 @@ function form(id, count, next) {
       <button name="photo_action" value="upload">Upload</button>
       ${next ? `<button hidden name="photo_action" value="upload" data-photo-next="paper-${next}">Save and next</button>` : ""}</form></article>`;
 }
-const {window: w} = new JSDOM(form('first', 2, 'second') + form('second', 0) + form('third', 0) + form('android', 0),
+const {window: w} = new JSDOM(form('first', 2, 'second') + form('second', 0) + form('third', 0) + form('android', 0, null, 8000000),
     {url: 'https://scan.example.invalid', runScripts: 'outside-only'});
 const posts = [], sentFiles = [];
 let seq = 0, reply = [422, {error: 'unsupported'}];
@@ -101,20 +101,24 @@ const submit = async (f, advance = false) => {
     await waitForPick(mobile);
     assert.deepEqual(names(mobile), ['from-camera.jpeg', 'extensionless.png', 'wrong.webp']);
     assert.equal(mobile.dataset.savedCount, '0');
-    pick(mobile, 1, ['large.jpg', 'image/jpeg', new Uint8Array(4 * 1024 * 1024 + 1)],
+    const overFormerLimit = Buffer.alloc(5_100_000);
+    jpg.copy(overFormerLimit);
+    pick(mobile, 1, ['five-megabyte.jpg', 'image/jpeg', overFormerLimit],
+        ['large.jpg', 'image/jpeg', new Uint8Array(8_000_001)],
         ['actual.heic', 'image/heic', Uint8Array.of(0, 0, 0, 24, 102, 116, 121, 112, 104, 101, 105, 99)],
         ['fake.jpg', 'image/jpeg', 'this extension and MIME are lies'], ['empty.jpg', 'image/jpeg', '']);
     await waitForPick(mobile);
     const warning = mobile.querySelector('[data-photo-selection-status]').textContent;
-    assert.match(warning, /large\.jpg: The photo exceeds 4 MB/);
+    assert.match(warning, /large\.jpg: The photo exceeds 8 MB/);
     assert.match(warning, /actual\.heic: Unsupported photo format/);
     assert.match(warning, /fake\.jpg: Unsupported photo format/);
     assert.match(warning, /empty\.jpg: The photo file is empty/);
-    assert.deepEqual(names(mobile), ['from-camera.jpeg', 'extensionless.png', 'wrong.webp']);
-    reply = [200, {saved: 3, total: 3}];
+    assert.deepEqual(names(mobile), ['from-camera.jpeg', 'extensionless.png', 'wrong.webp', 'five-megabyte.jpg']);
+    reply = [200, {saved: 4, total: 4}];
     await submit(mobile);
-    assert.equal(mobile.dataset.savedCount, '3');
-    assert.deepEqual(sentFiles.at(-1).map(f => f.type), ['image/jpeg', 'image/png', 'image/webp']);
+    assert.equal(mobile.dataset.savedCount, '4');
+    assert.deepEqual(sentFiles.at(-1).map(f => f.type), ['image/jpeg', 'image/png', 'image/webp', 'image/jpeg']);
+    assert.equal(sentFiles.at(-1)[3].size, overFormerLimit.length);
     const savedBytes = await new Promise((resolve, reject) => {
         const reader = new w.FileReader();
         reader.onload = () => resolve([...new Uint8Array(reader.result)]);
@@ -128,6 +132,6 @@ const submit = async (f, advance = false) => {
     assert.match(mobile.querySelector('[data-photo-selection-status]').textContent,
         /unreadable\.jpg: The photo file could not be read/);
     assert.deepEqual(names(mobile), []);
-    assert.equal(mobile.dataset.savedCount, '3');
+    assert.equal(mobile.dataset.savedCount, '4');
     console.log('Photo queue regression passed');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => w.close());
