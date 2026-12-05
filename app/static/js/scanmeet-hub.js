@@ -2,6 +2,15 @@
     'use strict';
     const hub = document.querySelector('[data-scanmeet-hub]');
     if (!hub) return;
+    const create = hub.querySelector('#scanmeet-create');
+    for (const opener of hub.querySelectorAll('[data-smh-open-create]')) {
+        opener.addEventListener('click', () => {
+            if (create) {
+                create.open = true;
+                requestAnimationFrame(() => create.querySelector('summary').focus({preventScroll: true}));
+            }
+        });
+    }
     for (const invite of hub.querySelectorAll('[data-scanmeet-invite]')) {
         const note = invite.querySelector('[data-invite-note]');
         const output = invite.querySelector('[data-invite-text]');
