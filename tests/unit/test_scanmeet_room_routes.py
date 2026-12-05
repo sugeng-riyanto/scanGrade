@@ -541,3 +541,26 @@ def test_scanmeet_landing_opens_hub_only_for_enabled_school(browser, monkeypatch
     db.rows["scanmeet_school_entitlements"][0]["class_mode_enabled"] = False
     assert client.get("/scanmeet").status_code == 200
     assert client.get("/scanmeet/rooms").status_code == 404
+
+
+def test_hub_prioritizes_current_meeting_and_keeps_scheduling_role_scoped(browser):
+    _app, client, db, sign_in = browser
+    sign_in(HOST)
+    planned = db.rows["scanmeet_class_rooms"][0]
+    page = client.get("/scanmeet/rooms").data
+    assert b'<strong class="smh-featured-title">Private synthetic class</strong>' in page
+    assert b'<details class="smh-panel smh-create" id="scanmeet-create">' in page
+    db.rows["scanmeet_class_rooms"].append({
+        **planned, "id": str(uuid4()), "title": "Now teaching", "status": "active",
+        "scheduled_at": (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat(),
+    })
+    page = client.get("/scanmeet/rooms").data
+    assert b'<strong class="smh-featured-title">Now teaching</strong>' in page
+    assert page.split(b"<tbody>", 1)[1].count(b"<tr>") == 2
+    db.rows["scanmeet_class_rooms"].clear()
+    assert b"data-smh-open-create" in client.get("/scanmeet/rooms").data
+    sign_in(PUPIL)
+    page = client.get("/scanmeet/rooms?join_error=format").data
+    assert b'id="scanmeet-create"' not in page
+    assert b'class="smh-empty"' in page and b'class="smh-button smh-primary"' in page
+    assert b'aria-invalid="true" autofocus' in page and b'role="alert"' in page
