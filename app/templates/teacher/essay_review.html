@@ -255,10 +255,29 @@
                         <input type="hidden" name="class_id" value="{{ selected.id }}">
                         <input type="hidden" name="submission_id" value="{{ paper.id }}">
                         <input type="hidden" name="question" value="{{ question }}">
+                        <input type="hidden" name="photo_scope_revision" value="{{ entry.photo_scope_revision|default('') }}">
                         <div class="sg-photo-heading">
-                            <h4><span x-text="t({{ ('Foto untuk soal ini' if question else 'Halaman jawaban murid')|tojson|forceescape }}, {{ ('Photos for this question' if question else 'Pupil’s answer pages')|tojson|forceescape }})">{{ 'Foto untuk soal ini' if question else 'Halaman jawaban murid' }}</span> · {{ (paper.profiles or {}).full_name or '—' }}</h4>
-                            <span class="sg-photo-count" data-photo-saved>{{ entry.photos|default([])|length }} / 6 <span x-text="t('tersimpan','saved')">tersimpan</span></span>
+                            <h4><span x-text="t({{ ('Foto untuk soal ini' if question else 'Foto lembar utuh')|tojson|forceescape }}, {{ ('Photos for this question' if question else 'Full-paper photos')|tojson|forceescape }})">{{ 'Foto untuk soal ini' if question else 'Foto lembar utuh' }}</span> · {{ (paper.profiles or {}).full_name or '—' }}</h4>
+                            <span class="sg-photo-count" data-photo-saved><span data-photo-saved-number>{{ entry.photos|default([])|length }}</span> / 6 <span x-text="t('tersimpan','saved')">tersimpan</span></span>
                         </div>
+                        <p class="sg-photo-help" x-text="t('Penghitung hanya untuk bagian ini. Foto baru dihitung setelah disimpan.','The count is for this section only. New photos count after saving.')">{{ 'Penghitung hanya untuk bagian ini. Foto baru dihitung setelah disimpan.' if server_id else 'The count is for this section only. New photos count after saving.' }}</p>
+                        {% if entry.other_photo_scopes|default([]) %}
+                        <details class="sg-photo-options">
+                            <summary class="tap-44" x-text="t('Ada foto tersimpan di bagian lain','Saved photos in other sections')">{{ 'Ada foto tersimpan di bagian lain' if server_id else 'Saved photos in other sections' }}</summary>
+                            <ul class="flex flex-wrap gap-2">
+                                {% for scope in entry.other_photo_scopes %}
+                                <li><a class="tap-44 inline-flex items-center underline"
+                                        href="{{ url_for('teacher.essay_review', exam_id=exam.id, class_id=selected.id, question=scope.question, _anchor='paper-' ~ paper.id) }}">
+                                    {% if scope.number is none %}
+                                    <span x-text="t('Lembar utuh','Full paper')">{{ 'Lembar utuh' if server_id else 'Full paper' }}</span>
+                                    {% else %}
+                                    <span x-text="t('Soal','Question')">{{ 'Soal' if server_id else 'Question' }}</span>&nbsp;{{ scope.number }}
+                                    {% endif %}&nbsp;({{ scope.count }})
+                                </a></li>
+                                {% endfor %}
+                            </ul>
+                        </details>
+                        {% endif %}
                         <p class="sg-photo-help" x-text="t('Foto satu lembar, lalu ketuk Ambil foto lagi untuk lembar berikutnya.','Take one photo, then tap Take photo again for the next page.')">{{ 'Foto satu lembar, lalu ketuk Ambil foto lagi untuk lembar berikutnya.' if server_id else 'Take one photo, then tap Take photo again for the next page.' }}</p>
                         <div class="sg-photo-pickers">
                             <label class="sg-photo-picker sg-photo-camera">
@@ -281,6 +300,8 @@
                             <p class="sg-photo-help" x-text="t('Ubah jika bahasa di lembar berbeda dari bahasa mata pelajaran. Hanya berlaku untuk foto baru.','Change this if the paper uses a different language from the exam subject. Applies to new photos only.')"></p>
                         </details>
                         {{ file_status() }}
+                        <button type="button" data-photo-refresh hidden class="tap-44 border rounded px-3"
+                                x-text="t('Muat ulang untuk kelola foto baru','Reload to manage new photos')">{{ 'Muat ulang untuk kelola foto baru' if server_id else 'Reload to manage new photos' }}</button>
                         <div class="sg-photo-actions">
                             {% if next_paper and not question %}
                             <button hidden type="submit" name="photo_action" value="upload" data-photo-next="paper-{{ next_paper.id }}"
