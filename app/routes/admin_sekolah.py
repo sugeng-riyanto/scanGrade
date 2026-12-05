@@ -43,6 +43,7 @@ from app.services import enrollment
 from app.services import academic_year
 from app.services import identity_names
 from app.services import subject_levels as sl_service
+from app.services import subject_participation
 from app.services import subject_kkm as kkm_service
 from app.services import grade_weighting
 from app.services import assessment_periods
@@ -2047,18 +2048,51 @@ def admin_subject_mapping(subject_id):
     return jsonify({"success": True, **result})
 
 
-@admin_sekolah_bp.route("/subjects/<subject_id>/classes/<class_id>/roster")
+@admin_sekolah_bp.route("/subjects/<subject_id>/classes/<class_id>/roster", methods=["GET", "POST"])
 @admin_sekolah_required
+@subscription_write_required
 @require_school_access("subjects", "subject_id")
 def admin_subject_class_roster(subject_id, class_id):
-    """The pupils of one class and the track each is on in this subject."""
+    """Actual participation is independent of a pupil's basic/advanced track."""
     sid = _school_id()
-    supabase = get_supabase()
-    year = ta_service.active_school_year(supabase, sid)
-    roster = sl_service.roster_with_levels(supabase, sid, subject_id, class_id,
-                                           year_id=(year or {}).get("id"))
-    return jsonify({"subject_id": subject_id, "class_id": class_id,
-                    "students": roster, "levels": list(sl_service.LEVELS)})
+    db = get_supabase()
+    try:
+        owned = (db.table("classes").select("id").eq("id", class_id)
+                 .eq("school_id", sid).limit(1).execute().data or [])
+        if not owned:
+            return jsonify(error="Kelas tidak tersedia di sekolah ini."), 403
+        # The mapping screen offers a subject by default until the school
+        # explicitly turns that class off. Read the override directly so a
+        # database failure cannot be mistaken for an offered-by-default class.
+        offering = (db.table("class_subjects").select("is_active").eq("school_id", sid)
+                    .eq("subject_id", subject_id).eq("class_id", class_id)
+                    .limit(1).execute().data or [])
+        if any(row.get("is_active") is False for row in offering):
+            return jsonify(error="Kelas tidak menawarkan mapel ini."), 403
+        year = ta_service.active_school_year(db, sid) or {}
+        year_id = year.get("id")
+        roster = sl_service.roster_with_levels(db, sid, subject_id, class_id, year_id=year_id)
+        if request.method == "POST":
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict) or type(payload.get("included")) is not bool:
+                return jsonify(error="Pilihan murid tidak valid."), 400
+            student = str(payload.get("student_id") or "")
+            if student not in {str(r["student_id"]) for r in roster}:
+                return jsonify(error="Murid bukan anggota kelas ini."), 403
+            if not year_id or academic_year.write_refusal(db, year_id):
+                return jsonify(error="Tahun ajaran aktif tidak tersedia untuk diubah."), 409
+            included = subject_participation.set_participation(
+                db, sid, year_id, subject_id, class_id, student, payload["included"], g.user_id)
+            if included != payload["included"]:
+                return jsonify(error="Daftar berubah. Muat ulang dan coba lagi."), 409
+            return jsonify(success=True, included=included)
+        excluded = subject_participation.excluded_pairs(db, sid, year_id, subject_id, [class_id])
+    except Exception:
+        current_app.logger.exception("subject participation unavailable")
+        return jsonify(error="Daftar peserta mapel belum tersedia. Coba lagi."), 503
+    return jsonify(subject_id=subject_id, class_id=class_id, can_edit=bool(year_id),
+                   students=[{**row, "included": (str(class_id), str(row["student_id"])) not in excluded}
+                             for row in roster], levels=list(sl_service.LEVELS))
 
 
 # ─── KKM (Kriteria Ketuntasan Minimal) ────────────────────────

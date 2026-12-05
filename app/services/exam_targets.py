@@ -63,9 +63,9 @@ def roster_for_classes(supabase, school_id, class_ids, year_id=None) -> list[dic
         return []
 
     enrolled = _enrolled_roster(supabase, school_id, wanted, year_id)
-    if enrolled:
-        return enrolled
-    return _profile_roster(supabase, school_id, wanted)
+    enrolled_classes = {str(row["class_id"]) for row in enrolled}
+    missing = [cid for cid in wanted if cid not in enrolled_classes]
+    return enrolled + (_profile_roster(supabase, school_id, missing) if missing else [])
 
 
 def _enrolled_roster(supabase, school_id, class_ids, year_id) -> list[dict]:
@@ -116,7 +116,7 @@ def _names_for(supabase, student_ids) -> dict:
 
 # ── the target list ──────────────────────────────────────────────────────────
 
-def targets_for_exam(supabase, exam_id) -> dict:
+def targets_for_exam(supabase, exam_id, *, strict=False) -> dict:
     """``{student_id: row}`` for one paper's target list."""
     if not exam_id:
         return {}
@@ -125,6 +125,8 @@ def targets_for_exam(supabase, exam_id) -> dict:
                 .select("student_id, class_id, status, reason, set_at")
                 .eq("exam_id", exam_id).execute().data or [])
     except Exception:
+        if strict:
+            raise
         logger.debug("target read failed for %s", exam_id, exc_info=True)
         return {}
     return {str(r["student_id"]): r for r in rows if r.get("student_id")}
@@ -227,15 +229,13 @@ def apply_diff(supabase, exam_id, school_id, rows, set_by=None) -> int:
             payload, on_conflict="exam_id,student_id").execute()
     except Exception:
         logger.exception("could not write exam targets for %s", exam_id)
-        return 0
+        raise
     try:
         supabase.table("exams").update({"target_mode": "students"}) \
             .eq("id", exam_id).eq("school_id", school_id).execute()
     except Exception:
-        # The rows are the truth; the flag is the fast path. If the flag write
-        # fails the next access check still falls back to class mode — safe, just
-        # wider — and a later edit flips it. Never raise: the targets are saved.
         logger.warning("could not set target_mode for exam %s", exam_id, exc_info=True)
+        raise
     return len(payload)
 
 
@@ -304,7 +304,13 @@ def sync_from_form(supabase, exam_id, school_id, class_ids, form, *, set_by=None
                 "skipped": True}
 
     roster = roster_for_classes(supabase, school_id, class_ids, year_id)
+    observed = form.get("target_roster_students")
+    if observed is not None and set(filter(None, observed.split(","))) != {
+            str(row["student_id"]) for row in roster}:
+        raise ValueError("roster_changed")
     if not roster:
+        if observed is not None and form.get("action") == "publish":
+            raise ValueError("no_participants")
         # No roster to write — leave any previous list alone rather than wipe it
         # because a read failed.
         return {"roster": 0, "included": 0, "excluded": 0, "written": 0,
@@ -314,8 +320,10 @@ def sync_from_form(supabase, exam_id, school_id, class_ids, form, *, set_by=None
     roster_ids = [str(e["student_id"]) for e in roster]
     included &= set(roster_ids)
     excluded = [sid for sid in roster_ids if sid not in included]
-    existing = targets_for_exam(supabase, exam_id)
+    existing = targets_for_exam(supabase, exam_id, strict=True)
 
+    if form.get("action") == "publish" and observed is not None and not included:
+        raise ValueError("no_participants")
     if not excluded:
         # Everyone is on the paper. If it already had a list, keep it in step
         # (a pupil re-ticked after being unchecked returns to `included`); if it
@@ -325,6 +333,11 @@ def sync_from_form(supabase, exam_id, school_id, class_ids, form, *, set_by=None
                     "excluded": 0, "written": 0, "skipped": False}
 
     rows = plan_diff(roster, existing, included, reasons)
-    written = apply_diff(supabase, exam_id, school_id, rows, set_by=set_by)
+    if rows:
+        written = apply_diff(supabase, exam_id, school_id, rows, set_by=set_by)
+    else:
+        supabase.table("exams").update({"target_mode": "students"}).eq(
+            "id", exam_id).eq("school_id", school_id).execute()
+        written = 0
     return {"roster": len(roster), "included": len(included),
             "excluded": len(excluded), "written": written, "skipped": False}
