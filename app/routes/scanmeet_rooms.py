@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 from hmac import compare_digest
 from io import BytesIO
+import json
 import os
 import re
 from urllib.parse import unquote, urlsplit
@@ -45,6 +46,12 @@ def collaboration_enabled():
 
 def board_enabled():
     value = current_app.config.get("SCANMEET_BOARD_ENABLED", os.environ.get("SCANMEET_BOARD_ENABLED"))
+    return str(value).lower() in {"true", "yes", "on", "1"}
+
+
+def board_bitmap_enabled():
+    flag = "SCANMEET_BOARD_BITMAP_ENABLED"
+    value = current_app.config.get(flag, os.environ.get(flag))
     return str(value).lower() in {"true", "yes", "on", "1"}
 
 
@@ -310,7 +317,7 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
                            manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]),
                            media_available=available, can_connect=can_connect, collaborators=collaborators,
                            collaboration_on=can_connect and collaboration_enabled(),
-                           board_on=can_connect and board_enabled(),
+                           board_on=can_connect and board_enabled(), board_bitmap_on=board_bitmap_enabled(),
                            background_on=can_connect and background_enabled(),
                            media_moderation_on=(can_connect and media_moderation_enabled()
                                and actor.school_id == room["school_id"] and admission in {"host", "cohost"}),
@@ -698,6 +705,19 @@ def update_whiteboard(db, actor, room, admission, lobby, manage, room_id):
         return _room_json({"error": "invalid_board"}, 400)
     expected = raw["revision"]
     changed = {"revision": expected + 1, "strokes": strokes}
+    images = [shape for shape in strokes if shape["tool"] == "bitmap"]
+    if images:
+        if not board_bitmap_enabled():
+            # Rollback switch refuses new images but doesn't strand an existing board.
+            prior = _one(db.table(board.TABLE).select("strokes")
+                         .eq("room_id", str(room_id)).eq("revision", expected))
+            existing = [shape for shape in (prior or {}).get("strokes", []) if shape.get("tool") == "bitmap"]
+            for shape in images:
+                if shape not in existing:
+                    return _room_json({"error": "board_bitmap_disabled"}, 400)
+                existing.remove(shape)
+        if len(json.dumps(changed, separators=(",", ":"), ensure_ascii=False).encode("utf-8")) > board.SIZE_LIMIT - 48:
+            return _room_json({"error": "board_limit"}, 413)
     try:
         if expected == 0:
             db.table(board.TABLE).insert(dict(changed, room_id=str(room_id)), returning="minimal").execute()
@@ -708,7 +728,7 @@ def update_whiteboard(db, actor, room, admission, lobby, manage, room_id):
                 return _room_json({"error": "board_changed_or_closed"}, 409)
     except APIError as exc:
         return _board_conflict(exc)
-    return _room_json({"revision": expected + 1})
+    return _room_json(changed if images else {"revision": expected + 1})
 
 
 @rooms_bp.post("/<uuid:room_id>/whiteboard/publish")
