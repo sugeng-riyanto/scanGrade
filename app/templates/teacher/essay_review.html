@@ -248,8 +248,9 @@
                           action="{{ url_for('teacher.essay_review_photos', exam_id=exam.id) }}"
                           data-choose-photos data-photo-transfer data-photo-queue
                           data-saved-count="{{ entry.photos|default([])|length }}"
+                          data-photo-max-bytes="{{ photo_max_bytes|default(4194304) }}"
                           :data-missing="t('Pilih foto dari galeri atau ambil foto dulu.', 'Choose a photo or open the camera first.')"
-                          :data-too-large="t('Setiap foto maksimal 4 MB.', 'Each photo must be 4 MB or smaller.')"
+                          :data-too-large="t('Batas per foto:', 'Per-photo limit:') + ' {{ photo_max_mb|default(4) }} MB.'"
                           class="sg-photo-workbench mt-3">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="class_id" value="{{ selected.id }}">

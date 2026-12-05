@@ -3,7 +3,7 @@
     const show = window.sgEssayTransferStatus;
     if (!window.fetch || !window.FormData || !window.AbortController || !window.URL?.createObjectURL || !show) return;
     const t = (id, en) => window.sgT ? window.sgT(id, en) : id;
-    const maxBytes = 4 * 1024 * 1024;
+    const defaultMaxBytes = 4 * 1024 * 1024;
     function headerOf(file) {
         const first = file.slice(0, 16);
         if (typeof first.arrayBuffer === 'function') return first.arrayBuffer();
@@ -24,11 +24,15 @@
         }
         return null;
     }
-    async function prepare(file) {
+    async function prepare(file, maxBytes) {
         if (!file.size) return {error: t('File foto kosong. Ambil ulang atau pilih dari galeri.',
             'The photo file is empty. Retake it or choose from your gallery.')};
-        if (file.size > maxBytes) return {error: t('Foto melebihi 4 MB. Ambil ulang dengan resolusi lebih kecil atau pilih salinan maksimal 4 MB.',
-            'The photo exceeds 4 MB. Retake at a lower resolution or choose a copy up to 4 MB.')};
+        if (file.size > maxBytes) {
+            const limit = Math.round(maxBytes / 1_000_000) + ' MB';
+            return {error: t('Foto melebihi', 'The photo exceeds') + ' ' + limit + '. ' +
+                t('Ambil ulang dengan resolusi lebih kecil atau pilih salinan yang lebih kecil.',
+                  'Retake at a lower resolution or choose a smaller copy.')};
+        }
         let detected;
         try { detected = photoType(new Uint8Array(await headerOf(file))); }
         catch { return {error: t('File foto tidak dapat dibaca. Coba ambil ulang atau pilih lagi.',
@@ -66,6 +70,9 @@
         }
         const clear = form.querySelector('[name="photo_action"][value="clear"]');
         let saved = Number(form.dataset.savedCount);
+        const configuredMaxBytes = Number(form.dataset.photoMaxBytes);
+        const maxBytes = Number.isSafeInteger(configuredMaxBytes) && configuredMaxBytes > 0
+            ? configuredMaxBytes : defaultMaxBytes;
         if (pickers.length !== 2 || !list || !status || !selection || !badge || !upload || !Number.isInteger(saved) || saved < 0 || saved > 6) continue;
         const pages = [];
         let busy = false, unknown = false, checking = 0;
@@ -134,7 +141,7 @@
                         }
                         const label = (file.name || t('Foto', 'Photo')).slice(0, 100);
                         try {
-                            const result = await prepare(file);
+                            const result = await prepare(file, maxBytes);
                             if (result.error) reasons.push(label + ': ' + result.error);
                             else pages.push({file: result.file, url: URL.createObjectURL(result.file)});
                         } catch {

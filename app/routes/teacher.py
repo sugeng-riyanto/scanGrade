@@ -4612,6 +4612,7 @@ def essay_review(exam_id):
         candidates.sort(key=lambda row: row.get("full_name") or "")
     return render_template("teacher/essay_review.html", exam=exam, classes=classes,
                            selected=selected, papers=papers, indexes=indexes, context=context, candidates=candidates,
+                           photo_max_bytes=paper_answer_images.MAX_BYTES, photo_max_mb=paper_answer_images.MAX_MB,
                            question=request.args.get("question", ""),
                            essay_indexes=essay_exchange.questions(exam),
                            question_indexes=range(int(exam.get("total_questions") or 0)),

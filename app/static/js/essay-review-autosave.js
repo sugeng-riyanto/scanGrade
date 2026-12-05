@@ -118,17 +118,20 @@
     });
     for (const form of document.querySelectorAll('[data-choose-photos]')) {
         const message = form.querySelector('[data-photo-selection-status]');
+        const configuredMaxBytes = Number(form.dataset.photoMaxBytes);
+        const maxBytes = Number.isSafeInteger(configuredMaxBytes) && configuredMaxBytes > 0
+            ? configuredMaxBytes : 4 * 1024 * 1024;
         const files = () => [...form.querySelectorAll('input[type=file]')].flatMap(input => [...input.files]);
         form.addEventListener('change', () => {
             if (form.dataset.photoQueueReady) return;
-            message.textContent = files().some(file => file.size > 4 * 1024 * 1024)
+            message.textContent = files().some(file => file.size > maxBytes)
                 ? form.dataset.tooLarge : files().map(file => file.name).join(', ');
         });
         form.addEventListener('submit', event => {
             if (form.dataset.photoQueueReady) return;
             if (event.submitter?.value === 'clear') return;
             const uploads = files();
-            if (!uploads.length || uploads.some(file => file.size > 4 * 1024 * 1024)) {
+            if (!uploads.length || uploads.some(file => file.size > maxBytes)) {
                 event.preventDefault();
                 message.textContent = uploads.length ? form.dataset.tooLarge : form.dataset.missing;
                 form.querySelector('input[type=file]').focus();
