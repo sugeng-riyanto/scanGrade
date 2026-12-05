@@ -1,8 +1,11 @@
 """Private attendance for dedicated ScanMeet class rooms, never Exam Live."""
+import hashlib
+import re
+import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from flask import Blueprint, abort, current_app, g, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template, request, send_file, url_for
 from postgrest.exceptions import APIError
 
 from app.routes import scanmeet_rooms as rooms
@@ -22,6 +25,9 @@ SHARES_TABLE = "scanmeet_attendance_shares"
 SHARE_RPC = "scanmeet_set_attendance_share"
 SHARE_FLAG = "SCANMEET_ATTENDANCE_SHARING_ENABLED"
 MAX_SHARES = 32
+PUBLIC_SHARE_FLAG = "SCANMEET_ATTENDANCE_PUBLIC_SUMMARY_ENABLED"
+PUBLIC_SHARE_TABLE = "scanmeet_attendance_public_links"
+PUBLIC_TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
 
 def enabled():
@@ -30,6 +36,10 @@ def enabled():
 
 def sharing_enabled():
     return enabled() and setting(current_app.config, SHARE_FLAG).lower() in {"on", "true", "1", "yes"}
+
+
+def public_sharing_enabled():
+    return sharing_enabled() and setting(current_app.config, PUBLIC_SHARE_FLAG).lower() in {"on", "true", "1", "yes"}
 
 
 def _room_fields():
@@ -125,6 +135,105 @@ def share_revoke(room_id, admin_id):
     return _set_share(room_id, admin_id, False)
 
 
+def _public_context(db, room, can_manage):
+    if not can_manage or not public_sharing_enabled() or room["status"] != "ended" or not room.get("ended_at"):
+        return {}
+    try:
+        link = rooms._one(db.table(PUBLIC_SHARE_TABLE).select("expires_at")
+                          .eq("room_id", room["id"]).gt("expires_at", datetime.now(timezone.utc).isoformat()))
+    except APIError:
+        return {}
+    return {"can_manage_public_attendance": True,
+            "public_attendance_expires": attendance.display_stamp(parse_dt(link["expires_at"])) if link else None}
+
+
+def _public_response(response):
+    response = _private(current_app.make_response(response))
+    response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    )
+    return response
+
+
+def _digest(token):
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+@attendance_bp.post("/scanmeet/attendance/<uuid:room_id>/public-link")
+@login_required
+@csrf_required
+def public_link_create(room_id):
+    if not public_sharing_enabled():
+        abort(404)
+    if request.form.get("public_confirmation") != "yes":
+        abort(400)
+    db = get_supabase()
+    actor = rooms._actor(db, g.user_id)
+    _room_report(db, actor, room_id, manage_shares=True)
+    token = secrets.token_urlsafe(32)
+    try:
+        outcome = db.rpc("scanmeet_set_attendance_public_link", {
+            "p_room_id": str(room_id), "p_actor_id": actor.id, "p_digest": _digest(token),
+        }).execute().data
+    except APIError:
+        abort(503)
+    if outcome == "ok":
+        href = url_for("scanmeet_attendance.public_summary") + "#" + token
+        return _public_response(render_template("scanmeet/attendance_public.html", minted_link=href,
+            return_link=url_for("scanmeet_attendance.detail", room_id=room_id)))
+    if outcome == "too_few":
+        return _public_response((render_template("scanmeet/attendance_public.html", too_few=True,
+            return_link=url_for("scanmeet_attendance.detail", room_id=room_id)), 409))
+    abort(404)
+
+
+@attendance_bp.post("/scanmeet/attendance/<uuid:room_id>/public-link/revoke")
+@login_required
+@csrf_required
+def public_link_revoke(room_id):
+    if not public_sharing_enabled():
+        abort(404)
+    db = get_supabase()
+    actor = rooms._actor(db, g.user_id)
+    _room_report(db, actor, room_id, manage_shares=True)
+    try:
+        outcome = db.rpc("scanmeet_set_attendance_public_link", {
+            "p_room_id": str(room_id), "p_actor_id": actor.id, "p_digest": None,
+        }).execute().data
+    except APIError:
+        abort(503)
+    if outcome != "ok":
+        abort(404)
+    return _private(redirect(url_for("scanmeet_attendance.detail", room_id=room_id), code=303))
+
+
+@attendance_bp.get("/scanmeet/attendance/public")
+def public_summary():
+    if not public_sharing_enabled():
+        return _public_response(("Tidak tersedia", 404))
+    return _public_response(render_template("scanmeet/attendance_public.html", show_summary=True))
+
+
+@attendance_bp.get("/scanmeet/attendance/public/data")
+def public_summary_data():
+    # A custom request header keeps capability material out of logs of URL paths
+    # and does not grant access to any session or to the detailed report.
+    token = request.headers.get("X-ScanMeet-Link", "")
+    if not public_sharing_enabled() or not PUBLIC_TOKEN.fullmatch(token):
+        return _public_response((jsonify(available=False), 404))
+    try:
+        floor = get_supabase().rpc("scanmeet_get_attendance_public_link", {
+            "p_digest": _digest(token),
+        }).execute().data
+    except APIError:
+        floor = None
+    if type(floor) is not int or not 5 <= floor <= MAX_EVENTS or floor % 5:
+        return _public_response((jsonify(available=False), 404))
+    return _public_response(jsonify(count_min=floor, count_max=floor + 4))
+
+
 def _visuals(rows, room):
     builder = getattr(attendance, "report_visuals", None)
     return builder(rows, room) if builder is not None else None
@@ -202,6 +311,9 @@ def detail(room_id):
     room = _room_report(db, actor, room_id)
     rows = _report_rows(db, room_id)
     context = _share_context(db, actor, room)
+    host_view = _report_role(db, actor, room) in {"host", "cohost"}
+    context.update(can_copy_private_attendance=host_view)
+    context.update(_public_context(db, room, context["can_manage_attendance_shares"]))
     # Recheck active profile and visibility after reading events, before giving
     # any of those events to the HTML response.
     _room_report(db, rooms._actor(db, g.user_id), room_id)

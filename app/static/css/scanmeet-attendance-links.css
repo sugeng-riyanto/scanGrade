@@ -1,0 +1,18 @@
+.sma-link-panel small { font-size:.75rem; border:1px solid currentColor; border-radius:1rem; padding:.25em .55em; vertical-align:middle; }
+.sma-link-panel input:not([type=checkbox]), .sma-copy-row input { min-width:0; max-width:100%; flex:1 1 15rem; border:1px solid var(--border-strong,#6d7b90); border-radius:.6rem; padding:.6rem; min-height:44px; }
+.sma-link-consent { display:grid; justify-items:start; gap:.65rem; margin-block:.7rem; }
+.sma-link-consent label { display:flex; gap:.5rem; min-height:44px; align-items:center; }
+.sma-link-panel button, .sma-public-card button { min-height:44px; padding:.55em .8em; border:1px solid currentColor; border-radius:.6rem; }
+.sma-link-panel :focus-visible, .sma-public-card :focus-visible { outline:3px solid #4383e8; outline-offset:2px; }
+.sma-public-page { margin:0; padding:clamp(.7rem,5vw,4rem); min-height:100vh; box-sizing:border-box; color:#14243a; background:#e9f0f9; font:1rem/1.6 system-ui,sans-serif; }
+.sma-public-card { box-sizing:border-box; width:min(100%,42rem); margin:auto; background:white; border:1px solid #b1bed0; border-radius:1rem; padding:clamp(1rem,4vw,2.5rem); }
+.sma-public-brand { color:#255795; font-weight:700; }
+.sma-public-card a { color:#174f9d; }
+.sma-public-card h1 { line-height:1.15; }
+.sma-copy-row { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-block:.3rem; }
+.sma-copy-row input { box-sizing:border-box; }
+@media (prefers-color-scheme: dark) {
+  .sma-public-page { color:#e6edf8; background:#101a2b; }
+  .sma-public-card { background:#18263d; border-color:#4f688c; }
+  .sma-public-card a,.sma-public-brand { color:#afd0ff; }
+}
