@@ -5,17 +5,18 @@ function form(id, count, next) {
     return `<article id="paper-${id}" data-pupil-card><form action="/upload" data-photo-queue data-saved-count="${count}">
       <input name="submission_id" value="${id}"><input type="file" data-photo-picker name="photos" capture="environment">
       <input type="file" data-photo-picker name="photos" multiple><ol data-photo-pending hidden></ol>
-      <p data-photo-selection-status></p><p data-photo-saved></p><p data-file-status></p>
+      <p data-photo-selection-status></p><p data-photo-saved><span data-photo-saved-number>${count}</span> / 6 <span data-photo-i18n>saved</span></p><p data-file-status></p>
+      <button type="button" data-photo-refresh hidden>Reload</button>
       <button name="photo_action" value="upload">Upload</button>
       ${next ? `<button hidden name="photo_action" value="upload" data-photo-next="paper-${next}">Save and next</button>` : ""}</form></article>`;
 }
-const {window: w} = new JSDOM(form('first', 2, 'second') + form('second', 0),
+const {window: w} = new JSDOM(form('first', 2, 'second') + form('second', 0) + form('third', 0),
     {url: 'https://scan.example.invalid', runScripts: 'outside-only'});
 const posts = [];
 let seq = 0, reply = [422, {error: 'unsupported'}];
 w.URL.createObjectURL = () => 'blob:https://scan.example.invalid/' + (++seq);
 w.URL.revokeObjectURL = () => {};
-w.sgEssayTransferStatus = (node, state) => { node.textContent = state; };
+w.sgEssayTransferStatus = (node, state, message) => { node.dataset.state = state; node.textContent = message; };
 w.sgT = (_id, en) => en;
 w.fetch = async (url, {body, headers}) => {
     assert.equal(url, 'https://scan.example.invalid/upload');
@@ -25,7 +26,7 @@ w.fetch = async (url, {body, headers}) => {
     return {ok: reply[0] === 200, status: reply[0], json: async () => reply[1]};
 };
 w.eval(fs.readFileSync('app/static/js/essay-photo-queue.js', 'utf8'));
-const [a, b] = w.document.forms;
+const [a, b, c] = w.document.forms;
 function pick(f, picker, ...files) {
     const el = f.querySelectorAll('[data-photo-picker]')[picker];
     Object.defineProperty(el, 'files', {configurable: true, value: files.map(([name, type]) => new w.File(['x'], name, {type}))});
@@ -42,6 +43,7 @@ const submit = async (f, advance = false) => {
     pick(a, 1, ['three.png', 'image/png'], ['bad.heic', 'image/heic']);
     pick(b, 1, ['other.webp', 'image/webp']);
     assert.deepEqual(names(a), ['one.jpg', 'two.jpg', 'three.png']);
+    assert.equal(a.dataset.savedCount, '2', 'camera/gallery drafts must not count as saved');
     a.querySelector('li button').click();
     assert.equal(a.querySelector('[data-photo-next]').hidden, false);
     await submit(a, true);
@@ -53,11 +55,27 @@ const submit = async (f, advance = false) => {
     assert.equal(w.location.hash, '', 'unsaved photos in another queue prevent reload');
     assert.deepEqual(names(a), []);
     assert.deepEqual(names(b), ['other.webp']);
-    reply = null;
+    assert.equal(a.dataset.savedCount, '4');
+    assert.equal(a.querySelector('[data-photo-saved-number]').textContent, '4');
+    assert.ok(a.querySelector('[data-photo-i18n]'), 'the badge translation node survives');
+    const refresh = a.querySelector('[data-photo-refresh]');
+    assert.equal(refresh.hidden, false, 'suppressed reload offers a clear route to refreshed CRUD');
+    refresh.click();
+    assert.match(a.querySelector('[data-file-status]').textContent, /Finish your other changes/);
+    reply = [409, {error: 'conflict'}];
     await submit(b);
     await submit(b);
     assert.equal(posts.length, 3);
+    assert.equal(b.dataset.savedCount, '0', 'rejected upload must not change saved count');
+    assert.match(b.querySelector('[data-file-status]').textContent, /not saved/);
     assert.deepEqual(names(b), ['other.webp']);
     assert.equal(b.querySelector('[value=upload]').disabled, true);
+    reply = null;
+    pick(c, 1, ['network.webp', 'image/webp']);
+    await submit(c);
+    await submit(c);
+    assert.equal(posts.length, 4);
+    assert.match(c.querySelector('[data-file-status]').textContent, /uncertain/);
+    assert.deepEqual(names(c), ['network.webp']);
     console.log('Photo queue regression passed');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => w.close());
