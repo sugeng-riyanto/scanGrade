@@ -97,6 +97,31 @@ Digital page indexes are zero-based; inspect the listed canvases.
 """
 
 
+PROMPT += """
+Untuk rumus, pisahkan pembacaan foto dari penilaian. Salin yang benar-benar
+terlihat sebelum membandingkan dengan kunci. Pilih arti simbol dari mata
+pelajaran serta nomor, teks, gambar, atau data pada soal, bukan dari simbol
+saja. Matematika: cek cakupan pecahan, akar, pangkat, dan langkah ekuivalen.
+Fisika: cek arti besaran, tanda, arah dan satuan, misalnya v dan V.
+Kimia: jaga huruf kapital unsur, koefisien, indeks, muatan, dan arah panah
+reaksi. Jangan membetulkan atau melengkapi jawaban memakai kunci. Jika simbol
+(misalnya 0/O atau 1/l) atau nomor soal ambigu, catat bagian yang meragukan pada Alasan_Rubrik,
+kosongkan skor, dan tandai Perlu_Tinjau = YA.
+"""
+
+PROMPT_EN += """
+For formulas, transcribe visible evidence before marking or looking to the key
+for a comparison. Use the subject and the numbered question, including the
+diagram and provided data, to interpret symbols. Mathematics: check fraction
+and radical scope, exponents and equivalent working. Physics: check the
+quantity, sign, direction and units, for example v versus V. Chemistry: preserve
+element case, coefficients, subscripts, charges and reaction arrow direction.
+Never repair or fill in a pupil answer using the key. If a symbol (such as
+0/O or 1/l) or question number is ambiguous, name it in Alasan_Rubrik, leave the score blank and set
+Perlu_Tinjau = YA.
+"""
+
+
 def _answer_images(entry):
     if not isinstance(entry, dict):
         return []
@@ -370,7 +395,7 @@ def export_package(exam, indexes, rows, markdown, pdf=None, *, full=False, stora
                 archive.writestr("Kunci_Jawaban.md",
                                  answer_key_report.export(exam, "md", pdf).getvalue())
                 archive.writestr("Pengaturan.json", json.dumps({
-                    "exam_id": exam["id"], "subject": exam.get("subject"),
+                    "exam_id": exam["id"], "subject": exam.get("subject_name") or exam.get("subject"),
                     "total_points": exam.get("total_points") or 100,
                     "passing_score_percent": exam.get("passing_score"),
                     "question_types": parts.question_types, "question_weights": parts.weights,

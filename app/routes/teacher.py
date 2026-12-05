@@ -4531,8 +4531,8 @@ def _essay_exchange_rows(exam, papers, class_id, indexes, *, full=False):
 @teacher_bp.route("/exams/<exam_id>/essay-review")
 @teacher_or_admin_required
 def essay_review(exam_id):
-    from app.services import essay_exchange, paper_answer_images
-    from app.services import ai_grading_suggestion
+    from app.services import essay_exchange, paper_answer_images, stem_photo_review
+    from app.services import ai_grading_suggestion, subject_lookup
     supabase = get_supabase()
     exam, classes, selected, papers, error = _essay_exchange_scope(
         supabase, exam_id, request.args.get("class_id"))
@@ -4558,6 +4558,17 @@ def essay_review(exam_id):
                 "rubric": ai_grading_suggestion.rubric_of(exam, i),
                 "page": essay_exchange.mapping(exam.get("question_pages")).get(str(i))}
                for i in indexes] if request.args.get("question") else []
+    stem_subject = None
+
+    def review_photos(feedback, index):
+        nonlocal stem_subject
+        photos = paper_answer_images.records(feedback, index)
+        if photos and stem_subject is None:
+            stem_subject = subject_lookup.display_name(subject_lookup.annotate(supabase, dict(exam)))
+        return [dict(photo, revision=paper_answer_images.revision(photo),
+                     stem_lines=stem_photo_review.formula_lines(photo.get("transcript"), stem_subject))
+                for photo in photos]
+
     work = {}
     if request.args.get("question", "") and len(indexes) == 1:
         from app.services.question_types import describe_answer, describe_attempt
@@ -4574,8 +4585,7 @@ def essay_review(exam_id):
                         else describe_answer(kind, parts.answer_key.get(key))),
                 "score": essay_exchange.mapping(feedback.get("scores")).get(key),
                 "comment": essay_exchange.mapping(feedback.get("comments")).get(key, ""),
-                "photos": [dict(photo, revision=paper_answer_images.revision(photo))
-                           for photo in paper_answer_images.records(feedback, indexes[0])],
+                "photos": review_photos(feedback, indexes[0]),
                 "revision": essay_exchange.grading_revision(paper.get("teacher_feedback")),
                 "manual_mark": is_essay(kind) or essay_exchange.is_paper_submission(paper),
                 "decision": essay_exchange.mapping(
@@ -4586,8 +4596,7 @@ def essay_review(exam_id):
             feedback = essay_exchange.mapping(paper.get("teacher_feedback"))
             work[paper["id"]] = {
                 "revision": essay_exchange.grading_revision(feedback),
-                "photos": [dict(photo, revision=paper_answer_images.revision(photo))
-                           for photo in paper_answer_images.records(feedback, paper_answer_images.PAPER_PACKET)],
+                "photos": review_photos(feedback, paper_answer_images.PAPER_PACKET),
             }
     candidates = []
     if selected and selected.get("pupils"):
@@ -4600,7 +4609,7 @@ def essay_review(exam_id):
         candidates.sort(key=lambda row: row.get("full_name") or "")
     return render_template("teacher/essay_review.html", exam=exam, classes=classes,
                            selected=selected, papers=papers, indexes=indexes, context=context, candidates=candidates,
-                           question=request.args.get("question", ""),
+                           question=request.args.get("question", ""), stem_subject=stem_subject,
                            essay_indexes=essay_exchange.questions(exam),
                            question_indexes=range(int(exam.get("total_questions") or 0)),
                            answer_count=len(display_indexes) * len(papers), display_indexes=display_indexes, imported=imported, prompt=essay_exchange.PROMPT, prompt_en=essay_exchange.PROMPT_EN, work=work,
@@ -4614,7 +4623,7 @@ def essay_review(exam_id):
 @teacher_or_admin_required
 def essay_review_package(exam_id):
     from pathlib import Path
-    from app.services import essay_exchange
+    from app.services import essay_exchange, subject_lookup
     from app.services.pdf_parser import pdf_to_markdown
     class_id = request.args.get("class_id")
     storage = get_supabase()
@@ -4631,6 +4640,7 @@ def essay_review_package(exam_id):
         return jsonify(error="Belum ada soal yang bisa diekspor."), 422
     if len(papers) * len(indexes) >= essay_exchange.MAX_ROWS:
         return jsonify(error="Paket terlalu besar. Pilih satu kelas atau soal."), 422
+    exam = subject_lookup.annotate(storage, dict(exam))
     rows = _essay_exchange_rows(exam, papers, class_id, indexes, full=True)
     path = pdf_service.local_path_for_url(exam.get("pdf_url"))
     markdown = ""

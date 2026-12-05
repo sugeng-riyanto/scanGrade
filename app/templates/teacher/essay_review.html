@@ -377,6 +377,24 @@
                                 <span x-text="t('Koreksi guru tersimpan.','Teacher correction saved.')"></span>
                                 {% endif %}
                             </p>
+                            {% if photo.get('stem_lines') %}
+                            <details class="text-sm break-words" data-stem-photo-draft>
+                                <summary class="tap-44 py-2 cursor-pointer font-bold"
+                                         x-text="t('Kandidat rumus dari OCR','Formula candidates from OCR')"></summary>
+                                {% if question %}
+                                <p class="text-sm"><span x-text="t('Konteks soal','Question context')"></span> {{ question|int + 1 }}{% if stem_subject %} · {{ stem_subject }}{% endif %}</p>
+                                {% else %}
+                                <p class="text-sm" x-text="t('Foto lembar utuh. Cocokkan nomor soal pada foto terlebih dahulu.','Full paper photo. Match the written question number first.')"></p>
+                                {% endif %}
+                                <p class="text-sm" x-text="t('Ini draf, bukan kunci. Cek pecahan, pangkat, satuan, dan indeks pada foto asli.','Draft only, not an answer key. Check fractions, powers, units and subscripts against the original photo.')"></p>
+                                <ul class="space-y-2">
+                                    {% for candidate in photo.stem_lines %}
+                                    <li><span class="sr-only" x-text="t('Baris OCR','OCR line')"></span> {{ candidate.line }}:
+                                        <code class="whitespace-pre-wrap" dir="auto">{{ candidate.text }}</code></li>
+                                    {% endfor %}
+                                </ul>
+                            </details>
+                            {% endif %}
                             <label class="block text-sm font-bold">
                                 <span class="block" x-text="t('Transkripsi','Transcript')"></span>
                                 <textarea name="transcript" dir="auto" data-sg-language-field rows="4" maxlength="12000"
