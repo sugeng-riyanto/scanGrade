@@ -5,7 +5,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from app.services.exam_graph_answers import sanitize_graph_answers
+from app.services.exam_graph_answers import MAX_PER_ATTEMPT, MAX_IMAGE_CHARS, sanitize_graph_answers
 from tests.unit.test_sync_authority import NOW, sitting, sync
 
 
@@ -79,3 +79,17 @@ def test_light_autosave_recovery_preserves_other_pupil_and_explicit_delete(app, 
         "graph_objects": [], "graph_ink": None, "canvas": None,
     }
     assert db.rows[1] == peer
+
+
+def test_graph_budget_applies_across_the_whole_answer_and_keeps_ink():
+    pages = {}
+    for number in range(MAX_PER_ATTEMPT + 1):
+        pages[str(number)] = page(f"graph-{number}")
+    # A graph with a safe-looking media type but too many bytes is not editable.
+    oversized = page("oversized")
+    oversized["graph_objects"][0]["src"] = "data:image/jpeg;base64," + "A" * MAX_IMAGE_CHARS
+    answers = {"0": {"pages": pages}, "1": answer(oversized)}
+    sanitize_graph_answers(answers, {"0": "essay", "1": "essay"})
+    assert sum(len(pg.get("graph_objects", [])) for pg in pages.values()) == MAX_PER_ATTEMPT
+    assert all(pg.get("canvas") for pg in pages.values())
+    assert "graph_objects" not in oversized and oversized["canvas"]
