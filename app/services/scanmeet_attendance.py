@@ -148,68 +148,184 @@ def report_values(row):
             row["minutes"], row["connections"])
 
 
+COLORS = dict(ink="142539", blue="184779", teal="075D58", pale="EBF4FA",
+              line="BCD0DF", muted="374F64", amber="744B07", caution="FFF3D8")
+MISSING = "—"
+DEFINITIONS = (
+    ("Peserta tercatat", "Akun dengan sedikitnya satu koneksi masuk yang tercatat; bukan jumlah undangan."),
+    ("Terkonfirmasi", "Semua rangkaian koneksi yang tercatat memiliki waktu masuk dan keluar yang dapat dipasangkan."),
+    ("Parsial", "Ada data masuk atau keluar yang tidak lengkap. Ini bukan bukti bahwa peserta tidak hadir."),
+    ("Puncak serentak", "Jumlah peserta bersamaan tertinggi dari interval masuk–keluar yang terkonfirmasi."),
+    ("Menit terkonfirmasi", "Jumlah durasi dari interval yang terkonfirmasi; interval bertumpuk dihitung sekali."),
+    ("Linimasa", "Hanya interval yang terkonfirmasi. Tidak menjangkau koneksi yang belum punya waktu keluar."),
+    ("Tanda —", "Waktu atau durasi tidak diketahui; tanda ini bukan angka nol."),
+)
+
+
+def _metrics(rows, visuals):
+    visuals = visuals or {}
+    partial = sum(row["status"] == "Parsial" for row in rows)
+    result = [("Peserta tercatat", len(rows)), ("Terkonfirmasi", len(rows) - partial),
+              ("Parsial", partial), ("Puncak serentak", visuals.get("peak"))]
+    if visuals.get("unclosed") is not None:
+        result.append(("Keluar belum tercatat", visuals["unclosed"]))
+    return result
+
+
+def _window_text(visuals):
+    visuals = visuals or {}
+    start, stop = visuals.get("start"), visuals.get("end")
+    return (f"Jendela laporan (WIB): {display_stamp(start)} – {display_stamp(stop)}"
+            if start or stop else "Jendela laporan (WIB): belum tercatat")
+
+
+def _timeline(visuals):
+    return [(line["row"]["name"], segment["from"], segment["to"])
+            for line in (visuals or {}).get("timeline", ()) for segment in line["segments"]]
+
+
 def export_xlsx(title, rows, *, visuals=None):
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
     out = BytesIO()
     wb = Workbook()
     ws = wb.active
     ws.title = "Kehadiran"
-    ws.merge_cells("A1:F1")
-    ws["A1"] = "ScanMeet | Pelacak kehadiran"
-    ws["A1"].font = Font(bold=True, size=17, color="173762")
-    ws.merge_cells("A2:F2")
-    ws["A2"] = title
-    ws["A2"].data_type = "s"
+
+    def fill(color):
+        return PatternFill("solid", fgColor=COLORS[color])
+
+    def text_cell(cell, value):
+        # User-controlled names and titles remain text, whatever their first character.
+        cell.value = ILLEGAL_CHARACTERS_RE.sub("", str(value))
+        cell.data_type = "s"
+
+    def merged(sheet, row, cols, value, *, dark=False, size=12):
+        sheet.merge_cells(start_row=row, end_row=row, start_column=1, end_column=cols)
+        cell = sheet.cell(row, 1)
+        text_cell(cell, value)
+        cell.font = Font(name="Calibri", bold=True, size=size, color="FFFFFF" if dark else COLORS["ink"])
+        cell.fill = fill("blue" if dark else "pale")
+        cell.alignment = Alignment(vertical="center", wrap_text=True, indent=1)
+        sheet.row_dimensions[row].height = 28 if dark else 38
+
+    def setup(sheet, widths, *, headers=None, freeze=None):
+        sheet.sheet_view.showGridLines = False
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+        sheet.sheet_properties.outlinePr.summaryBelow = True
+        sheet.page_setup.orientation = "landscape"
+        sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+        sheet.page_setup.fitToWidth = 1
+        sheet.page_setup.fitToHeight = 0
+        sheet.print_options.horizontalCentered = True
+        sheet.oddFooter.left.text = "ScanMeet | Laporan privat"
+        sheet.oddFooter.right.text = "Halaman &P / &N"
+        for index, width in enumerate(widths, 1):
+            sheet.column_dimensions[get_column_letter(index)].width = width
+        if headers:
+            sheet.print_title_rows = f"1:{headers}"
+        if freeze:
+            sheet.freeze_panes = freeze
+
+    def header(sheet, row):
+        for cell in sheet[row]:
+            cell.font = Font(name="Calibri", bold=True, color="FFFFFF")
+            cell.fill = fill("blue")
+            cell.alignment = Alignment(vertical="center", wrap_text=True, indent=1)
+        sheet.row_dimensions[row].height = 30
+
+    def data(sheet, values, rowno, *, partial=False):
+        for i, value in enumerate(values, 1):
+            cell = sheet.cell(rowno, i)
+            if isinstance(value, str):
+                text_cell(cell, value)
+            else:
+                cell.value = value
+            cell.font = Font(name="Calibri", color=COLORS["ink"], size=11)
+            cell.alignment = Alignment(vertical="center", wrap_text=True, indent=1)
+            if rowno % 2 == 0:
+                cell.fill = fill("pale")
+            if partial and i == 2:
+                cell.fill = fill("caution")
+                cell.font = Font(name="Calibri", bold=True, color=COLORS["amber"])
+            cell.border = Border(bottom=Side(style="hair", color=COLORS["line"]))
+        sheet.row_dimensions[rowno].height = 24
+
+    merged(ws, 1, 6, "SCANMEET  |  Laporan kehadiran", dark=True, size=17)
+    merged(ws, 2, 6, title)
     ws.append(HEADERS)
-    for cell in ws[3]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="2456A6")
-    for line in rows:
-        ws.append(report_values(line))
-        for cell in ws[ws.max_row]:
-            if isinstance(cell.value, str):
-                cell.data_type = "s"  # no spreadsheet formulas from names
-    ws.freeze_panes = "C4"
+    header(ws, 3)
+    for i, line in enumerate(rows, 4):
+        data(ws, report_values(line), i, partial=line["status"] == "Parsial")
+        ws.cell(i, 5).number_format = "0.0"
+    setup(ws, (37, 22, 24, 27, 24, 18), headers=3, freeze="C4")
     ws.auto_filter.ref = f"A3:F{max(3, ws.max_row)}"
-    for i, width in enumerate((35, 19, 25, 25, 22, 18), 1):
-        ws.column_dimensions[get_column_letter(i)].width = width
-    ws2 = wb.create_sheet("Catatan")
-    ws2["A1"] = NOTE
-    ws2["A1"].alignment = Alignment(wrap_text=True)
-    ws2.column_dimensions["A"].width = 95
-    ws2.row_dimensions[1].height = 45
-    if visuals and visuals.get("timeline"):
+    ws.sheet_properties.tabColor = COLORS["blue"]
+
+    summary = wb.create_sheet("Ringkasan")
+    merged(summary, 1, 3, "SCANMEET  |  Ringkasan kehadiran", dark=True, size=17)
+    merged(summary, 2, 3, title)
+    merged(summary, 3, 3, _window_text(visuals))
+    summary.append(("Indikator", "Jumlah", "Cara membaca"))
+    header(summary, 4)
+    meanings = dict(DEFINITIONS)
+    meanings["Keluar belum tercatat"] = "Peserta dengan koneksi yang belum punya waktu keluar saat rapat berlangsung."
+    for i, (name, value) in enumerate(_metrics(rows, visuals), 5):
+        data(summary, (name, MISSING if value is None else value, meanings[name]), i)
+        summary.cell(i, 2).font = Font(name="Calibri", size=16, bold=True, color=COLORS["teal"])
+        summary.row_dimensions[i].height = 33
+    merged(summary, summary.max_row + 1, 3, NOTE)
+    setup(summary, (34, 16, 67), freeze="A5")
+    summary.sheet_properties.tabColor = COLORS["teal"]
+
+    notes = wb.create_sheet("Catatan")
+    merged(notes, 1, 2, "SCANMEET  |  Panduan membaca data", dark=True, size=16)
+    merged(notes, 2, 2, NOTE)
+    notes.append(("Istilah", "Definisi"))
+    header(notes, 3)
+    for i, line in enumerate(DEFINITIONS, 4):
+        data(notes, line, i)
+        notes.row_dimensions[i].height = 32
+    setup(notes, (32, 86), headers=3, freeze="A4")
+
+    timeline_rows = _timeline(visuals)
+    if timeline_rows:
         timeline = wb.create_sheet("Linimasa")
         timeline.append(("Peserta", "Awal interval (WIB)", "Akhir interval (WIB)", "Menit"))
-        for line in visuals["timeline"]:
-            for segment in line["segments"]:
-                start, stop = segment["from"], segment["to"]
-                timeline.append((line["row"]["name"], display_stamp(start), display_stamp(stop),
-                                 round((stop - start).total_seconds() / 60, 1)))
-                timeline.cell(timeline.max_row, 1).data_type = "s"
-        timeline.freeze_panes = "B2"
+        header(timeline, 1)
+        for i, (name, start, stop) in enumerate(timeline_rows, 2):
+            data(timeline, (name, display_stamp(start), display_stamp(stop),
+                           round((stop - start).total_seconds() / 60, 1)), i)
+            timeline.cell(i, 4).number_format = "0.0"
+        setup(timeline, (37, 26, 26, 16), headers=1, freeze="B2")
         timeline.auto_filter.ref = f"A1:D{timeline.max_row}"
-        for idx, width in enumerate((36, 26, 26, 16), 1):
-            timeline.column_dimensions[get_column_letter(idx)].width = width
-    if visuals and visuals.get("bins"):
-        from openpyxl.chart import BarChart, Reference
 
+    bins = (visuals or {}).get("bins")
+    if bins:
         graph = wb.create_sheet("Grafik koneksi")
-        graph.append(("Mulai (WIB)", "Puncak terkonfirmasi", "Akhir (WIB)"))
-        for slot in visuals["bins"]:
-            graph.append((display_stamp(slot["start"]), slot["count"], display_stamp(slot["end"])))
-        graph.column_dimensions["A"].width = 24
-        graph.column_dimensions["B"].width = 24
-        graph.column_dimensions["C"].width = 24
+        graph.append(("Awal (WIB)", "Puncak terkonfirmasi", "Akhir (WIB)"))
+        header(graph, 1)
+        for i, slot in enumerate(bins, 2):
+            data(graph, (display_stamp(slot["start"]), slot["count"], display_stamp(slot["end"])), i)
+        setup(graph, (24, 25, 24), headers=1, freeze="A2")
+        graph.auto_filter.ref = f"A1:C{graph.max_row}"
         bars = BarChart()
-        bars.title = "Koneksi terkonfirmasi per rentang"
+        bars.type = "bar"
+        bars.style = 10
+        bars.title = "Puncak peserta serentak per rentang (WIB)"
+        bars.legend = None
+        bars.x_axis.title = "Waktu mulai rentang (WIB)"
         bars.y_axis.title = "Jumlah peserta"
+        bars.width, bars.height = 25, 15
         bars.add_data(Reference(graph, min_col=2, min_row=1, max_row=graph.max_row), titles_from_data=True)
         bars.set_categories(Reference(graph, min_col=1, min_row=2, max_row=graph.max_row))
+        bars.series[0].graphicalProperties.solidFill = COLORS["teal"]
         graph.add_chart(bars, "E2")
+        graph.sheet_properties.tabColor = COLORS["teal"]
     wb.save(out)
     out.seek(0)
     return out
@@ -218,56 +334,107 @@ def export_xlsx(title, rows, *, visuals=None):
 def export_pdf(title, rows, *, visuals=None):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
-    from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.graphics.shapes import Drawing, Rect
+
+    def color(name):
+        return colors.HexColor("#" + COLORS[name])
+
+    def p(value, *, size=9.5, bold=False, ink="ink", next_=False):
+        style = ParagraphStyle("scanmeet_export", fontName="Helvetica-Bold" if bold else "Helvetica",
+                               fontSize=size, leading=size * 1.3, textColor=color(ink), keepWithNext=next_)
+        return Paragraph(escape(str(value)), style)
 
     out = BytesIO()
-    styles = getSampleStyleSheet()
-    story = [
-        Paragraph("ScanMeet | Pelacak kehadiran", styles["Title"]),
-        Paragraph(escape(title), styles["Heading2"]),
-        Paragraph(escape(NOTE), styles["Normal"]), Spacer(1, 12),
-    ]
-    table_rows = [list(HEADERS)]
-    for row in rows:
-        name, status, start, stop, minutes, count = report_values(row)
-        table_rows.append([Paragraph(escape(name), styles["Normal"]), status, start,
-                           stop, "—" if minutes is None else str(minutes), str(count)])
-    if not rows:
-        story.append(Paragraph("Belum ada koneksi yang terkonfirmasi.", styles["Normal"]))
-    else:
-        table = Table(table_rows, colWidths=(164, 100, 126, 126, 119, 110), repeatRows=1)
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2456A6")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#EEF4FC"), colors.white]),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ]))
-        story.append(table)
-    if visuals and visuals.get("bins"):
-        chart_rows = [["Rentang (WIB)", "Puncak terkonfirmasi", "Grafik"]]
-        from reportlab.graphics.shapes import Drawing, Rect
+    page_w, _ = landscape(A4)
+    text_width = page_w - 74
+    story = [p("LAPORAN PRIVAT  /  SCANMEET", size=10, bold=True, ink="teal"),
+             Spacer(1, 7), p(title, size=23, bold=True), Spacer(1, 5),
+             p(_window_text(visuals), ink="muted"), Spacer(1, 12)]
+    values = _metrics(rows, visuals)
+    cards = Table([[p(name, size=9, bold=True, ink="muted") for name, _ in values],
+                   [p(MISSING if value is None else value, size=20, bold=True, ink="teal") for _, value in values]],
+                  colWidths=[text_width / len(values)] * len(values))
+    cards.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), color("pale")),
+        ("BOX", (0, 0), (-1, -1), .65, color("line")),
+        ("LINEBEFORE", (1, 0), (-1, -1), .45, color("line")),
+        ("TOPPADDING", (0, 0), (-1, 0), 9), ("BOTTOMPADDING", (0, 1), (-1, 1), 9),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ]))
+    story.extend([cards, Spacer(1, 8), p(NOTE, size=9, ink="muted")])
 
-        for slot in visuals["bins"]:
-            bar = Drawing(280, 12)
+    def heading(text):
+        story.extend([Spacer(1, 14), p(text, size=14, bold=True, next_=True), Spacer(1, 5)])
+
+    def table(head, body, widths, partial_rows=()):
+        data = [[Paragraph(escape(label), ParagraphStyle("scanmeet_col", fontName="Helvetica-Bold",
+                 fontSize=9, leading=11, textColor=colors.white)) for label in head]] + body
+        sheet = LongTable(data, colWidths=[text_width * ratio for ratio in widths], repeatRows=1)
+        rules = [
+            ("BACKGROUND", (0, 0), (-1, 0), color("blue")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, color("pale")]),
+            ("LINEBELOW", (0, 0), (-1, -1), .35, color("line")),
+            ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ]
+        rules.extend(("BACKGROUND", (1, i), (1, i), color("caution")) for i in partial_rows)
+        sheet.setStyle(TableStyle(rules))
+        return sheet
+
+    heading("Daftar peserta")
+    if not rows:
+        story.append(p("Belum ada peserta dengan koneksi masuk yang tercatat."))
+    else:
+        details = []
+        partials = []
+        for i, row in enumerate(rows, 1):
+            name, status, start, stop, minutes, count = report_values(row)
+            partial = status == "Parsial"
+            if partial:
+                partials.append(i)
+            details.append([p(name), p(status, bold=True, ink="amber" if partial else "teal"),
+                            p(start), p(stop), p(MISSING if minutes is None else f"{minutes:.1f}"), p(count)])
+        story.append(table(HEADERS, details, (.235, .14, .175, .175, .15, .125), partials))
+
+    bins = (visuals or {}).get("bins")
+    if bins:
+        heading("Puncak peserta serentak per rentang")
+        chart = []
+        chart_width = text_width * .33 - 14
+        for slot in bins:
+            bar = Drawing(chart_width, 11)
+            bar.add(Rect(0, 1, chart_width, 8, strokeColor=None, fillColor=color("pale")))
             if slot["count"]:
-                bar.add(Rect(0, 1, slot["percent"] * 2.6, 9,
-                             strokeColor=None, fillColor=colors.HexColor("#2563EB")))
-            chart_rows.append([f"{display_stamp(slot['start'])} – {display_stamp(slot['end'])}",
-                               str(slot["count"]), bar])
-        story.extend((Spacer(1, 14), Paragraph("Puncak koneksi per rentang", styles["Heading2"]),
-                      Table(chart_rows, colWidths=(315, 125, 290), repeatRows=1)))
-    if visuals and any(line["segments"] for line in visuals.get("timeline", [])):
-        timeline_rows = [["Peserta", "Awal interval (WIB)", "Akhir interval (WIB)"]]
-        for line in visuals["timeline"]:
-            for segment in line["segments"]:
-                timeline_rows.append([Paragraph(escape(line["row"]["name"]), styles["Normal"]),
-                                      display_stamp(segment["from"]), display_stamp(segment["to"])])
-        story.extend((Spacer(1, 14), Paragraph("Linimasa koneksi terkonfirmasi", styles["Heading2"]),
-                      Table(timeline_rows, colWidths=(270, 220, 220), repeatRows=1)))
-    SimpleDocTemplate(out, pagesize=landscape(A4), leftMargin=30, rightMargin=30,
-                      topMargin=26, bottomMargin=26).build(story)
+                bar.add(Rect(0, 1, chart_width * slot["percent"] / 100, 8,
+                             strokeColor=None, fillColor=color("teal")))
+            chart.append([p(display_stamp(slot["start"])), p(display_stamp(slot["end"])), p(slot["count"]), bar])
+        story.append(table(("Awal rentang (WIB)", "Akhir rentang (WIB)", "Puncak peserta", "Skala relatif"),
+                           chart, (.24, .24, .15, .37)))
+
+    timeline = _timeline(visuals)
+    if timeline:
+        heading("Linimasa koneksi terkonfirmasi")
+        story.append(table(("Peserta", "Awal interval (WIB)", "Akhir interval (WIB)", "Menit"),
+                           [[p(name), p(display_stamp(start)), p(display_stamp(stop)),
+                             p(f"{(stop - start).total_seconds() / 60:.1f}")]
+                            for name, start, stop in timeline], (.32, .25, .25, .18)))
+
+    heading("Cara membaca data")
+    story.append(table(("Istilah", "Definisi"),
+                       [[p(name, bold=True), p(definition)] for name, definition in DEFINITIONS], (.24, .76)))
+
+    def page_footer(canvas, doc):
+        canvas.setStrokeColor(color("line"))
+        canvas.line(31, 29, page_w - 31, 29)
+        canvas.setFillColor(color("muted"))
+        canvas.setFont("Helvetica", 8)
+        canvas.drawString(31, 17, "ScanMeet  |  Kehadiran privat  |  Waktu Indonesia Barat")
+        canvas.drawRightString(page_w - 31, 17, f"Halaman {doc.page}")
+
+    SimpleDocTemplate(out, pagesize=landscape(A4), title="ScanMeet | Laporan kehadiran",
+                      author="ScanMeet", leftMargin=31, rightMargin=31, topMargin=29, bottomMargin=42
+                      ).build(story, onFirstPage=page_footer, onLaterPages=page_footer)
     out.seek(0)
     return out

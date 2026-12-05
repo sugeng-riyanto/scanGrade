@@ -80,3 +80,41 @@ def test_export_charts_and_timeline_keep_formula_like_names_as_text():
     assert wb["Linimasa"]["D2"].value == 6
     assert len(wb["Grafik koneksi"]._charts) == 1
     assert attend.export_pdf("Rapat & Kelas", rows, visuals=view).read().startswith(b"%PDF-")
+
+
+def test_exports_add_summary_freeze_filter_repeat_rows_and_wib_window():
+    rows = attend.derive_attendance([
+        ev("a", "1", "participant_joined", 0), ev("a", "1", "participant_left", 8),
+        ev("b", "2", "participant_joined", 2),
+    ], {"a": "+synthetic-A", "b": "@synthetic-B"})
+    visuals = attend.report_visuals(rows, {"status": "active", "started_at": WHEN},
+                                      now=WHEN + timedelta(minutes=10))
+    wb = load_workbook(attend.export_xlsx("=not a formula", rows, visuals=visuals))
+    sheet = wb["Kehadiran"]
+    assert sheet.freeze_panes == "C4"
+    assert sheet.auto_filter.ref == "A3:F5"
+    assert sheet.print_title_rows == "$1:$3" and not sheet.sheet_view.showGridLines
+    assert sheet["A5"].data_type == "s" and sheet["A5"].value == "@synthetic-B"
+    assert sheet["D5"].value == "—" and sheet["E5"].value is None
+    assert sheet["B5"].fill.fgColor.rgb.endswith("FFF3D8")
+    summary = wb["Ringkasan"]
+    assert summary["A2"].data_type == "s" and "07:00:00" in summary["A3"].value
+    assert [summary[f"B{i}"].value for i in range(5, 10)] == [2, 1, 1, 1, 1]
+    assert [ws.freeze_panes for ws in (wb["Linimasa"], wb["Grafik koneksi"])] == ["B2", "A2"]
+    assert wb["Linimasa"].auto_filter.ref == "A1:D2"
+
+
+def test_pdf_paginates_long_roster_without_changing_source_semantics():
+    import re
+
+    rows = attend.derive_attendance([
+        ev(str(i), str(i), event, minutes)
+        for i in range(90)
+        for event, minutes in (("participant_joined", 1), ("participant_left", 8))
+    ], {str(i): f"Murid sintetis {i+1}" for i in range(90)})
+    visuals = attend.report_visuals(rows, {"started_at": WHEN, "status": "ended",
+                                           "ended_at": WHEN + timedelta(minutes=10)})
+    pdf = attend.export_pdf("Kelas contoh & <judul panjang>", rows, visuals=visuals).read()
+    assert len(re.findall(rb"/Type /Page\b", pdf)) >= 5
+    assert b"/Title (ScanMeet | Laporan kehadiran)" in pdf
+    assert visuals["peak"] == 90 and all(row["minutes"] == 7 for row in rows)
