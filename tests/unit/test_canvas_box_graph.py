@@ -317,30 +317,40 @@ class TestTheCalculatorEvaluates:
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
 def test_graph_placement_marks_canvas_dirty_and_waits_for_server_ack():
     methods = ",\n".join(method_source(page_text(), name) for name in (
+        "graphObjects", "graphPaperActive", "graphHistory", "commitGraph", "selectGraph",
         "placeGraphAnswer", "graphAnswerStatus",
     ))
     script = """
     const assert = require('node:assert/strict');
     Object.defineProperty(globalThis, 'navigator', {value: {onLine: true}});
     const calls = [];
-    const canvas = {width: 800, height: 1000, toDataURL: () => 'data:image/png;base64,graph'};
-    const ctx = {
-        save() {}, restore() {}, fillRect() {},
-        drawImage(_, x, y, w, h) { assert.equal(x + w, 800); assert.equal(y + h, 1000); },
-    };
+    const canvas = {width: 800, height: 1000};
+    globalThis.window = {SGGraphObjects: {
+        MAX_PER_PAGE: 3, MAX_PER_ATTEMPT: 8,
+        rect(o) { return {...o, x: Math.min(o.x, 1 - o.w), y: Math.min(o.y, 1 - o.h)}; },
+        flatten(ink, objects) {
+            assert.equal(ink, canvas);
+            assert.equal(objects[0].x + objects[0].w, 1);
+            assert.equal(objects[0].y + objects[0].h, 1);
+            return 'data:image/png;base64,graph';
+        },
+        record(history, before) { history.undo.push(before); return true; },
+    }};
     const paper = {
-        page: 2, canvasHistory: {}, canvasDirty: {}, canvasData: {}, hasDrawn: {}, _draftRetryTimer: null,
-        pendingGraph: {question: 0, page: 2, source: {width: 600, height: 400}},
-        markAnswered() { this.dirty = true; },
-        saveCanvasState() { calls.push('history'); },
+        currentQ: 0, isEssayCurrent: true, page: 2, graphLayers: {}, graphComposite: {},
+        graphHistories: {}, canvasRestoring: {}, canvasDirty: {}, hasDrawn: {}, answered: {},
+        textBoxes: {}, answersText: {}, canvasDraw: {0: {el: canvas}}, _draftRetryTimer: null,
+        pendingGraph: {question: 0, page: 2, source: {width: 600, height: 400, src: 'jpeg'}},
+        markDirty() { this.dirty = true; }, _saveCurrentPage() {},
         setSyncLabel() {}, saveToLocal() { calls.push('local'); }, syncToServer() { calls.push('server'); },
     """ + methods + """
     };
-    assert.equal(paper.placeGraphAnswer(1, {x: 790, y: 990}, canvas, ctx), false);
-    assert.equal(paper.placeGraphAnswer(0, {x: 790, y: 990}, canvas, ctx), true);
+    assert.equal(paper.placeGraphAnswer(1, {x: 790, y: 990}, canvas), false);
+    assert.equal(paper.placeGraphAnswer(0, {x: 790, y: 990}, canvas), true);
     assert.equal(paper.canvasDirty[0][1], true);
-    assert.equal(paper.canvasData[0][1], 'data:image/png;base64,graph');
-    assert.deepEqual(calls, ['history', 'history', 'local', 'server']);
+    assert.equal(paper.graphComposite[0][1], 'data:image/png;base64,graph');
+    assert.equal(paper.graphHistories[0][1].undo.length, 1);
+    assert.deepEqual(calls, ['local', 'server']);
     assert.equal(paper.graphAnswerStatus(0), 'pending');
     paper.dirty = false;
     paper.syncStatus = 'synced';
@@ -356,7 +366,7 @@ def test_deferred_graph_and_mcq_retry_without_claiming_a_save():
     assert "this._retryDeferredDraft(data)" in method_source(page, "syncToServer")
     assert "this._retryDeferredDraft(d)" in method_source(page, "syncCanvasToServer")
     methods = ",\n".join(method_source(page, name) for name in (
-        "_retryDeferredDraft", "draftAccepted", "graphAnswerStatus",
+        "_retryDeferredDraft", "draftAccepted", "graphObjects", "graphAnswerStatus",
     ))
     script = """
     const assert = require('node:assert/strict');
@@ -371,7 +381,7 @@ def test_deferred_graph_and_mcq_retry_without_claiming_a_save():
     const reply = {saved: false, throttled: true};
     const paper = {
         page: 2, dirty: true, syncStatus: 'saving', _draftRetryTimer: null, _draftRetryCount: 0,
-        insertedGraph: {question: 0, page: 2}, canvasDirty: {0: {1: true}}, writes: 0,
+        graphLayers: {0: {1: [{id: 'g'}]}}, canvasDirty: {0: {1: true}}, writes: 0,
         syncToServer() { this.writes++; },
     """ + methods + """
     };
@@ -407,7 +417,7 @@ def test_deferred_graph_and_mcq_retry_without_claiming_a_save():
     assert.equal(paper.writes, 2);
     paper.locked = false;
     // A normal MCQ has no inserted graph and no dirty canvas whatsoever.
-    paper.insertedGraph = null;
+    paper.graphLayers = {};
     paper.dirty = true;
     paper.canvasDirty = {};
     paper._retryDeferredDraft({saved: false, busy: true});
@@ -416,4 +426,13 @@ def test_deferred_graph_and_mcq_retry_without_claiming_a_save():
     assert.equal(paper.writes, 3);
     """
     result = subprocess.run(["node", "-e", script], capture_output=True, encoding="utf-8", timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_editable_graph_canvas_object_lifecycle():
+    if subprocess.run(["node", "-e", "require.resolve('jsdom')"], cwd=ROOT, capture_output=True).returncode:
+        pytest.skip("requires npm ci (jsdom)")
+    result = subprocess.run(["node", "tests/js/exam-graph-objects.cjs"], cwd=ROOT,
+                            capture_output=True, encoding="utf-8", timeout=15)
     assert result.returncode == 0, result.stderr
