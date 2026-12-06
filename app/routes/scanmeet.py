@@ -8,6 +8,7 @@ from werkzeug.exceptions import HTTPException
 from app.routes.scanmeet_rooms import HUB_ROLES, _actor, _enabled_school, class_rooms_enabled, rooms_bp
 from app.services.scanmeet_class_policy import PLATFORM_ADMIN
 from app.routes.scanmeet_archives import archives_bp
+from app.routes.scanmeet_public_events import events_bp
 from app.services import scanmeet_packages as packages
 from app.services.audit_service import log_activity
 from app.utils.auth import get_supabase, login_required
@@ -15,6 +16,7 @@ from app.utils.auth import get_supabase, login_required
 scanmeet_bp = Blueprint("scanmeet", __name__, url_prefix="/scanmeet")
 scanmeet_bp.register_blueprint(rooms_bp)
 scanmeet_bp.register_blueprint(archives_bp)
+scanmeet_bp.register_blueprint(events_bp)
 PACKAGE_ROLES = {"admin_sekolah", PLATFORM_ADMIN}
 
 

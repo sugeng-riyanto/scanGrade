@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}ScanMeet · Rapat umum · Public meetings{% endblock %}
+{% block page_title %}ScanMeet{% endblock %}
+{% block content %}
+<section class="card p-6 space-y-4">
+  <a class="inline-flex min-h-[44px] items-center text-primary-700 underline" href="{{ url_for('scanmeet.home') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')"></a>
+  <h1 class="text-2xl font-bold" x-text="t('Jadwalkan rapat umum','Schedule a public meeting')"></h1>
+  <p x-text="t('Peserta luar harus masuk dengan akun dan menunggu persetujuan host. Jadwal ini belum mengaktifkan video.','External attendees must sign in and wait for host approval. Scheduling does not enable video yet.')"></p>
+  <form method="post" action="{{ url_for('scanmeet.events.create') }}" class="space-y-4">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    {% if super_admin %}
+    <label class="block"><span x-text="t('NPSN sekolah penyelenggara','Organizing school identifier')"></span>
+      <input class="block min-h-[44px] rounded-lg border border-surface-200 px-3" name="npsn" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required>
+    </label>
+    {% endif %}
+    <label class="block"><span x-text="t('Judul rapat','Meeting title')"></span>
+      <input class="block min-h-[44px] w-full rounded-lg border border-surface-200 px-3" name="title" maxlength="120" required>
+    </label>
+    <label class="block"><span x-text="t('Waktu mulai (WIB)','Start time (WIB)')"></span>
+      <input class="block min-h-[44px] rounded-lg border border-surface-200 px-3" type="datetime-local" name="scheduled_at" required>
+    </label>
+    <button class="btn btn-primary min-h-[44px]" x-text="t('Simpan jadwal','Save schedule')"></button>
+  </form>
+  {% if events %}
+  <h2 class="text-xl font-bold" x-text="t('Jadwal Anda','Your schedule')"></h2>
+  <ul>{% for event in events %}<li><a class="inline-flex min-h-[44px] items-center text-primary-700 underline" href="{{ url_for('scanmeet.events.detail', event_id=event.id) }}">{{ event.title }}</a></li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endblock %}

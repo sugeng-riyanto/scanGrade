@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}ScanMeet · {{ event.title }}{% endblock %}
+{% block page_title %}ScanMeet{% endblock %}
+{% block content %}
+<section class="card p-6 space-y-4" data-sm-public-event>
+  <p class="text-sm font-bold text-primary-700" x-text="t('Rapat umum dengan undangan','Invitation-link meeting')"></p>
+  <h1 class="text-2xl font-bold break-words">{{ event.title }}</h1>
+  <time datetime="{{ event.scheduled_at }}">{{ time_label }}</time>
+  {% if role == "host" %}
+  <p x-text="t('Bagikan alamat halaman ini hanya kepada peserta yang dituju. Mereka tetap harus masuk dengan akun dan disetujui.','Share this page address only with intended participants. They must still sign in and be admitted.')"></p>
+  {% for user_id, name in waiting %}
+  <form method="post" class="flex flex-wrap items-center gap-2 border-t border-surface-200 py-2" action="{{ url_for('scanmeet.events.review', event_id=event.id, user_id=user_id) }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <span class="break-words">{{ name }}</span>
+    <button class="btn btn-primary min-h-[44px]" name="decision" value="admitted" x-text="t('Terima','Admit')"></button>
+    <button class="btn btn-secondary min-h-[44px]" name="decision" value="denied" x-text="t('Tolak','Deny')"></button>
+  </form>
+  {% endfor %}
+  {% elif role == "lobby" %}
+  <p x-text="t('Minta masuk dan tunggu keputusan host. Muat ulang halaman untuk melihat status.','Ask to join and wait for the host. Reload this page to check your status.')"></p>
+  <form method="post" action="{{ url_for('scanmeet.events.request_admission', event_id=event.id) }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-primary min-h-[44px]" x-text="t('Minta masuk','Ask to join')"></button>
+  </form>
+  {% else %}
+  <p x-text="t('Host sudah menerima Anda. Video rapat belum tersedia.','The host has admitted you. Meeting video is not available yet.')"></p>
+  {% endif %}
+</section>
+{% endblock %}
