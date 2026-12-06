@@ -73,6 +73,8 @@
       <button hidden type="button" data-sm-leave class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Keluar sendiri','Leave for me')"></button>
     </div>
     {% if role in ['host','cohost'] %}
+    <p class="sm-lesson-privacy" data-sm-share-unavailable hidden
+       x-text="t('Browser ini belum bisa membagikan layar. Anda tetap bisa melihat layar peserta lain. Untuk membagikan layar, buka rapat dari browser desktop yang mendukungnya.','This browser cannot share its screen. You can still watch other screen shares. To present, open the meeting in a desktop browser that supports screen sharing.')"></p>
     <div data-sm-preview-entry hidden class="sm-presenter-entry">
       <button type="button" data-sm-preview-toggle aria-controls="sm-presenter-preview" aria-expanded="false" aria-describedby="sm-presenter-capture-warning"
               x-text="t('Pratinjau peserta','Audience preview')"></button>

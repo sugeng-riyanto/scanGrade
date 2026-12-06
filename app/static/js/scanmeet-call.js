@@ -10,6 +10,8 @@
     cameraQuality: lookup('camera-quality'), cameraResolution: lookup('camera-resolution'),
   };
   const status = lookup('call-status');
+  const shareUnavailable = lookup('share-unavailable');
+  const canShareScreen = () => typeof navigator.mediaDevices?.getDisplayMedia === 'function';
   const tracks = lookup('tracks');
   const gallery = {
     empty: lookup('gallery-empty'), nav: lookup('gallery-nav'), prev: lookup('gallery-prev'),
@@ -313,10 +315,12 @@
   const tablet = window.matchMedia?.('(min-width: 48rem)');
   const visible = (live) => {
     controls.join.hidden = live;
+    const screenCapture = canShareScreen();
+    if (shareUnavailable) shareUnavailable.hidden = !live || !controls.share || screenCapture;
     if (controls.sound) controls.sound.hidden = !live || room?.canPlaybackAudio !== false;
     for (const key of ['leave', 'camera', 'mic', 'share']) {
       if (controls[key]) controls[key].hidden = !live ||
-        (key === 'share' && !navigator.mediaDevices?.getDisplayMedia);
+        (key === 'share' && !screenCapture);
     }
   };
   const syncButtons = () => {
@@ -659,6 +663,11 @@
     try {
       sdk = await loadSdk();
       if (leftPage) return;
+      if (typeof sdk.isBrowserSupported === 'function' && !sdk.isBrowserSupported()) {
+        put('Browser ini belum mendukung panggilan ScanMeet. Coba buka tautan di browser lain yang sudah diperbarui.',
+          'This browser cannot make ScanMeet calls. Open the meeting link in a different, up-to-date browser.');
+        return;
+      }
       const response = await fetch(root.dataset.ticket, {
         credentials: 'same-origin', method: 'POST', cache: 'no-store', redirect: 'error',
         headers: {'X-CSRF-Token': lookup('call-csrf').value, 'Accept': 'application/json'},
@@ -783,6 +792,10 @@
     button?.addEventListener('click', async () => {
       const participant = room?.localParticipant;
       if (!participant || button.disabled) return;
+      if (method === 'setScreenShareEnabled' && !participant[enabled] && !canShareScreen()) {
+        visible(true);
+        return;
+      }
       if (controls.audioOnly.checked && method !== 'setMicrophoneEnabled') {
         put('Nonaktifkan mode audio saja untuk menyalakan video.', 'Turn off audio-only mode to enable video.');
         return;
