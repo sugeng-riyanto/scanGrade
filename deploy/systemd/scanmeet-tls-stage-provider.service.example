@@ -1,0 +1,29 @@
+# Inactive example. Not for a shared/public ingress host.
+[Unit]
+Description=Isolated ScanMeet staging certificate provider
+Requires=scanmeet-tls-stage-provider.socket
+After=scanmeet-tls-stage-provider.socket network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/local/libexec/scanmeet-tls-stage-provider serve
+Restart=on-failure
+RestartPreventExitStatus=20
+KillMode=control-group
+TimeoutStopSec=10s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/scanmeet-tls-stage
