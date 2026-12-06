@@ -44,6 +44,7 @@ def test_preview_only_handles_render_without_turning_panning_on_for_the_graph(ap
     for corner in ("nw", "ne", "sw", "se"):
         assert f'data-corner="{corner}"' in preview
         assert f'data-corner="{corner}"' not in pupil
-    assert "if (this.previewMode) this.annotationPanning = false;" in preview.split(
-        "async prepareGraphAnswer(", 1)[1].split("placeGraphAtDefault", 1)[0]
+    for html in (preview, pupil):
+        placement = html.split("async prepareGraphAnswer(", 1)[1].split("placeGraphAtDefault", 1)[0]
+        assert placement.index("this.pendingGraph = {") < placement.index("this.annotationPanning = false;")
     assert "Graph is preview-only. Nothing is saved." in preview

@@ -37,7 +37,7 @@ ink.width = 1000;
 ink.height = 1200;
 const active = Object.assign(methods, {
     currentQ: 0, page: 1, totalPages: 2, isEssayCurrent: true, paperBlocked: false,
-    submitted: false, previewMode: false, questions: [{type: 'essay', origIdx: 1}],
+    submitted: false, previewMode: false, annotationPanning: true, questions: [{type: 'essay', origIdx: 1}],
     answersText: {0: 'Keep my paragraph'}, canvasData: {0: {0: png}},
     hasDrawn: {0: {0: true}}, textBoxes: {0: {0: []}}, paragraphs: {},
     graphLayers: {}, graphComposite: {}, graphHistories: {}, canvasRestoring: {},
@@ -54,7 +54,9 @@ function key(value) {
     return {key: value, preventDefault() {}, stopPropagation() {}};
 }
 (async () => {
+    assert.equal(active.annotationPanning, true, 'opening the pupil exam keeps Scroll');
     await active.prepareGraphAnswer(); // the actual graph dialog action
+    assert.equal(active.annotationPanning, false, 'explicit insertion exits Scroll so placement is not inert');
     assert.equal(active.graphAnswerStatus(0), 'place');
     active.placeGraphAtDefault(0);
     const original = {...first()};
@@ -97,7 +99,9 @@ function key(value) {
     assert.equal(active.graphObjects(0).length, 0);
     assert.equal(active.graphCanUndo(0), false);
     active.page = 1;
+    active.annotationPanning = true;
     active.selectGraph(0, original.id);
+    assert.equal(active.annotationPanning, false, 'selecting an existing graph enables mouse/touch editing');
     active.paperBlocked = true;
     active.deleteGraph(0);
     assert.equal(active.graphObjects(0).length, 1);

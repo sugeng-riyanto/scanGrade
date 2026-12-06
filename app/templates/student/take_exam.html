@@ -4784,7 +4784,7 @@ function examApp(duration, totalQ) {
         toggleAnnotationPan(i) {
             if (this.annotationPanning) this.setEssayCanvasMode(i, 'pen');
             else {
-                if (this.previewMode && this.graphEditMode) this.resetGraphEditing();
+                if (this.graphEditMode) this.resetGraphEditing();
                 this.annotationPanning = true;
             }
         },
@@ -5143,7 +5143,7 @@ function examApp(duration, totalQ) {
             return {cls: 'text-orange-400', icon: 'fas fa-paint-brush'};
         },
         setEssayCanvasMode(i, mode) {
-            if (this.previewMode && this.graphEditMode) this.resetGraphEditing();
+            if (this.graphEditMode) this.resetGraphEditing();
             this.annotationPanning = false;
             this.essayCanvasMode[i] = mode;
             this.$nextTick(() => this._updateCanvasCursor(i));
@@ -7278,7 +7278,7 @@ function examApp(duration, totalQ) {
         selectGraph(i, id) {
             if (!this.graphPaperActive(i) || !this.graphObjects(i).some(o => o.id === id)) return;
             this.graphEditMode = true;
-            if (this.previewMode) this.annotationPanning = false;
+            this.annotationPanning = false;
             this.graphSelection = {question: i, page: this.page, id};
         },
         refreshGraphCanvas(i, p) {
@@ -7450,8 +7450,8 @@ function examApp(duration, totalQ) {
                 if (!source) throw new Error('Graph image does not fit the portable limit');
                 this.resetGraphEditing();
                 this.pendingGraph = { source, question, page };
-                // Preview opens in Scroll mode, which makes the whole paper inert.
-                if (this.previewMode) this.annotationPanning = false;
+                // This explicit insertion turns off Scroll so placement and graph controls can receive input.
+                this.annotationPanning = false;
                 this.closeGraph();
             } catch (error) {
                 this.graphCaptureFailed = true;
