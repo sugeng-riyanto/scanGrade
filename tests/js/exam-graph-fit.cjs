@@ -31,9 +31,38 @@ function mathTests() {
   assert.equal(math.fit([[0,0],[1,0],[2,0]],'linear').r2,null);
   assert.equal(math.fit([[0,0],[1,1]],'linear').interpolating,true);
   assert.equal(math.fit([[0,0],[1,1],[2,4]],'quadratic').interpolating,true);
-  assert.equal(math.fit([[0,0],[1,0]],'exponential').error,'model');
+  assert.equal(math.fit([[0,0],[1,0]],'unsupported_model').error,'model');
   const shifted = math.fit([[1e9,1],[1e9+1,2],[1e9+2,5],[1e9+3,10]],'quadratic');
   assert.equal(shifted.standard,null); approx(shifted.evaluate(1e9+2),5);
+  const cubic = math.fit([-3,-2,-1,0,1,2,3].map(x=>[x,x**3-2*x*x+x+4]),'cubic');
+  approx(cubic.evaluate(-1.25),-2.328125);
+  approx(cubic.r2,1);
+  assert.match(math.equation(cubic,'en'),/x³/);
+  assert.deepEqual(math.fit([[1,1],[2,3],[3,9],[1,2]],'cubic'),{error:'distinct',minimum:4});
+  const log = math.fit([1,2,3,4,5].map(x=>[x,2+3*Math.log(x)]),'logarithmic');
+  approx(log.evaluate(2.5),2+3*Math.log(2.5));
+  assert.match(math.expression(log),/ln/);
+  const inverse = math.fit([-5,-3,-2,-1].map(x=>[x,2+3/x]),'inverse');
+  approx(inverse.evaluate(-1.5),0);
+  assert.equal(math.fit([[-2,1],[-1,2],[1,3]],'inverse').error,'inverseDomain');
+  assert.equal(math.fit([[0,2],[2,4]],'logarithmic').error,'positiveX');
+  assert.equal(math.fit([[0,2],[2,4]],'power').error,'positiveX');
+  assert.equal(math.fit([[1,0],[2,4]],'power').error,'positiveY');
+  assert.equal(math.fit([[1,-1],[2,4]],'exponential').error,'positiveY');
+  const exp = math.fit([-2,-1,0,1,2].map(x=>[x,3*2**x]),'exponential');
+  approx(exp.evaluate(1.25),3*2**1.25,1e-6);
+  assert.match(math.expression(exp),/e\^/);
+  assert.match(math.expression(exp),/\\le x\\le/);
+  const power = math.fit([1,2,3,4,5].map(x=>[x,1.5*x**(2/3)]),'power');
+  approx(power.evaluate(3.5),1.5*3.5**(2/3),1e-6);
+  assert.match(math.expression(power),/frac\{x\}/);
+  // With noisy positive measurements original-y loss must beat log-y linear regression.
+  const noisyExponential = [[0,1],[1,3],[2,5],[3,10],[4,20],[5,30]];
+  const originalFit = math.fit(noisyExponential,'exponential');
+  const transformedFit = math.fit(noisyExponential.map(([x,y])=>[x,Math.log(y)]),'linear');
+  const loss = prediction => noisyExponential.reduce((sum,[x,y])=>sum+(y-prediction(x))**2,0);
+  assert(loss(originalFit.evaluate)<loss(x=>Math.exp(transformedFit.evaluate(x))));
+  assert.equal(math.fit([[1,2],[2,2],[3,2]],'exponential').r2,null);
   console.log('PASS data engine: paired values, locale, bounded fit, repeat x, R² and degenerate data');
 }
 if (process.argv[2] === 'engine') {
@@ -78,13 +107,20 @@ if (process.argv[2] === 'engine') {
   assert.equal(actual.columns[0].values.length, flags === 'student' ? 3 : 5);
   assert(commands.has('existing-teacher-graph'));
   assert(calc.bounds.right > 2);
-  for (const name of ['linear', 'quadratic']) {
-    const linear = name === 'linear';
-    const allowed = flags === 'both' || (flags === 'linear' && linear) || (flags === 'quadratic' && !linear);
+  for (const name of math.models) {
+    const allowed = (flags === 'both' && ['linear','quadratic'].includes(name)) || flags === name;
     assert.equal(select.querySelector('[value='+name+']').disabled,!allowed);
     select.value = name; // Deliberately attempt to opt into a disabled model by script.
     q('run').click();
     if (allowed) {
+      if (['logarithmic','power','inverse'].includes(name)) {
+        assert(!commands.has('sg-fit-model'),'zero x retains raw points but does not fit this model');
+        assert.match(q('status').textContent,/Titik ukur tetap diplot/);
+        const zeroX=q('rows').querySelector('input');
+        zeroX.value='0.5';
+        q('run').click();
+        zeroX.value='0';
+      }
       assert.equal(commands.get('sg-fit-model').lineStyle,'SOLID');
       assert.match(commands.get('sg-fit-model').latex,/\\le x\\le/);
       assert.match(q('result').textContent,/R² =/);
