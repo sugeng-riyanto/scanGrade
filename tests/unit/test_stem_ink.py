@@ -325,3 +325,32 @@ def test_three_lane_near_touching_equations_remain_editable_literal_transcriptio
     }
     """
     subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_fraction_preserves_positioned_digits_on_both_rows():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {component, transcribe} = require(process.argv[1]);
+    const draw = (glyph, x, y, w, h) => glyph.map(s => s.map(([u,v]) => [x+u*w,y+v*h]));
+    const x = [[[0,0],[.42,.40],[.81,.83],[1,1]],[[.94,.05],[.65,.48],[.30,.78],[.12,.99]]];
+    const two = [[[0,.22],[.14,.05],[.43,0],[.78,.04],[.94,.20],[.83,.38],[.56,.57],
+        [.19,.83],[.04,.98],[.60,1],[1,.95]]];
+    const numerator = [...draw(x,.20,.235,.08,.115), ...draw(two,.29,.175,.06,.067)];
+    const bar = [[.12,.45],[.50,.45]];
+    const denominator = y => [...draw(x,.20,.59,.08,.115), ...draw(two,.29,y,.055,.07)];
+    const fraction = y => [...numerator,bar,...denominator(y)];
+    assert.deepEqual(transcribe(fraction(.54),'fraction'), {first:'x²',second:'x²'});
+    assert.deepEqual(transcribe(fraction(.67),'fraction'), {first:'x²',second:'x₂'});
+    assert.deepEqual(transcribe(fraction(.64),'fraction'), {first:'x²',second:'x2'});
+    assert.deepEqual(transcribe(fraction(.59),'fraction'), {first:'x²',second:'x□'});
+    const state = component();
+    state.structure = 'fraction';
+    state.strokes = fraction(.59);
+    state.guessInk();
+    assert.equal(state.notation, '', 'ambiguous digit placement is not insertable');
+    state.editDraft();
+    state.second = 'x²';
+    assert.equal(state.notation, '(x²) / (x²)', 'manual correction enables an explicit insert');
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)

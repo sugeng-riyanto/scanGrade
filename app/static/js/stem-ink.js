@@ -254,7 +254,8 @@
                 else { unclear = true; break; }
             }
             if (!unclear && above.length && below.length) {
-                return {first: lineDraft(above), second: lineDraft(below)};
+                // Both sides are independent writing lines; keep positioned digits.
+                return {first: lineDraft(above, true), second: lineDraft(below, true)};
             }
         }
         return {first: '□', second: '□'};
