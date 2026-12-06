@@ -18,7 +18,10 @@
         span.contentEditable = 'false';
         span.setAttribute('role', 'img');
         span.setAttribute('aria-label', label);
-        const text = doc.createElement('span');
+        // Keep the hidden Latin storage token from setting dir=auto on an
+        // Arabic or other RTL paragraph when handwriting is its first item.
+        const text = doc.createElement('bdi');
+        text.dir = 'ltr';
         text.className = 'sg-answer-ink-marker';
         text.setAttribute('aria-hidden', 'true');
         text.textContent = token(key);

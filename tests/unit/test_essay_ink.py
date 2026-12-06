@@ -21,7 +21,11 @@ def _sample(size=(20, 10), fmt="PNG", **kwargs):
 
 def test_verified_raster_survives_roundtrip_inline_and_between_existing_newlines():
     src = _sample()
-    for before, after in [("Sebelum ", " sesudah"), ("Baris awal\n\n", "\nBaris akhir")]:
+    for before, after in [
+        ("Sebelum ", " sesudah"), ("Baris awal\n\n", "\nBaris akhir"),
+        ("简体中文：", "，继续作答。"), ("\nمرحبا\n", "\nكيف حالك؟"),
+        ("日本語 한국어 ", " τέλος"),
+    ]:
         text = f"{before}{MARKER}{after}"
         answers = {"0": {"text": text, "paragraphs": [{"html": f"<p>{text}</p>"}],
                          "ink_inserts": {ID: src}, "pages": {"0": {"canvas": "unchanged"}}}}
@@ -77,7 +81,7 @@ def test_route_draft_roundtrip_and_removal_preserve_text(app, monkeypatch):
     key = "1234567890abcdef" * 2
     image = "data:image/png;base64," + b64encode(canvas.getvalue()).decode()
     marker = f"[[SGINK_{key}]]"
-    text = f"Sebelum\n\n{marker}\n\nSesudah"
+    text = f"简体中文：开始\n\n{marker}\n\nمَرْحَبًا"
     answer = {"type": "essay", "text": text, "paragraphs": [{"text": text}],
               "ink_inserts": {key: image}, "pages": {}}
     sb, row = sitting(started=NOW - 120, exam_over={"question_types": {"0": "essay"}})
@@ -87,9 +91,9 @@ def test_route_draft_roundtrip_and_removal_preserve_text(app, monkeypatch):
     assert status == 200 and body["saved"]
     read = row["answers"]["0"]
     assert read["ink_inserts"] == {key: image}
-    assert essay_answer_text(read) == "Sebelum\n\n[Tulisan tangan]\n\nSesudah"
+    assert essay_answer_text(read) == "简体中文：开始\n\n[Tulisan tangan]\n\nمَرْحَبًا"
     assert essay_ink_parts(read, essay_answer_text(read, keep_ink_markers=True)) == [
-        {"text": "Sebelum\n\n"}, {"src": image}, {"text": "\n\nSesudah"}
+        {"text": "简体中文：开始\n\n"}, {"src": image}, {"text": "\n\nمَرْحَبًا"}
     ]
     body, status = sync(sb, monkeypatch, app, clock=[NOW + 15], payload={
         "rev": body["rev"], "answers": {"0": {
@@ -139,6 +143,19 @@ def test_editor_inserts_without_deleting_selected_text_or_existing_breaks():
       prepare('ABC DEF',0,0,3);
       assert.equal(api.insert(edit,data,false,key,'Handwriting'),true);
       assert.equal(api.storageHtml(edit),'ABC'+marker+' DEF');
+      for (const [before,after,separate] of [
+        ['简体中文：','，继续作答。',false],
+        ['مَرْحَبًا ',' كيف حالك؟',false],
+        ['한국어 日本語',' ελληνικά',true]
+      ]) {
+        prepare(before+after,0,before.length);
+        assert.equal(api.insert(edit,data,separate,key,'Handwriting'),true);
+        const br=separate?'<br>':'', stored=before+br+marker+br+after;
+        assert.equal(api.storageHtml(edit),stored);
+        api.restore(edit,stored,{[key]:data},'Handwriting');
+        assert.equal(edit.querySelector('bdi.sg-answer-ink-marker[dir=ltr]').textContent,marker);
+        assert.equal(api.storageHtml(edit),stored);
+      }
       prepare('ABC DEF',0,3);
       api.insert(edit,'x²\nF=ma',true);
       assert.equal(edit.innerHTML,'ABC<br>x²<br>F=ma<br> DEF');

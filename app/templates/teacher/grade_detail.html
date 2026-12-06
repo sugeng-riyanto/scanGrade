@@ -759,7 +759,7 @@
                                        one place the answer has to be complete. The box
                                        scrolls; the count beside it is how a truncation would
                                        be visible if one ever came back. #}
-                                    <div class="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto" data-essay-answer-display>{% for part in essay_ink_parts(ans_raw, student_text) %}{% if part.src %}<img class="sg-answer-ink-image" src="{{ part.src }}" alt="Tulisan tangan siswa">{% else %}{{ part.text }}{% endif %}{% endfor %}</div>
+                                    <div dir="auto" class="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto" data-essay-answer-display>{% for part in essay_ink_parts(ans_raw, student_text) %}{% if part.src %}<img class="sg-answer-ink-image" src="{{ part.src }}" alt="Tulisan tangan siswa">{% else %}{{ part.text }}{% endif %}{% endfor %}</div>
                                     <p class="text-[10px] text-slate-400 mt-1">{{ essay_answer_text(ans_raw)|length }} karakter</p>
                                     <!-- OCR Canvas Result Area (hidden by default) -->
                                     <div :id="'ocr-area-' + {{ i }}" class="hidden mt-2">

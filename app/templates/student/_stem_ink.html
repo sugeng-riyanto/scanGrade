@@ -22,7 +22,7 @@
         <p x-show="structure === 'multiline'" x-text="t('Tulis satu persamaan per baris. Garisnya hanya panduan; goresan yang sedikit melewatinya tetap bisa dibaca.','Write one equation per line. The guides are approximate; a small overshoot can still be read.')"></p>
         <div dir="ltr"><canvas x-ref="notationPad" width="864" height="288" role="img" class="sg-stem-ink-pad"
             :class="structure === 'multiline' ? 'sg-stem-ink-multiline' : ''"
-            :aria-label="t('Kanvas tulis persamaan','Equation writing canvas')"
+            :aria-label="t('Kanvas tulisan tangan dan rumus','Handwriting and equation canvas')"
             @pointerdown.prevent="startInk($event)" @pointermove="moveInk($event)"
             @pointerup="endInk($event)" @pointercancel="endInk($event)" @lostpointercapture="endInk($event)"></canvas></div>
         <p x-show="unknown" role="status" x-text="t('Ganti kotak □ pada draf sebelum menyisipkan. Bentuk mirip seperti O dan 0 perlu dibedakan sendiri.','Replace each □ before inserting. Confirm look-alike symbols such as O and 0 yourself.')"></p>
@@ -76,6 +76,7 @@
             </div>
         </details>
         <div x-show="(essayMode[i] || (isCanvasEssay(i) ? 'canvas' : 'text')) === 'text'">
+            <p data-stem-handwriting-language-help x-text="t('Untuk Mandarin Sederhana, Arab, atau bahasa lain, pilih Sisipkan tulisan asli. Goresan dipertahankan tanpa deteksi atau konversi ke teks.','For Simplified Chinese, Arabic, or any other language, choose Insert handwriting as drawn. Your strokes are kept without recognition or conversion to text.')"></p>
             <label class="sg-stem-ink-row">
                 <span x-text="t('Posisi di teks jawaban','Position in answer text')"></span>
                 <select class="tap-44" data-stem-placement x-model="stemsOwnLine">
