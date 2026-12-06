@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}ScanMeet · TLS{% endblock %}
+{% block page_title %}<span x-text="t('Sertifikat media ScanMeet','ScanMeet media certificate')"></span>{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-3xl space-y-5">
+  <header class="card p-5 md:p-8 space-y-3">
+    <a class="btn btn-secondary min-h-[44px]" href="{{ url_for('super_admin.scanmeet_school_licenses') }}" x-text="t('Kembali ke kelola ScanMeet','Back to ScanMeet management')"></a>
+    <h1 class="text-2xl font-extrabold" x-text="t('Sertifikat media ScanMeet','ScanMeet media certificate')"></h1>
+    <p x-text="t('Perbarui sertifikat pada layanan media khusus ScanMeet. Ini tidak memublikasikan ScanMeet, mengaktifkan sekolah, atau mengubah ujian dan paket.','Renew the certificate on the dedicated ScanMeet media service. This does not publish ScanMeet, enable schools, or change exams and plans.')"></p>
+  </header>
+  <section class="card p-5 md:p-8 space-y-4" aria-labelledby="scanmeet-tls-status">
+    <h2 id="scanmeet-tls-status" class="text-xl font-bold" x-text="t('Status perpanjangan','Renewal status')"></h2>
+    <div role="status">
+      {% if state.state == 'disabled' %}
+        <p x-text="t('Kontrol otomatis belum diaktifkan.','Automatic controls are not enabled.')"></p>
+      {% elif state.state == 'unavailable' %}
+        <p x-text="t('Status belum tersedia. Tidak ada tindakan yang dapat dikonfirmasi.','Status is unavailable. No action can be confirmed.')"></p>
+      {% elif state.state == 'idle' %}
+        <p x-text="t('Belum ada permintaan perpanjangan.','No renewal request yet.')"></p>
+      {% elif state.state == 'queued' %}
+        <p x-text="t('Permintaan masuk antrean. Sertifikat belum diperbarui.','The request is queued. The certificate has not been renewed.')"></p>
+      {% elif state.state == 'running' %}
+        <p x-text="t('Operator sedang memproses. Hasil belum terkonfirmasi.','The operator is working. The result is not confirmed yet.')"></p>
+      {% elif state.state == 'stalled' %}
+        <p x-text="t('Batas waktu terlampaui tanpa konfirmasi operator. Jangan anggap sertifikat sudah diperbarui.','The time limit passed without operator confirmation. Do not assume the certificate was renewed.')"></p>
+      {% elif state.state == 'succeeded' and state.result == 'renewed' %}
+        <p x-text="t('Operator mengonfirmasi sertifikat diperbarui dan diverifikasi. Status rilis tidak berubah.','The operator confirmed renewal and verification. Release status is unchanged.')"></p>
+      {% elif state.state == 'succeeded' and state.result == 'not_due' %}
+        <p x-text="t('Operator mengonfirmasi sertifikat belum perlu diperbarui.','The operator confirmed that renewal was not due.')"></p>
+      {% elif state.state == 'failed' %}
+        {% if state.result == 'provider_unavailable' %}
+          <p x-text="t('Layanan media tidak dapat dihubungi oleh operator.','The operator could not reach the media service.')"></p>
+        {% elif state.result == 'install_failed' %}
+          <p x-text="t('Operator tidak berhasil memasang sertifikat.','The operator could not install the certificate.')"></p>
+        {% elif state.result == 'verification_failed' %}
+          <p x-text="t('Operator tidak dapat memverifikasi sertifikat.','The operator could not verify the certificate.')"></p>
+        {% elif state.result == 'operator_unavailable' %}
+          <p x-text="t('Operasi ditutup tanpa konfirmasi perpanjangan.','The operation closed without renewal confirmation.')"></p>
+        {% else %}
+          <p x-text="t('Operator melaporkan perpanjangan gagal.','The operator reported a renewal failure.')"></p>
+        {% endif %}
+      {% endif %}
+    </div>
+    {% if state.requested_at %}<p><span x-text="t('Diminta pada','Requested at')"></span> <time datetime="{{ state.requested_at.isoformat() }}">{{ state.requested_at.strftime('%Y-%m-%d %H:%M UTC') }}</time></p>{% endif %}
+    {% if state.finished_at %}<p><span x-text="t('Dicatat pada','Recorded at')"></span> <time datetime="{{ state.finished_at.isoformat() }}">{{ state.finished_at.strftime('%Y-%m-%d %H:%M UTC') }}</time></p>{% endif %}
+    {% if notice == 'confirm' %}
+      <p role="alert" x-text="t('Konfirmasi tindakan sebelum mengirim permintaan.','Confirm the operation before submitting the request.')"></p>
+    {% elif notice in ('busy','cooldown') %}
+      <p role="alert" x-text="t('Masih ada permintaan aktif atau jeda pengamanan. Periksa status sebelum mencoba lagi.','Another request is active or the cooldown applies. Check status before trying again.')"></p>
+    {% elif notice in ('operator_unavailable','unavailable') %}
+      <p role="alert" x-text="t('Permintaan baru tidak terkonfirmasi. Muat ulang untuk melihat status terakhir.','A new request was not confirmed. Refresh to see the latest status.')"></p>
+    {% endif %}
+    {% if state.operator_ready and state.state not in ('queued','running') %}
+      <form method="post" action="{{ url_for('super_admin.scanmeet_media_renew') }}" class="space-y-4">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label class="flex items-center gap-3 min-h-[44px]"><input type="checkbox" name="confirm" value="yes" required>
+          <span x-text="t('Saya mengizinkan perpanjangan pada layanan media khusus ScanMeet.','I authorize renewal on the dedicated ScanMeet media service.')"></span>
+        </label>
+        <button type="submit" class="btn btn-primary min-h-[44px]" x-text="t('Ajukan perpanjangan','Request renewal')"></button>
+      </form>
+    {% elif state.state not in ('disabled','unavailable') and not state.operator_ready %}
+      <p x-text="t('Operator belum siap. Permintaan baru tidak dapat dibuat.','The operator is not ready. New requests are unavailable.')"></p>
+    {% endif %}
+    <a class="btn btn-secondary min-h-[44px]" href="{{ url_for('super_admin.scanmeet_media_operations') }}" x-text="t('Muat ulang status','Refresh status')"></a>
+  </section>
+</div>
+{% endblock %}

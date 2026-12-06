@@ -601,6 +601,12 @@
       "coverage": 0,
       "frozen": false
     },
+    "super_admin/scanmeet_media_operations.html": {
+      "pairs": 27,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
     "super_admin/scanmeet_schools.html": {
       "pairs": 70,
       "leftovers": 0,
