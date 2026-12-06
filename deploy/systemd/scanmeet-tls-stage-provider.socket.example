@@ -1,0 +1,14 @@
+# Inactive example: isolated staging machine only.
+[Unit]
+Description=Isolated ScanMeet TLS staging operator socket
+
+[Socket]
+ListenSequentialPacket=/run/scanmeet-tls-stage-provider.sock
+SocketUser=root
+SocketGroup=scanmeet-tls-worker
+SocketMode=0660
+Accept=no
+Backlog=1
+
+[Install]
+WantedBy=sockets.target
