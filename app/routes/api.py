@@ -1162,6 +1162,9 @@ def _get_exam_cached(exam_id, supabase):
 @open_year_required("exam_id")
 def student_sync_draft():
     """Sync student draft — lightweight MCQ/text every 20s, canvas every 60s."""
+    # Staff use teacher-owned editing and preview routes, never pupil sittings.
+    if g.get("user_role") != "murid":
+        return jsonify({"saved": False, "denied": True, "error": "student_role_required"}), 403
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"saved": False, "error": "invalid_draft"}), 400
@@ -1177,25 +1180,24 @@ def student_sync_draft():
     # path and the page routes cannot drift apart again — and it DENIES on error.
     # The previous version wrapped the whole check in `except Exception: pass`,
     # so a failed lookup let the write through, which is the opposite of a check.
-    if g.get("user_role") == "murid":
-        from app.utils.auth import get_supabase as _gs
-        _sb = _gs()
-        # The two SEB columns ride along on a read this path already makes, so the
-        # observation below costs no round trip — and it happens *before* any
-        # decision on this request, which is what makes it evidence about the save
-        # rather than about a save that happened to be allowed anyway.
-        _exam_check = row_or_none(
-            _sb.table("exams").select("school_id, class_ids, target_mode, is_published, status,"
-                                      " require_seb, seb_config_key")
-            .eq("id", exam_id).maybe_single().execute()
-        )
-        seb_service.observe_save_key(
-            _exam_check or {}, exam_id, request.url,
-            request.headers.get(seb_config_key.CONFIG_KEY_HEADER), "sync-draft")
-        allowed, _why = exam_sitting_allowed(_sb, _exam_check or {}, exam_id, g.user_id)
-        if not allowed:
-            current_app.logger.warning("sync-draft denied: exam %s user %s", exam_id, g.user_id)
-            return jsonify({"saved": False, "at": int(time.time()), "denied": True})
+    from app.utils.auth import get_supabase as _gs
+    _sb = _gs()
+    # The two SEB columns ride along on a read this path already makes, so the
+    # observation below costs no round trip — and it happens *before* any
+    # decision on this request, which is what makes it evidence about the save
+    # rather than about a save that happened to be allowed anyway.
+    _exam_check = row_or_none(
+        _sb.table("exams").select("school_id, class_ids, target_mode, is_published, status,"
+                                  " require_seb, seb_config_key")
+        .eq("id", exam_id).maybe_single().execute()
+    )
+    seb_service.observe_save_key(
+        _exam_check or {}, exam_id, request.url,
+        request.headers.get(seb_config_key.CONFIG_KEY_HEADER), "sync-draft")
+    allowed, _why = exam_sitting_allowed(_sb, _exam_check or {}, exam_id, g.user_id)
+    if not allowed:
+        current_app.logger.warning("sync-draft denied: exam %s user %s", exam_id, g.user_id)
+        return jsonify({"saved": False, "at": int(time.time()), "denied": True})
     lock_key = f"sync:{g.user_id}:{exam_id}"
     rlock = _redis_lock(lock_key)
     if not rlock:
