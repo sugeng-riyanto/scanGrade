@@ -61,7 +61,10 @@ def test_pilot_super_admin_confirmation_scope_and_exact_rpc(pilot):
     assert calls == []
     app.config["SCANMEET_ORDINARY_PILOT_NPSN"] = NPSN
     assert submit(c).json["changed"] is True
-    assert submit(c, action="revoke").json["changed"] is True
+    revoked = submit(c, action="revoke")
+    assert revoked.status_code == 202
+    assert revoked.json["changed"] is True
+    assert revoked.json["room_shutdown_unverified"] is True
     assert calls == [
       ("scanmeet_set_ordinary_pilot", {"p_npsn": NPSN, "p_actor": ACTOR, "p_action": action})
       for action in ("grant", "revoke")

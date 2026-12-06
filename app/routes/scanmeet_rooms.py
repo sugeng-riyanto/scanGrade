@@ -223,7 +223,12 @@ def create(db, actor):
     from app.routes.scanmeet_archives import enabled as archives_enabled
     if archives_enabled():
         payload["retention_managed"] = True
-    created = _rows(db.table("scanmeet_class_rooms").insert(payload))
+    try:
+        created = _rows(db.table("scanmeet_class_rooms").insert(payload))
+    except APIError as exc:
+        if exc.code == "23514" and exc.message == "scanmeet_pilot_schedule_closed":
+            abort(409)
+        raise
     if not created:
         abort(503)
     return redirect(url_for("scanmeet.rooms.detail", room_id=created[0]["id"]), code=303)
