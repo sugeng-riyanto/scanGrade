@@ -135,7 +135,7 @@
   function equation(f, language) {
     const lang = language?.startsWith('en') ? 'en' : 'id';
     const number = n => {
-      const [v, exponent] = round(n).toString().split('e');
+      const [v, exponent] = Number(n.toPrecision(6)).toString().split('e');
       return (lang === 'en' ? v : v.replace('.', ',')) + (exponent ? 'e' + exponent : '');
     };
     const label = f.standard ? 'x' : 'z';
