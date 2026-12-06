@@ -116,4 +116,62 @@ BEGIN
   ASSERT NOT has_function_privilege('authenticated','scanmeet_start_class_room(uuid,uuid,uuid)','EXECUTE');
 END;
 $$;
+ALTER TABLE schools ADD COLUMN npsn text;
+CREATE TABLE audit_logs(user_id uuid, action text, entity_type text, entity_id text,
+  old_data jsonb, new_data jsonb, created_at timestamptz);
+\ir ../supabase/migrations/083_scanmeet_class_media_lifecycle.sql
+\ir ../supabase/migrations/098_scanmeet_ordinary_pilot_grants.sql
+DO $$
+DECLARE
+  target uuid := gen_random_uuid(); other uuid := gen_random_uuid();
+  host uuid := gen_random_uuid(); other_host uuid := gen_random_uuid(); operator uuid := gen_random_uuid();
+  active_room uuid; scheduled_room uuid; other_room uuid;
+  future_check timestamptz := clock_timestamp() + interval '25 seconds';
+  due_check timestamptz;
+BEGIN
+  INSERT INTO schools VALUES(target,'12345001'),(other,'12345002');
+  INSERT INTO profiles VALUES(host,target,'guru','active'),(other_host,other,'guru','active'),
+    (operator,NULL,'super_admin','active');
+  INSERT INTO scanmeet_school_entitlements(school_id,enabled,status,valid_until,participant_limit,
+    session_limit_minutes,session_allowance,concurrent_room_limit,plan_code)
+    VALUES(target,true,'paid',now()+interval '1 day',40,60,NULL,1,'kelas');
+  ASSERT scanmeet_set_ordinary_pilot('12345001',operator,'grant')='ok';
+  INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+    VALUES(target,'staff',host,host,'Current pilot',now()) RETURNING id INTO active_room;
+  INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+    VALUES(target,'staff',host,host,'Future schedule',now()) RETURNING id INTO scheduled_room;
+  INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at,status,media_check_after,started_at,expires_at,participant_limit)
+    VALUES(other,'staff',other_host,other_host,'Other school',now(),'active',future_check,now(),now()+interval '20 minutes',8)
+    RETURNING id INTO other_room;
+  PERFORM scanmeet_start_class_room(target,active_room,host);
+  UPDATE scanmeet_class_rooms SET media_check_after=future_check WHERE id=active_room;
+  ASSERT scanmeet_set_ordinary_pilot('12345001',host,'revoke')='forbidden';
+  ASSERT (SELECT status='active' AND media_check_after=future_check FROM scanmeet_class_rooms WHERE id=active_room);
+  BEGIN
+    ALTER TABLE audit_logs ADD CONSTRAINT synthetic_audit_failure
+      CHECK (action <> 'ordinary_pilot_revoke') NOT VALID;
+    PERFORM scanmeet_set_ordinary_pilot('12345001',operator,'revoke');
+    RAISE EXCEPTION 'expected atomic rollback when audit fails';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  ASSERT (SELECT class_mode_enabled FROM scanmeet_school_entitlements WHERE school_id=target);
+  ASSERT (SELECT status='active' AND media_check_after=future_check FROM scanmeet_class_rooms WHERE id=active_room);
+  ASSERT scanmeet_set_ordinary_pilot('12345001',operator,'revoke')='ok';
+  SELECT media_check_after INTO due_check FROM scanmeet_class_rooms WHERE id=active_room;
+  ASSERT (SELECT status='ending' AND ended_at IS NULL FROM scanmeet_class_rooms WHERE id=active_room);
+  ASSERT due_check < future_check AND due_check <= clock_timestamp();
+  ASSERT (SELECT status='scheduled' FROM scanmeet_class_rooms WHERE id=scheduled_room);
+  ASSERT (SELECT status='active' AND media_check_after=future_check FROM scanmeet_class_rooms WHERE id=other_room);
+  ASSERT (SELECT NOT class_mode_enabled AND class_pilot_until <= clock_timestamp()
+    AND sessions_used=0 AND class_pilot_sessions_used=1 FROM scanmeet_school_entitlements WHERE school_id=target);
+  ASSERT (SELECT count(*)=1 FROM audit_logs WHERE action='ordinary_pilot_revoke' AND user_id=operator);
+  ASSERT scanmeet_set_ordinary_pilot('12345001',operator,'revoke')='unchanged';
+  ASSERT (SELECT media_check_after=due_check FROM scanmeet_class_rooms WHERE id=active_room);
+  BEGIN
+    PERFORM scanmeet_start_class_room(target,scheduled_room,host);
+    RAISE EXCEPTION 'expected revoke to stop new starts';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'scanmeet_license_inactive' THEN RAISE; END IF;
+  END;
+END;
+$$;
 ROLLBACK;
