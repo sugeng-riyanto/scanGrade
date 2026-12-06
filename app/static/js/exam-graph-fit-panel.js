@@ -9,8 +9,8 @@
     const field = name => panel.querySelector('[data-fit-' + name + ']');
     const rows = field('rows'), model = field('model'), result = field('result');
     const local = field('local'), svg = local.querySelector('svg'), status = field('status'), legend = field('legend');
-    const choice = value => value === 'raw' || (value === 'linear' && panel.dataset.allowLinear === 'true') ||
-      (value === 'quadratic' && panel.dataset.allowQuadratic === 'true');
+    const choice = value => value === 'raw' ||
+      (math.models.includes(value) && panel.getAttribute('data-allow-' + value) === 'true');
     const lang = () => (doc.documentElement.lang || 'id').toLowerCase();
     const tr = (id, en) => lang().startsWith('en') ? en : id;
     const format = number => new Intl.NumberFormat(lang().startsWith('en') ? 'en' : 'id', {
@@ -29,6 +29,14 @@
       distinct: (minimum) => tr('Belum bisa fit. Perlu minimal ' + minimum + ' nilai x berbeda; semua pengukuran tetap diplot.',
         'Cannot fit yet. At least ' + minimum + ' distinct x values are required; all measured points are still plotted.'),
       singular: () => tr('Fit tidak stabil untuk rentang data ini. Titik ukur tetap diplot.', 'The fit is numerically unstable for these data. Measured points remain plotted.'),
+      positiveX: () => tr('Model ini membutuhkan semua x lebih besar dari nol. Titik ukur tetap diplot.',
+        'This model needs every x to be greater than zero. Measured points remain plotted.'),
+      positiveY: () => tr('Model ini membutuhkan semua y lebih besar dari nol. Titik ukur tetap diplot.',
+        'This model needs every y to be greater than zero. Measured points remain plotted.'),
+      inverseDomain: () => tr('Rentang x tidak boleh mencakup nol untuk model invers. Titik ukur tetap diplot.',
+        'The x range must exclude zero for an inverse fit. Measured points remain plotted.'),
+      steep: () => tr('Fit terlalu curam untuk dihitung dengan stabil. Titik ukur tetap diplot.',
+        'The fit is too steep to estimate reliably. Measured points remain plotted.'),
       policy: () => tr('Model ini tidak diizinkan. Pilih titik ukur atau model yang tersedia.', 'This model is not allowed. Choose measured points or an available model.'),
       changed: () => tr('Data atau model berubah. Tampilkan grafik untuk memperbarui.', 'Data or model changed. Plot data again to update the chart.'),
     };
