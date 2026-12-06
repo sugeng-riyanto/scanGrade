@@ -1062,6 +1062,18 @@
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
+    },
+    "scanmeet/public_event.html": {
+      "pairs": 28,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/public_event_schedule.html": {
+      "pairs": 8,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
     }
   }
 }

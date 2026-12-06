@@ -180,6 +180,8 @@
         x-text="t('Unduh sebelum dihapus','Download before deletion')"></span>{% endif %}
     </a>
     {% endif %}
+    {% if event_schedule_available %}<a href="{{ url_for('scanmeet.events.schedule') }}"
+       x-text="t('Jadwalkan rapat umum','Schedule a public meeting')"></a>{% endif %}
     {% if attendance_on %}<a href="{{ url_for('scanmeet_attendance.index') }}" x-text="t('Riwayat kehadiran','Attendance history')"></a>{% endif %}
   </nav>
 </div>

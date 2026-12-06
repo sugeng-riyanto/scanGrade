@@ -500,7 +500,7 @@ def _sign_in_context():
     """
     role = request.args.get("role", "")
     tab = sign_in_tab(role)
-    next_url = request.args.get("next", "")
+    next_url = request.args.get("next", "") or request.form.get("next", "")
     return {
         "role_hint": role if tab else "",
         "initial_tab": tab,
@@ -626,6 +626,9 @@ def _sign_in():
             review,
         ):
             redirect_url = review
+        else:
+            from app.services.scanmeet_event_invitation import resume_path
+            redirect_url = resume_path(review) or redirect_url
         resp = make_response(redirect(redirect_url))
         # A flash left over from a session that has just ended describes a state
         # the user is no longer in. The login page is where it belongs, and it is

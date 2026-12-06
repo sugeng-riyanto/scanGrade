@@ -209,8 +209,11 @@ def join(db, actor):
 @rooms_bp.get("")
 @_entry(hub=True)
 def index(db, actor):
+    from app.routes.scanmeet_public_events import menu_available
+    event_schedule_available = menu_available(db, actor)
     if actor.role == policy.PLATFORM_ADMIN:
         return render_template("scanmeet/rooms.html", invite_only=True,
+                               event_schedule_available=event_schedule_available,
                                join_error=request.args.get("join_error") == "format")
     assignments = _assignments(db, actor)
     candidates = _rows(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("school_id", actor.school_id)
@@ -239,6 +242,7 @@ def index(db, actor):
     from app.routes.scanmeet_archives import enabled as archives_enabled, pending_notice
     archives_on = archives_enabled()
     return render_template("scanmeet/rooms.html", archives_on=archives_on,
+                           event_schedule_available=event_schedule_available,
                            archive_notice=archives_on and pending_notice(),
                            attendance_on=attendance_enabled() and actor.role in policy.STAFF, rooms=visible, classes=classes,
                            can_staff=can_staff, can_school=can_school,
