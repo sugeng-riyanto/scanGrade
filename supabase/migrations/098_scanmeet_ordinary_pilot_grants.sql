@@ -111,6 +111,7 @@ DECLARE
   expires timestamptz;
   old_data jsonb;
   stamp timestamptz;
+  scheduled_cancelled integer := 0;
 BEGIN
   IF p_npsn IS NULL OR p_npsn !~ '^[0-9]{8}$' OR p_action IS NULL OR p_action NOT IN ('grant', 'revoke')
     OR p_actor IS NULL THEN
@@ -153,14 +154,46 @@ BEGIN
     UPDATE public.scanmeet_class_rooms
       SET status = 'ending', media_check_after = stamp
       WHERE school_id = targets[1] AND status = 'active';
+    UPDATE public.scanmeet_class_rooms
+      SET status = 'cancelled'
+      WHERE school_id = targets[1] AND status = 'scheduled';
+    GET DIAGNOSTICS scheduled_cancelled = ROW_COUNT;
   END IF;
   -- Atomic audit: an audit failure also rolls back the authorization change.
   INSERT INTO public.audit_logs (user_id, action, entity_type, entity_id, old_data, new_data, created_at)
     VALUES (p_actor, 'ordinary_pilot_' || p_action, 'scanmeet_school_entitlements', targets[1]::text,
       old_data, jsonb_build_object('npsn', p_npsn, 'class_mode_enabled', p_action = 'grant',
-        'class_pilot_until', expires), stamp);
+        'class_pilot_until', expires) || CASE WHEN p_action = 'revoke' THEN
+          jsonb_build_object('scheduled_rooms_cancelled', scheduled_cancelled,
+            'schedule_cancellation_reason', 'ordinary_pilot_revoked')
+          ELSE '{}'::jsonb END, stamp);
   RETURN 'ok';
 END;
 $$;
 REVOKE ALL ON FUNCTION public.scanmeet_set_ordinary_pilot(text, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.scanmeet_set_ordinary_pilot(text, uuid, text) TO service_role;
+
+-- Share the entitlement lock with the revoke transaction. If a schedule insert
+-- already passed the web check, it must either commit before revoke can cancel
+-- it, or see the revoked/expired pilot and refuse the insert.
+CREATE OR REPLACE FUNCTION public.scanmeet_check_pilot_schedule()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+  license public.scanmeet_school_entitlements%ROWTYPE;
+BEGIN
+  IF NEW.status = 'scheduled' THEN
+    SELECT * INTO license FROM public.scanmeet_school_entitlements
+      WHERE school_id = NEW.school_id FOR SHARE;
+    IF FOUND AND license.class_pilot_until IS NOT NULL AND
+        (NOT license.class_mode_enabled OR license.class_pilot_until <= clock_timestamp()) THEN
+      RAISE EXCEPTION 'scanmeet_pilot_schedule_closed' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.scanmeet_check_pilot_schedule() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.scanmeet_check_pilot_schedule() TO service_role;
+DROP TRIGGER IF EXISTS scanmeet_check_pilot_schedule ON public.scanmeet_class_rooms;
+CREATE TRIGGER scanmeet_check_pilot_schedule BEFORE INSERT ON public.scanmeet_class_rooms
+  FOR EACH ROW EXECUTE FUNCTION public.scanmeet_check_pilot_schedule();

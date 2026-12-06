@@ -125,7 +125,7 @@ DO $$
 DECLARE
   target uuid := gen_random_uuid(); other uuid := gen_random_uuid();
   host uuid := gen_random_uuid(); other_host uuid := gen_random_uuid(); operator uuid := gen_random_uuid();
-  active_room uuid; scheduled_room uuid; other_room uuid;
+  active_room uuid; scheduled_room uuid; other_room uuid; other_schedule uuid;
   future_check timestamptz := clock_timestamp() + interval '25 seconds';
   due_check timestamptz;
 BEGIN
@@ -143,6 +143,9 @@ BEGIN
   INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at,status,media_check_after,started_at,expires_at,participant_limit)
     VALUES(other,'staff',other_host,other_host,'Other school',now(),'active',future_check,now(),now()+interval '20 minutes',8)
     RETURNING id INTO other_room;
+  INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+    VALUES(other,'staff',other_host,other_host,'Other school future',now()+interval '1 hour')
+    RETURNING id INTO other_schedule;
   PERFORM scanmeet_start_class_room(target,active_room,host);
   UPDATE scanmeet_class_rooms SET media_check_after=future_check WHERE id=active_room;
   ASSERT scanmeet_set_ordinary_pilot('12345001',host,'revoke')='forbidden';
@@ -155,18 +158,28 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   ASSERT (SELECT class_mode_enabled FROM scanmeet_school_entitlements WHERE school_id=target);
+  ASSERT (SELECT status='scheduled' FROM scanmeet_class_rooms WHERE id=scheduled_room);
   ASSERT (SELECT status='active' AND media_check_after=future_check FROM scanmeet_class_rooms WHERE id=active_room);
   ASSERT scanmeet_set_ordinary_pilot('12345001',operator,'revoke')='ok';
   SELECT media_check_after INTO due_check FROM scanmeet_class_rooms WHERE id=active_room;
   ASSERT (SELECT status='ending' AND ended_at IS NULL FROM scanmeet_class_rooms WHERE id=active_room);
   ASSERT due_check < future_check AND due_check <= clock_timestamp();
-  ASSERT (SELECT status='scheduled' FROM scanmeet_class_rooms WHERE id=scheduled_room);
+  ASSERT (SELECT status='cancelled' AND ended_at IS NULL FROM scanmeet_class_rooms WHERE id=scheduled_room);
+  ASSERT (SELECT status='scheduled' FROM scanmeet_class_rooms WHERE id=other_schedule);
   ASSERT (SELECT status='active' AND media_check_after=future_check FROM scanmeet_class_rooms WHERE id=other_room);
   ASSERT (SELECT NOT class_mode_enabled AND class_pilot_until <= clock_timestamp()
     AND sessions_used=0 AND class_pilot_sessions_used=1 FROM scanmeet_school_entitlements WHERE school_id=target);
-  ASSERT (SELECT count(*)=1 FROM audit_logs WHERE action='ordinary_pilot_revoke' AND user_id=operator);
+  ASSERT (SELECT count(*)=1 FROM audit_logs WHERE action='ordinary_pilot_revoke' AND user_id=operator
+    AND new_data->>'scheduled_rooms_cancelled'='1'
+    AND new_data->>'schedule_cancellation_reason'='ordinary_pilot_revoked');
   ASSERT scanmeet_set_ordinary_pilot('12345001',operator,'revoke')='unchanged';
   ASSERT (SELECT media_check_after=due_check FROM scanmeet_class_rooms WHERE id=active_room);
+  BEGIN
+    INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+      VALUES(target,'staff',host,host,'Late schedule after revoke',now());
+    RAISE EXCEPTION 'expected late schedule to be refused';
+  EXCEPTION WHEN check_violation THEN IF SQLERRM <> 'scanmeet_pilot_schedule_closed' THEN RAISE; END IF;
+  END;
   BEGIN
     PERFORM scanmeet_start_class_room(target,scheduled_room,host);
     RAISE EXCEPTION 'expected revoke to stop new starts';
