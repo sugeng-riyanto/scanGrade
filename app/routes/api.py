@@ -1211,6 +1211,7 @@ def student_sync_draft():
     try:
         from app.utils.auth import get_supabase
         from app.services.exam_graph_answers import preserve_page_graphs, sanitize_graph_answers
+        from app.services.essay_ink import sanitize_essay_ink_answers
         supabase = get_supabase()
         # Use cached exam fetch — avoids duplicate queries when many students sync simultaneously
         exam_data = _get_exam_cached(exam_id, supabase)
@@ -1313,6 +1314,7 @@ def student_sync_draft():
             # The order this write leaves behind. The next sync must carry it (or
             # a later one), so an older payload replayed afterwards is refused.
             answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"))
+            answers = sanitize_essay_ink_answers(answers, (exam_data or {}).get("question_types"))
             stored_rev = _next_revision(sub, incoming_rev)
             if isinstance(answers, dict):
                 answers[DRAFT_REV_KEY] = stored_rev
@@ -1368,6 +1370,7 @@ def student_sync_draft():
             started_at_dt = server_iso
             stored_rev = 1
             answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"))
+            answers = sanitize_essay_ink_answers(answers, (exam_data or {}).get("question_types"))
             if isinstance(answers, dict):
                 answers["_device_info"] = {
                     "user_agent": request.headers.get("User-Agent", ""),
@@ -2477,6 +2480,8 @@ def _queue_one(*, submission, exam, question_index, answer_override=None,
 
     answers = _answers_of(exam.get("_answers"))
     entry = answers.get(str(question_index))
+    if suggestions.requires_visual_review(entry):
+        return None, "handwriting"
     text = answer_override if answer_override is not None else suggestions.answer_text_of(entry)
     if not clean_answer_text(text).strip():
         return None, "no_answer"
@@ -2549,6 +2554,8 @@ def ai_grade_essay():
         return jsonify({"error": "Soal ini tidak punya bobot poin"}), 400
     if reason == "no_answer":
         return jsonify({"error": "Tidak ada jawaban teks untuk dikoreksi"}), 400
+    if reason == "handwriting":
+        return jsonify({"error": "Jawaban memuat tulisan tangan. Periksa gambar di halaman koreksi; AI teks tidak melihatnya."}), 400
 
     if reason == "queued" and not _enqueue(row["id"]):
         _broker_down(row["id"])

@@ -2667,7 +2667,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  @paste="onParagraphPaste(i, pIdx, $event)"
                                                  class="sg-essay-para px-4 py-2.5 leading-relaxed focus:outline-none"
                                                  :style="essayStyle(i)"
-                                                 x-init="$el.innerHTML = para.initialHtml || para.html || '<p><br></p>'"></div>
+                                                 x-init="restoreEssayParagraph(i, $el, para)"></div>
                                         </div>
                                     </template>
                                 </div>
@@ -2855,7 +2855,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                  @paste="onParagraphPaste(i, pIdx, $event)"
                                                  class="sg-essay-para px-4 py-2.5 leading-relaxed focus:outline-none"
                                                  :style="essayStyle(i)"
-                                                 x-init="$el.innerHTML = para.initialHtml || para.html || '<p><br></p>'"></div>
+                                                 x-init="restoreEssayParagraph(i, $el, para)"></div>
                                         </div>
                                     </template>
                                 </div>
@@ -2918,6 +2918,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
 <script src="{{ asset_v('js/exam-graph-local.js') }}"></script>
 <script src="{{ asset_v('js/exam-graph-objects.js') }}"></script>
 <script src="{{ asset_v('js/stem-ink.js') }}"></script>
+<script src="{{ asset_v('js/essay-ink.js') }}"></script>
 <script src="{{ asset_v('js/essay-editor.js') }}"></script>
 <script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
 <script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
@@ -3249,6 +3250,7 @@ function examApp(duration, totalQ) {
         // removed again. See `multiHintOn`.
         multiHinted: {},
         answersText: {},
+        inkInserts: {},       // scoped to the essay question
         paragraphs: {},       // { i: [{id, text, html, initialHtml, order}] } per question
         // The paragraph the toolbar acts on, the element it lives in, and which
         // list (if any) that paragraph currently is — read from the DOM, so a
@@ -6192,6 +6194,11 @@ function examApp(duration, totalQ) {
             });
             return (clone.innerText || '').replace(/\u00a0/g, ' ').trim();
         },
+        restoreEssayParagraph(i, el, para) {
+            const html = para.initialHtml || para.html || '<p><br></p>';
+            if (!window.SGEssayInk) { el.innerHTML = html; return; }
+            window.SGEssayInk.restore(el, html, this.inkInserts[i], window.sgT('Tulisan tangan','Handwriting'));
+        },
         onParagraphInput(qIdx, pIdx, el) {
             if (!el) return;
             // A paragraph the pupil has typed into *is* a paragraph, even if the
@@ -6206,8 +6213,8 @@ function examApp(duration, totalQ) {
             }
             if (!this.paragraphs[qIdx][pIdx]) return;
             const para = this.paragraphs[qIdx][pIdx];
-            para.html = el.innerHTML;
-            para.initialHtml = el.innerHTML;
+            para.html = window.SGEssayInk ? window.SGEssayInk.storageHtml(el) : el.innerHTML;
+            para.initialHtml = para.html;
             para.text = window.SGEssayEditor ? window.SGEssayEditor.textOf(el) : el.innerText;
             this._activePara[qIdx] = pIdx;
             this._activeEditor = el;
@@ -6391,13 +6398,48 @@ function examApp(duration, totalQ) {
                 this.currentQ !== i || this.qKind(i) !== 'essay') return '';
             return text;
         },
-        insertStemDraft(i, draft) {
-            const text = this.stemDraftText(i, draft);
-            if (!text || (this.essayMode[i] || (this.isCanvasEssay(i) ? 'canvas' : 'text')) !== 'text') return false;
+        stemTextTarget(i) {
+            if (this.paperBlocked || this.submitted || this.currentQ !== i || this.qKind(i) !== 'essay' ||
+                (this.essayMode[i] || (this.isCanvasEssay(i) ? 'canvas' : 'text')) !== 'text') return null;
             const target = this.essayTarget(i);
-            if (!target.el || !target.el.getClientRects().length || !window.SGEssayEditor) return false;
-            return this.runEssayCommand(i, (el, api) => text.split(/\r?\n/).every((line, n) =>
-                (!n || api.lineBreak(el)) && (!line || api.insertText(el, line)))) === true;
+            return target.el && target.el.getClientRects().length && window.SGEssayInk ? target : null;
+        },
+        insertStemDraft(i, draft, ownLine) {
+            const text = this.stemDraftText(i, draft);
+            const target = text && this.stemTextTarget(i);
+            if (!target || !window.SGEssayInk.insert(target.el, text, ownLine)) return false;
+            window.SGEssayEditor.remember(target.el);
+            this.onParagraphInput(i, target.pIdx, target.el);
+            return true;
+        },
+        insertStemHandwriting(i, canvas, strokes, ownLine) {
+            const target = this.stemTextTarget(i);
+            if (!target) return 'target';
+            const api = window.SGEssayInk;
+            const links = this.inkInserts[i] ||= {};
+            const active = this.activeInkInserts(i, this.answersText[i]);
+            const total = Object.keys(this.inkInserts).reduce((sum, q) =>
+                sum + Object.keys(this.activeInkInserts(q, this.answersText[q])).length, 0);
+            if (Object.keys(active).length >= 6 || total >= 12) return 'limit';
+            const png = api.capture(canvas, strokes);
+            if (!png) return 'size';
+            const key = api.id();
+            links[key] = png;
+            if (!api.insert(target.el, png, ownLine, key, window.sgT('Tulisan tangan','Handwriting'))) {
+                delete links[key];
+                return 'target';
+            }
+            window.SGEssayEditor.remember(target.el);
+            this.onParagraphInput(i, target.pIdx, target.el);
+            return '';
+        },
+        activeInkInserts(i, text) {
+            const active = {};
+            const available = this.inkInserts[i];
+            if (available && window.SGEssayInk) window.SGEssayInk.ids(text).forEach(key => {
+                if (window.SGEssayInk.valid(available[key])) active[key] = available[key];
+            });
+            return active;
         },
         insertStemAnnotation(i, draft) {
             const text = this.stemDraftText(i, draft);
@@ -6568,7 +6610,12 @@ function examApp(duration, totalQ) {
                         }
                     }
                     data[oi] = { type: q.type, text: textAnswer, pages: pagesData };
-                    if (hasParas) {
+                    const hasInkState = Boolean(this.inkInserts?.[i]);
+                    if (hasInkState) {
+                        const handwriting = this.activeInkInserts(i, textAnswer);
+                        if (Object.keys(handwriting).length) data[oi].ink_inserts = handwriting;
+                    }
+                    if (hasParas || hasInkState) {
                         data[oi].paragraphs = paras
                             .filter(p => p.text.trim())
                             .map(p => ({id: p.id, text: p.text, html: p.html, order: p.order}));
@@ -6793,6 +6840,13 @@ function examApp(duration, totalQ) {
                     };
                     const kind = sgKind(q.type);
                     if (kind === 'essay') {
+                        if (qData?.ink_inserts && window.SGEssayInk) {
+                            this.inkInserts[i] = {};
+                            window.SGEssayInk.ids(qData.text).slice(0, 6).forEach(key => {
+                                if (window.SGEssayInk.valid(qData.ink_inserts[key]))
+                                    this.inkInserts[i][key] = qData.ink_inserts[key];
+                            });
+                        }
                         if (qData && qData.pages) restorePages(qData.pages);
                         if (qData && qData.text) {
                             if (!this.answersText) this.answersText = {};
@@ -6803,7 +6857,9 @@ function examApp(duration, totalQ) {
                         if (qData && qData.paragraphs && qData.paragraphs.length > 0) {
                             if (!this.paragraphs) this.paragraphs = {};
                             this.paragraphs[i] = qData.paragraphs.map((p, idx) => {
-                                const html = p.html || ('<p>' + (p.text || '') + '</p>');
+                                const safeText = document.createElement('p');
+                                safeText.textContent = p.text || '';
+                                const html = p.html || safeText.outerHTML;
                                 return {
                                     id: p.id || ('p' + idx),
                                     text: p.text || '',

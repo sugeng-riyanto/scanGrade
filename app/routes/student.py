@@ -1233,6 +1233,8 @@ def submit_exam(exam_id):
         question_types, exam.get("answer_key") or {}, answers)
     from app.services.exam_graph_answers import sanitize_graph_answers
     answers = sanitize_graph_answers(answers, question_types)
+    from app.services.essay_ink import sanitize_essay_ink_answers
+    answers = sanitize_essay_ink_answers(answers, question_types)
     if _dropped:
         current_app.logger.info(
             "submit dropped %d out-of-shape answer(s) for exam %s user %s: %s",

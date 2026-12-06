@@ -95,7 +95,8 @@ def test_controls_use_current_essay_writer_and_are_local():
     partial = (ROOT / "app/templates/student/_stem_ink.html").read_text(encoding="utf-8")
     assert "include \"student/_stem_ink.html\"" in form
     assert "asset_v('js/stem-ink.js')" in form
-    assert "insertStemDraft(i, notation)" in partial
+    assert "insertStemDraft(i, notation, stemsOwnLine ===" in partial
+    assert "insertStemHandwriting(i, $refs.notationPad, strokes" in partial
     assert "qKind(i) === 'essay'" in partial
     assert partial.count("<canvas ") == 1
     assert "insertStemAnnotation(i, notation)" in partial
@@ -244,6 +245,27 @@ def test_canvas_history_replays_pointer_strokes_and_undoes_clear_without_erasing
     state.undoInk(); state.redoInk(); state.clearInk();
     assert.equal(snapshot(),active);
     state.endInk(evt(150));
+    assert.equal(state.draft,'E = mc²');
+    canvas.getClientRects = () => [1];
+    const beforeKeys = snapshot();
+    const key = (key, extra={}) => {
+        let stopped = 0;
+        state.canvasKey({key, target:canvas, currentTarget:canvas,
+            preventDefault(){stopped++;}, stopPropagation(){stopped++;}, ...extra});
+        return stopped;
+    };
+    assert.equal(key('z',{ctrlKey:true,target:{}}),0);
+    assert.equal(key('z',{ctrlKey:true,isComposing:true}),0);
+    assert.equal(key('z',{ctrlKey:true,altKey:true}),0);
+    assert.equal(key('z'),0);
+    assert.equal(snapshot(),beforeKeys);
+    assert.equal(key('Delete'),2); assert.equal(state.strokes.length,0);
+    assert.equal(key('z',{ctrlKey:true}),2); assert.equal(snapshot(),beforeKeys);
+    assert.equal(key('y',{ctrlKey:true}),2); assert.equal(state.strokes.length,0);
+    assert.equal(key('z',{metaKey:true}),2); assert.equal(snapshot(),beforeKeys);
+    assert.equal(key('z',{metaKey:true,shiftKey:true}),2); assert.equal(state.strokes.length,0);
+    canvas.getClientRects = () => [];
+    assert.equal(key('z',{ctrlKey:true}),0); assert.equal(state.strokes.length,0);
     assert.equal(state.draft,'E = mc²');
     const auto = component(); auto.$refs = state.$refs;
     auto.startInk(evt(20)); auto.moveInk(evt(70)); auto.endInk(evt(70)); auto.guessInk();

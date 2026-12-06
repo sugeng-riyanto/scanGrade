@@ -267,6 +267,8 @@
             structure: 'line',
             second: '',
             guessSecond: '',
+            stemsOwnLine: 'inline',
+            inkInsertError: '',
             strokes: [],
             pastInk: [],
             futureInk: [],
@@ -319,6 +321,23 @@
                 this.paintInk();
                 this.guessInk();
                 if (insertedNotation && this.notation === insertedNotation) this.inserted = true;
+            },
+            canvasKey(event) {
+                if (event.defaultPrevented || event.isComposing || event.altKey ||
+                    event.target !== event.currentTarget || !event.currentTarget.getClientRects().length) return;
+                const key = event.key.toLowerCase();
+                let action;
+                if ((event.ctrlKey || event.metaKey) && key === 'z') {
+                    action = event.shiftKey ? 'redoInk' : 'undoInk';
+                } else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && key === 'y') {
+                    action = 'redoInk';
+                } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey && key === 'delete') {
+                    action = 'clearInk';
+                }
+                if (!action) return;
+                event.preventDefault();
+                event.stopPropagation();
+                this[action]();
             },
             undoInk() {
                 if (this.pointer !== null || !this.pastInk.length) return;
