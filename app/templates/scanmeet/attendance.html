@@ -1,10 +1,17 @@
 {% extends "base.html" %}
-{% block title %}ScanMeet · Kehadiran{% endblock %}
+{% block title %}ScanMeet · Attendance{% endblock %}
 {% block page_title %}ScanMeet{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-report.css') }}">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-report.css') }}">
+{% if can_copy_private_attendance|default(false) %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-links.css') }}">{% endif %}
+{% endblock %}
 {% block content %}
 {% set view = visuals|default(none) %}
+{% if room %}
+<div class="sma-shell" :lang="reportLanguage"
+     x-data="{reportLanguage:'en', t(id,en){return this.reportLanguage === 'id' ? id : en;}}">
+{% else %}
 <div class="sma-shell">
+{% endif %}
   <header class="sma-hero">
     <div>
       <p class="sma-tag" x-text="t('ScanMeet · Laporan privat','ScanMeet · Private report')"></p>
@@ -15,8 +22,17 @@
     <div class="sma-actions">
       {% if room %}
       <a href="{{ url_for('scanmeet_attendance.index') }}" x-text="t('Riwayat laporan','Report history')"></a>
-      <a href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='xlsx') }}" aria-label="Unduh laporan XLSX">XLSX</a>
-      <a href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='pdf') }}" aria-label="Unduh laporan PDF">PDF</a>
+      <form class="sma-actions sma-export" method="get" action="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='xlsx') }}">
+        <label for="sma-export-language"><span x-text="t('Bahasa laporan','Report language')"></span>
+          <select id="sma-export-language" name="lang" x-model="reportLanguage">
+            {% for locale, label in [('en', 'English'), ('id', 'Bahasa Indonesia')] %}
+            <option value="{{ locale }}" lang="{{ locale }}"{% if loop.first %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button type="submit" x-bind:aria-label="t('Unduh laporan XLSX','Download XLSX report')">XLSX</button>
+        <button type="submit" formaction="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='pdf') }}" x-bind:aria-label="t('Unduh laporan PDF','Download PDF report')">PDF</button>
+      </form>
       {% else %}
       <a href="{{ url_for('scanmeet.rooms.index') }}" x-text="t('Kembali ke rapat','Back to meetings')"></a>
       {% endif %}
@@ -24,7 +40,7 @@
   </header>
   {% if room %}
     {% if view %}
-    <dl class="sma-metrics" aria-label="Ringkasan kehadiran">
+    <dl class="sma-metrics" :aria-label="t('Ringkasan kehadiran','Attendance summary')">
       <div><dt x-text="t('Pernah tersambung','Connected at least once')"></dt><dd>{{ view.participants }}</dd></div>
       <div><dt x-text="t('Puncak terkonfirmasi','Confirmed peak')"></dt><dd>{{ view.peak if view.peak is not none else '—' }}</dd></div>
       <div><dt x-text="t('Data parsial','Partial records')"></dt><dd>{{ view.partial }}</dd></div>
@@ -56,7 +72,13 @@
         {% for line in view.timeline %}{% set row = line.row %}
         <li><details>
           <summary>
-            <span class="sma-person"><strong>{{ row.name }}</strong><span class="sma-chip{% if row.status == 'Parsial' %} sma-partial{% endif %}">{{ row.status }}</span></span>
+            <span class="sma-person"><strong>{{ row.name }}</strong>
+              {% if row.status == 'Parsial' %}
+              <span class="sma-chip sma-partial" x-text="t('Parsial','Partial')"></span>
+              {% else %}
+              <span class="sma-chip" x-text="t('Terkonfirmasi','Confirmed')"></span>
+              {% endif %}
+            </span>
             <span class="sma-rail" aria-hidden="true">
               {% for seg in line.segments %}<i style="--from: {{ seg.left }}%; --length: {{ seg.width }}%"></i>{% endfor %}
             </span>
@@ -83,7 +105,12 @@
           <th scope="col" x-text="t('Koneksi','Connections')"></th>
         </tr></thead>
         <tbody>{% for row in rows %}<tr>
-          <th scope="row">{{ row.name }}</th><td>{{ row.status }}</td>
+          <th scope="row">{{ row.name }}</th>
+          {% if row.status == 'Parsial' %}
+          <td x-text="t('Parsial','Partial')"></td>
+          {% else %}
+          <td x-text="t('Terkonfirmasi','Confirmed')"></td>
+          {% endif %}
           <td>{{ display_stamp(row.first) }}</td><td>{{ display_stamp(row.last) }}</td>
           <td>{{ row.minutes if row.minutes is not none else '—' }}</td><td>{{ row.connections }}</td>
         </tr>{% endfor %}</tbody>
@@ -91,6 +118,18 @@
       {% else %}<p x-text="t('Belum ada catatan koneksi.','No connection records yet.')"></p>{% endif %}
       <p class="sma-note" x-text="t('Data parsial bukan bukti ketidakhadiran atau kurang fokus.','Partial data does not establish absence or lack of attention.')"></p>
     </section>
+    {% if can_copy_private_attendance|default(false) %}
+    <section class="sma-panel sma-link-panel" aria-labelledby="sma-link-private">
+      <h2 id="sma-link-private"><span x-text="t('Tautan privat','Private link')"></span> <small x-text="t('Default','Default')"></small></h2>
+      <p x-text="t('Orang yang menerima tautan tetap harus masuk dan punya izin. Salin tautan tidak memberi akses baru.','Recipients still need to sign in and have permission. Copying the link does not grant access.')"></p>
+      <label for="sma-private-url" x-text="t('Tautan laporan lengkap','Full report link')"></label>
+      <div class="sma-actions">
+        <input id="sma-private-url" data-sm-copy-value readonly value="{{ url_for('scanmeet_attendance.detail', room_id=room.id) }}">
+        <button type="button" data-sm-copy="sma-private-url" x-text="t('Salin tautan privat','Copy private link')"></button>
+      </div>
+      <p role="status" data-sm-copy-status></p>
+    </section>
+    {% endif %}
     {% if can_manage_attendance_shares|default(false) %}
     <section class="sma-panel" aria-labelledby="sma-share">
       <h2 id="sma-share" x-text="t('Bagikan izin ke admin sekolah','Give a school administrator access')"></h2>
@@ -117,6 +156,28 @@
       </ul>
     </section>
     {% endif %}
+    {% if can_manage_public_attendance|default(false) %}
+    <section class="sma-panel sma-link-panel" aria-labelledby="sma-link-public">
+      <h2 id="sma-link-public"><span x-text="t('Ringkasan publik','Public summary')"></span> <small x-text="t('Opsional','Optional')"></small></h2>
+      <p x-text="t('Siapa pun yang punya tautan dapat melihat kisaran jumlah peserta terhubung, tanpa nama, judul rapat, atau rincian. Minimal 5 peserta. Tautan berlaku paling lama 7 hari dan dapat dicabut. Ringkasan dapat diunduh. Unduhan XLSX dan PDF lengkap tetap privat.','Anyone with the link can see a range of connected participants, without names, a meeting title, or details. At least 5 participants are required. The link expires after at most 7 days and can be revoked. The summary can be downloaded. Full XLSX and PDF exports remain private.')"></p>
+      {% if public_attendance_expires %}
+      <p><strong x-text="t('Tautan aktif','Active link')"></strong> <span x-text="t('hingga','until')"></span> {{ public_attendance_expires }} WIB. <span x-text="t('Membuat ulang menonaktifkan tautan lama.','Generating a new link disables the old one.')"></span></p>
+      <form method="post" action="{{ url_for('scanmeet_attendance.public_link_revoke', room_id=room.id) }}" class="sma-actions">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" x-text="t('Cabut tautan publik','Revoke public link')"></button>
+      </form>
+      {% endif %}
+      <form method="post" action="{{ url_for('scanmeet_attendance.public_link_create', room_id=room.id) }}" class="sma-link-consent">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label><input type="checkbox" name="public_confirmation" value="yes" required>
+          <span x-text="t('Saya memahami bahwa ringkasan akan dapat dibuka tanpa login.','I understand the summary can be opened without signing in.')"></span></label>
+        <button type="submit">
+          {% if public_attendance_expires %}<span x-text="t('Buat ulang tautan publik','Generate a new public link')"></span>
+          {% else %}<span x-text="t('Buat tautan publik','Create public link')"></span>{% endif %}
+        </button>
+      </form>
+    </section>
+    {% endif %}
   {% else %}
   <section class="sma-panel">
     <h2 x-text="t('Laporan yang dapat Anda buka','Reports you can open')"></h2>
@@ -126,4 +187,8 @@
   </section>
   {% endif %}
 </div>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+{% if can_copy_private_attendance|default(false) %}<script src="{{ asset_v('js/scanmeet-attendance-links.js') }}"></script>{% endif %}
 {% endblock %}

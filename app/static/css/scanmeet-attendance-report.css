@@ -13,6 +13,8 @@
 .sma-actions{display:flex;flex-wrap:wrap;align-items:end;gap:.45rem}
 .sma-actions :is(a,button,select),.sma-grants button,.sma-reports a{min-block-size:44px;min-inline-size:44px;border:1px solid var(--sma-border);border-radius:.55rem;padding:.48rem .66rem;display:inline-flex;align-items:center;justify-content:center;max-inline-size:100%;background:var(--sma-bg);color:var(--sma-blue);font-weight:700}
 .sma-actions label{display:grid;gap:.28rem;min-inline-size:0}
+.sma-export{margin:0;max-inline-size:100%}
+.sma-export label>span{font-size:.78rem;font-weight:650}
 .sma-panel,.sma-metrics>div{background:var(--sma-bg);border:1px solid var(--sma-border);padding:clamp(.8rem,2vw,1.25rem);border-radius:.9rem;min-inline-size:0}
 .sma-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.65rem}
 .sma-metrics dt,.sma-note,.sma-panel>p{font-size:.9rem;color:var(--sma-sub)}

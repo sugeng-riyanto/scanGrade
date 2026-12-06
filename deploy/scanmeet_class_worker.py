@@ -92,10 +92,11 @@ def main():
             cleanup = setting(app.config, "SCANMEET_ATTENDANCE_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
             sharing = setting(app.config, "SCANMEET_ATTENDANCE_SHARING_ENABLED").lower() in {"true", "yes", "on", "1"}
             cleanup_board = setting(app.config, "SCANMEET_BOARD_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
+            public_sharing = setting(app.config, "SCANMEET_ATTENDANCE_PUBLIC_SUMMARY_ENABLED").lower() in {"true", "yes", "on", "1"}
             retention_sweep = retention.Sweep() if retention_enabled else None
-            next_retention = next_prune = next_prune_board = next_share_cleanup = 0.0
+            next_retention = next_prune = next_prune_board = next_share_cleanup = next_public_share_cleanup = 0.0
             def run_once():
-                nonlocal next_retention, next_prune, next_prune_board, next_share_cleanup
+                nonlocal next_retention, next_prune, next_prune_board, next_share_cleanup, next_public_share_cleanup
                 db = get_supabase()
                 try:
                     result = (sweep(db, provider, allow_open=allow_open, on_error=warning)
@@ -147,6 +148,24 @@ def main():
                     except Exception as exc:
                         warning("Attendance share pruning: " + type(exc).__name__)
                         next_share_cleanup = monotonic() + 300
+                        result["failed"] += 1
+                if (public_sharing or sharing or cleanup or retention_enabled) and monotonic() >= next_public_share_cleanup:
+                    function = "scanmeet_prune_attendance_public_links"
+                    try:
+                        count = db.rpc(function, {"p_limit": 250}).execute().data
+                        if type(count) is not int or not 0 <= count <= 250:
+                            raise ValueError("Unexpected attendance share purge result")
+                        next_public_share_cleanup = monotonic() + (60 if count == 250 else 3600)
+                    except APIError as exc:
+                        if not public_sharing and exc.code == "PGRST202" and function in str(exc.message):
+                            next_public_share_cleanup = monotonic() + 3600  # known pre-migration installation
+                        else:
+                            warning("Public attendance link pruning: " + type(exc).__name__)
+                            next_public_share_cleanup = monotonic() + 300
+                            result["failed"] += 1
+                    except Exception as exc:
+                        warning("Public attendance link pruning: " + type(exc).__name__)
+                        next_public_share_cleanup = monotonic() + 300
                         result["failed"] += 1
                 if cleanup_board and monotonic() >= next_prune_board:
                     try:
