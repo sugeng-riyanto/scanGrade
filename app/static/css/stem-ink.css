@@ -86,3 +86,29 @@
     .dark .sg-answer-ink-chip img,
     .dark .sg-answer-ink-image { filter: invert(1); }
 }
+
+.sg-stem-ink-copy,
+.sg-stem-ink-insert-error { margin: 0; }
+.sg-stem-ink-history button { justify-content: center; padding-inline: .4rem; }
+.sg-stem-ink-insert-row { align-items: center; }
+.sg-stem-ink-insert-error { flex-basis: 100%; }
+.sg-stem-ink select {
+    min-height: 44px;
+    max-width: 100%;
+    border: 1px solid var(--border-strong);
+    border-radius: .38rem;
+    padding: .25rem .45rem;
+    background: var(--bg-subtle);
+    color: var(--text);
+}
+.sg-stem-ink-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.sg-stem-ink-options { border-top: 1px solid var(--border-strong); }
+.sg-stem-ink-options summary { padding: .65rem 0; cursor: pointer; }
+.sg-stem-ink-options-body { display: grid; min-width: 0; gap: .55rem; }
