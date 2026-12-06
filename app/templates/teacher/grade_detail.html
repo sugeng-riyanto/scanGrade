@@ -1039,15 +1039,17 @@ function gradeApp() {
             // and the penalty was the page's own guess. The route writes
             // `exam_scoring`'s number and returns it (see `calcFinal`), so what a
             // teacher commits is the mark the results page will show.
-            fetch('/teacher/grade/{{ submission.id }}/override', {
+            // Keep the unsaved-change guard active until the server confirms the write.
+            gradingDirty = true;
+            return fetch('/teacher/grade/{{ submission.id }}/override', {
                 method: 'POST',
-                headers: {'Content-Type': 'application/json'},
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
                 body: JSON.stringify({teacher_feedback: fb, revision: gradingRevision || undefined})
             })
             .then(async r => {
-                const d = await r.json();
                 if (r.status === 409) gradingConflict = true;
-                if (!r.ok || d.success !== true) throw new Error(d.error || 'Gagal menyimpan.');
+                const d = await readGradeResponse(r);
+                if (d.success !== true) throw new GradeResponseError('Penyimpanan belum dikonfirmasi server.');
                 if (stamp !== gradingEdit) {
                     gradingRevision = d.revision || gradingRevision;
                     setGradeSaveStatus('Ada perubahan baru. Klik Simpan lagi.');
@@ -1055,8 +1057,14 @@ function gradeApp() {
                 }
                 gradingDirty = false;
                 window.location.href = '/teacher/results?exam_id={{ exam_id }}';
-            }).catch(e => { setGradeSaveStatus(e.message); })
-              .finally(() => { gradingFinalizing = false; });
+            }).catch(e => {
+                // Do not retry via the draft autosave button: this was a final save.
+                gradingDirty = true;
+                const message = e instanceof GradeResponseError ? e.message : 'Koneksi atau respons server bermasalah.';
+                setGradeSaveStatus(gradingConflict
+                    ? 'Koreksi berubah. Salin perubahan Anda sebelum memuat ulang.'
+                    : 'Simpan belum dikonfirmasi. ' + message + ' Klik Simpan lagi setelah masalah teratasi.');
+            }).finally(() => { gradingFinalizing = false; });
         },
         // Calculator functions
         _degToRad(d){return d*Math.PI/180;},
@@ -1678,6 +1686,37 @@ function collectFeedback(scoresOnly = false) {
     return {scores, comments, overlay_pages: overlayPages};
 }
 
+// A reverse proxy, expired session or server error can return HTML even when
+// the client asks for JSON. Never display its body or interpret it as success.
+class GradeResponseError extends Error {}
+async function readGradeResponse(response) {
+    const fallback = {
+        401: 'Sesi berakhir. Silakan masuk kembali.',
+        403: 'Akses ditolak atau sesi tidak valid.',
+        409: 'Koreksi berubah. Salin perubahan Anda sebelum memuat ulang.',
+        413: 'Permintaan terlalu besar untuk diproses.',
+        429: 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.',
+    }[response.status] || (response.status >= 500
+        ? 'Server sedang bermasalah (HTTP ' + response.status + ').'
+        : 'Respons server tidak dapat diproses (HTTP ' + response.status + ').');
+    if (response.redirected) throw new GradeResponseError('Sesi atau akses berubah. Pastikan Anda masih masuk.');
+    const type = response.headers.get('Content-Type') || '';
+    if (!/^(application\/json|application\/[^;]+\+json)(?:\s*;|$)/i.test(type)) {
+        throw new GradeResponseError(fallback);
+    }
+    let data;
+    try { data = await response.json(); }
+    catch { throw new GradeResponseError(fallback); }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new GradeResponseError(fallback);
+    if (!response.ok) {
+        const message = data.message || data.error;
+        // The server may return an internal code instead of a human-facing message.
+        throw new GradeResponseError(typeof message === 'string' && message.trim() &&
+            !/^[A-Z0-9_]+$/.test(message) ? message : fallback);
+    }
+    return data;
+}
+
 function setGradeSaveStatus(message, retry = false) {
     document.getElementById('auto-save-status').textContent = message;
     document.getElementById('auto-save-retry').hidden = !retry;
@@ -1912,10 +1951,10 @@ function calcFinal() {
         const scores = collectFeedback(true).scores;
         fetch('/teacher/grade/{{ submission.id }}/preview', {
             method: 'POST',
-            headers: {'Content-Type': 'application/json'},
+            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
             body: JSON.stringify({teacher_feedback: {scores: scores}})
         })
-        .then(r => r.ok ? r.json() : null)
+        .then(readGradeResponse)
         .then(d => {
             if (!d || d.final_score === undefined) return;
             document.getElementById('final-score-hidden').value = d.final_score;
@@ -1972,10 +2011,10 @@ function ocrCanvas(qIdx) {
 
     fetch('/api/grade/vision-canvas', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
         body: JSON.stringify({ image: dataUrl })
     })
-    .then(r => r.json())
+    .then(readGradeResponse)
     .then(d => {
         spinner.classList.add('hidden');
         if (d.success) {
@@ -1986,7 +2025,7 @@ function ocrCanvas(qIdx) {
     })
     .catch(err => {
         spinner.classList.add('hidden');
-        textarea.value = 'Gagal: ' + err.message;
+        textarea.value = 'Gagal: ' + (err instanceof GradeResponseError ? err.message : 'Koneksi atau respons server bermasalah.');
     });
 }
 
