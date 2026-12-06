@@ -157,3 +157,22 @@ def test_text_only_ai_will_not_queue_scoring_a_handwriting_placeholder(app):
     with app.test_request_context():
         assert _queue_one(submission={"id": "fixture"}, exam=exam, question_index=0,
                           answer_override="Partial text") == (None, "handwriting")
+
+
+def test_teacher_detail_displays_canvas_essay_insert_between_lines(app):
+    from tests.unit.test_ai_essay_grading import EXAM_VIEW, SUBMISSION_VIEW, _signed_in
+
+    src = _sample()
+    exam = dict(EXAM_VIEW, question_types={"0": "mcq", "1": "essay_canvas"})
+    text = f"Awal <b>\n{MARKER}\nAkhir"
+    submission = dict(SUBMISSION_VIEW, answers={"1": {
+        "type": "essay_canvas", "text": text, "ink_inserts": {ID: src},
+    }})
+    with _signed_in(app, "/teacher/grade/sub-1"):
+        rendered = app.jinja_env.get_template("teacher/grade_detail.html").render(
+            submission=submission, exam=exam, exam_id="exam-1",
+            student={"full_name": "Siswa Uji"}, ai_suggestions={},
+        )
+    expected = ('Awal &lt;b&gt;\n<img class="sg-answer-ink-image" '
+                f'src="{src}" alt="Tulisan tangan siswa">\nAkhir')
+    assert expected in rendered
