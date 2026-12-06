@@ -1,6 +1,7 @@
 {% set fit_policy = graph_fit_policy|default({}) %}
 <link rel="stylesheet" href="{{ asset_v('css/exam-graph-fit.css') }}">
 <script src="{{ asset_v('js/exam-graph-fit.js') }}"></script>
+<script src="{{ asset_v('js/exam-graph-grid.js') }}"></script>
 <script src="{{ asset_v('js/exam-graph-fit-panel.js') }}"></script>
 <details class="sg-fit-panel" data-sg-fit-panel
          data-allow-linear="{{ 'true' if fit_policy.get('linear') else 'false' }}"
@@ -14,6 +15,24 @@
     <summary x-text="t('Data & garis terbaik','Data & best fit')"></summary>
     <div class="sg-fit-body">
         <p x-text="t('Masukkan pasangan x dan y. Titik ukur ditandai ×; garis atau kurva hanya ditampilkan pada rentang data.','Enter paired x and y values. Measured points are marked ×; a line or curve is shown only within the measured range.')"></p>
+        <fieldset class="sg-fit-captions">
+            <legend x-text="t('Judul dan sumbu','Chart title and axes')"></legend>
+            <label>
+                <span x-text="t('Judul grafik','Chart title')"></span>
+                <input data-fit-title type="text" maxlength="64" autocomplete="off"
+                       :placeholder="t('Contoh: Gaya terhadap pertambahan panjang','e.g. Force vs extension')">
+            </label>
+            <label>
+                <span x-text="t('Label sumbu X','X-axis label')"></span>
+                <input data-fit-axis-x type="text" maxlength="36" autocomplete="off"
+                       :placeholder="t('Contoh: Pertambahan panjang / cm','e.g. Extension / cm')">
+            </label>
+            <label>
+                <span x-text="t('Label sumbu Y','Y-axis label')"></span>
+                <input data-fit-axis-y type="text" maxlength="36" autocomplete="off"
+                       :placeholder="t('Contoh: Gaya / N','e.g. Force / N')">
+            </label>
+        </fieldset>
         <div class="sg-fit-editor">
             <div class="sg-fit-scroll">
                 <table class="sg-fit-table">
@@ -68,7 +87,7 @@
             <span data-fit-legend-curve hidden><b aria-hidden="true">━</b> <span x-text="t('Hasil fit','Fitted model')"></span></span>
         </div>
         <div class="sg-fit-local" data-fit-local hidden>
-            <p x-text="t('Grafik data lokal','Local data chart')"></p>
+            <p x-text="t('Grafik data · Kisi utama dan kisi kecil','Data chart · Major and minor grid')"></p>
             <svg viewBox="0 0 420 220" role="img"></svg>
             <button type="button" data-fit-insert-local x-show="isEssayCurrent && canvasDraw[currentQ]" :disabled="graphCapturing"
                     x-text="t('Sisipkan grafik data ke jawaban','Insert data chart on answer sheet')"></button>
