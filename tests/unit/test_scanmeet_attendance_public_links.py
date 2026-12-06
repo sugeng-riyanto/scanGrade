@@ -100,6 +100,35 @@ def test_private_by_default_and_public_is_redacted_and_explicit(sharing):
     assert anonymous.get(BASE + "/export/pdf", headers={"X-ScanMeet-Link": token}).status_code != 200
 
 
+def test_public_shell_uses_actual_server_locale_without_account_chrome(sharing, monkeypatch):
+    from pathlib import Path
+    from flask import render_template
+    from jinja2 import FileSystemLoader
+
+    app, _, _, _ = sharing
+    app.jinja_loader = FileSystemLoader(Path(__file__).resolve().parents[2] / "app" / "templates")
+    app.jinja_env.globals["asset_v"] = lambda path: "/static/" + path
+    monkeypatch.setattr(route, "render_template", render_template)
+
+    anonymous = app.test_client()
+    english = anonymous.get(PUBLIC)
+    indonesian = anonymous.get(PUBLIC + "?lang=id")
+    for response, locale, heading in (
+        (english, "en", "Public attendance summary"),
+        (indonesian, "id", "Ringkasan kehadiran publik"),
+    ):
+        assert response.status_code == 200
+        assert f'<html lang="{locale}">' in response.text
+        assert heading in response.text
+        assert re.search(rf'<a lang="{locale}" data-sm-summary-lang[^>]+aria-current="page"', response.text)
+        assert re.search(rf'data-sm-public-download="pdf"[^>]+lang={locale}', response.text)
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+        assert response.cache_control.no_store
+        assert "Synthetic meeting" not in response.text
+        assert response.text.count("<script ") == 1
+        assert "scanmeet-attendance-links.js" in response.text
+
+
 def test_manager_controls_revocation_rotation_expiry_and_flag(sharing):
     app, client, db, sign = sharing
     anonymous = app.test_client()

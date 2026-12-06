@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ lang }}">
+<html lang="{{ report_locale }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -27,14 +27,16 @@
     <a href="{{ return_link }}">{{ copy.back }}</a>
     {% elif show_summary %}
     <nav aria-label="{{ copy.languages }}" class="sma-language">
-      <a lang="en" data-sm-summary-lang href="{{ url_for('scanmeet_attendance.public_summary') }}"{% if lang == 'en' %} aria-current="page"{% endif %}>English</a>
-      <a lang="id" data-sm-summary-lang href="{{ url_for('scanmeet_attendance.public_summary', lang='id') }}"{% if lang == 'id' %} aria-current="page"{% endif %}>Bahasa Indonesia</a>
+      {% for locale, label in [('en', 'English'), ('id', 'Bahasa Indonesia')] %}
+      {% set locale_url = url_for('scanmeet_attendance.public_summary', lang=locale) if locale == 'id' else url_for('scanmeet_attendance.public_summary') %}
+      <a lang="{{ locale }}" data-sm-summary-lang href="{{ locale_url }}"{% if report_locale == locale %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
     </nav>
     <h1>{{ copy.heading }}</h1>
     <p data-sm-public-status role="status" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_data') }}">{{ copy.loading }}</p>
     <div class="sma-copy-row" data-sm-public-downloads hidden>
-      <button type="button" data-sm-public-download="xlsx" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='xlsx', lang=lang) }}">{{ copy.xlsx }}</button>
-      <button type="button" data-sm-public-download="pdf" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='pdf', lang=lang) }}">{{ copy.pdf }}</button>
+      <button type="button" data-sm-public-download="xlsx" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='xlsx', lang=report_locale) }}">{{ copy.xlsx }}</button>
+      <button type="button" data-sm-public-download="pdf" data-endpoint="{{ url_for('scanmeet_attendance.public_summary_download', kind='pdf', lang=report_locale) }}">{{ copy.pdf }}</button>
     </div>
     <p data-sm-download-status role="status"></p>
     <noscript>{{ copy.no_js }}</noscript>

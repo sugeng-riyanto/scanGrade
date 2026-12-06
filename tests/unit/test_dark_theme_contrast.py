@@ -387,10 +387,15 @@ STANDALONE_PAGES: dict[str, str] = {
         "palette instead of following the reader's theme",
     "print/report_card.html":
         "printed report card — a document for paper, not a screen",
+    "scanmeet/attendance_public.html":
+        "anonymous capability page with no account chrome and a local system dark palette",
     "student/result_detail_pdf.html":
         "the PDF export's HTML, rendered to a file and never browsed",
     "teacher/print_exam_report.html":
         "printed per-exam results sheet — a document for paper, not a screen",
+}
+STANDALONE_LINKED_PALETTES = {
+    "scanmeet/attendance_public.html": "css/scanmeet-attendance-links.css",
 }
 PAPER_MARKER = "@page"
 DARK_MARKER = re.compile(r"prefers-color-scheme|\.dark\b")
@@ -429,6 +434,11 @@ def test_a_new_page_cannot_skip_the_theme_by_forgetting_to_extend_base():
         # actually be one, and a declared screen page has to handle dark itself.
         if PAPER_MARKER in text or DARK_MARKER.search(text):
             continue
+        palette = STANDALONE_LINKED_PALETTES.get(rel)
+        if palette and f"asset_v('{palette}')" in text:
+            stylesheet = ROOT / "app" / "static" / palette
+            if stylesheet.is_file() and DARK_MARKER.search(stylesheet.read_text(encoding="utf-8")):
+                continue
         no_palette.append(rel)
 
     assert not undeclared, (

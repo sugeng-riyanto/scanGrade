@@ -4,7 +4,7 @@
 .sma-link-consent label { display:flex; gap:.5rem; min-height:44px; align-items:center; }
 .sma-link-panel button, .sma-public-card button { min-height:44px; padding:.55em .8em; border:1px solid currentColor; border-radius:.6rem; }
 .sma-link-panel :focus-visible, .sma-public-card :focus-visible { outline:3px solid #4383e8; outline-offset:2px; }
-.sma-public-page { margin:0; padding:clamp(.7rem,5vw,4rem); min-height:100vh; box-sizing:border-box; color:#14243a; background:#e9f0f9; font:1rem/1.6 system-ui,sans-serif; }
+.sma-public-page { color-scheme:light dark; margin:0; padding:clamp(.7rem,5vw,4rem); min-height:100vh; box-sizing:border-box; color:#14243a; background:#e9f0f9; font:1rem/1.6 system-ui,sans-serif; }
 .sma-public-card { box-sizing:border-box; width:min(100%,42rem); margin:auto; background:white; border:1px solid #b1bed0; border-radius:1rem; padding:clamp(1rem,4vw,2.5rem); }
 .sma-public-brand { color:#255795; font-weight:700; }
 .sma-public-card a { color:#174f9d; }

@@ -163,7 +163,7 @@ def _public_lang(value):
 
 
 def _public_page(lang, **context):
-    return render_template("scanmeet/attendance_public.html", lang=lang,
+    return render_template("scanmeet/attendance_public.html", report_locale=lang,
                            copy=public_attendance.LANGUAGES[lang], **context)
 
 

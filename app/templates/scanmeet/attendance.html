@@ -6,9 +6,12 @@
 {% endblock %}
 {% block content %}
 {% set view = visuals|default(none) %}
-<div class="sma-shell"{% if room %}
-     lang="en" :lang="reportLanguage"
-     x-data="{reportLanguage:'en', t(id,en){return this.reportLanguage === 'id' ? id : en;}}"{% endif %}>
+{% if room %}
+<div class="sma-shell" :lang="reportLanguage"
+     x-data="{reportLanguage:'en', t(id,en){return this.reportLanguage === 'id' ? id : en;}}">
+{% else %}
+<div class="sma-shell">
+{% endif %}
   <header class="sma-hero">
     <div>
       <p class="sma-tag" x-text="t('ScanMeet · Laporan privat','ScanMeet · Private report')"></p>
@@ -22,8 +25,9 @@
       <form class="sma-actions sma-export" method="get" action="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='xlsx') }}">
         <label for="sma-export-language"><span x-text="t('Bahasa laporan','Report language')"></span>
           <select id="sma-export-language" name="lang" x-model="reportLanguage">
-            <option value="en" selected lang="en">English</option>
-            <option value="id" lang="id">Bahasa Indonesia</option>
+            {% for locale, label in [('en', 'English'), ('id', 'Bahasa Indonesia')] %}
+            <option value="{{ locale }}" lang="{{ locale }}"{% if loop.first %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
           </select>
         </label>
         <button type="submit" x-bind:aria-label="t('Unduh laporan XLSX','Download XLSX report')">XLSX</button>
@@ -68,8 +72,13 @@
         {% for line in view.timeline %}{% set row = line.row %}
         <li><details>
           <summary>
-            <span class="sma-person"><strong>{{ row.name }}</strong><span class="sma-chip{% if row.status == 'Parsial' %} sma-partial{% endif %}"
-              {% if row.status == 'Parsial' %}x-text="t('Parsial','Partial')"{% else %}x-text="t('Terkonfirmasi','Confirmed')"{% endif %}></span></span>
+            <span class="sma-person"><strong>{{ row.name }}</strong>
+              {% if row.status == 'Parsial' %}
+              <span class="sma-chip sma-partial" x-text="t('Parsial','Partial')"></span>
+              {% else %}
+              <span class="sma-chip" x-text="t('Terkonfirmasi','Confirmed')"></span>
+              {% endif %}
+            </span>
             <span class="sma-rail" aria-hidden="true">
               {% for seg in line.segments %}<i style="--from: {{ seg.left }}%; --length: {{ seg.width }}%"></i>{% endfor %}
             </span>
@@ -96,7 +105,12 @@
           <th scope="col" x-text="t('Koneksi','Connections')"></th>
         </tr></thead>
         <tbody>{% for row in rows %}<tr>
-          <th scope="row">{{ row.name }}</th><td {% if row.status == 'Parsial' %}x-text="t('Parsial','Partial')"{% else %}x-text="t('Terkonfirmasi','Confirmed')"{% endif %}></td>
+          <th scope="row">{{ row.name }}</th>
+          {% if row.status == 'Parsial' %}
+          <td x-text="t('Parsial','Partial')"></td>
+          {% else %}
+          <td x-text="t('Terkonfirmasi','Confirmed')"></td>
+          {% endif %}
           <td>{{ display_stamp(row.first) }}</td><td>{{ display_stamp(row.last) }}</td>
           <td>{{ row.minutes if row.minutes is not none else '—' }}</td><td>{{ row.connections }}</td>
         </tr>{% endfor %}</tbody>
