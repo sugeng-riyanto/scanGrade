@@ -1,7 +1,7 @@
 /* Explicit, calculator-scoped UI: calculations and input remain in this page. */
 (function (root) {
   'use strict';
-  const run = (panel, getGraph) => {
+  const run = (panel, getGraph, insertSnapshot) => {
     const math = root.SgGraphFit;
     if (!math || panel.dataset.fitReady === 'true') return;
     panel.dataset.fitReady = 'true';
@@ -152,6 +152,33 @@
       }).join('')});
       local.hidden = false;
     }
+    function snapshotLocal() {
+      // The chart contains only generated geometry and axis numbers. Copy it
+      // from the owned SVG, not from the editable table or the whole page.
+      const clone = svg.cloneNode(true);
+      clone.setAttribute('width', '840');
+      clone.setAttribute('height', '440');
+      const make = tag => doc.createElementNS('http://www.w3.org/2000/svg', tag);
+      const paper = make('rect');
+      for (const [key, value] of Object.entries({width:420, height:220, fill:'#fff'})) paper.setAttribute(key, value);
+      const style = make('style');
+      style.textContent = '.sg-fit-crosses{fill:none;stroke:#2563eb;stroke-width:2}' +
+        '.sg-fit-curve{fill:none;stroke:#b45309;stroke-width:2.2}' +
+        '.sg-fit-axis{fill:none;stroke:#8b9bb4;stroke-width:1}' +
+        'text{fill:#132540;font:11px sans-serif}';
+      clone.prepend(paper, style);
+      const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+      return new Promise((resolve, reject) => {
+        const image = new Image();
+        const timer = root.setTimeout(() => reject(new Error('Data chart capture timed out')), 4000);
+        image.onload = () => { root.clearTimeout(timer); resolve(image); };
+        image.onerror = () => { root.clearTimeout(timer); reject(new Error('Data chart failed to load')); };
+        image.src = src;
+      });
+    }
+    field('insert-local')?.addEventListener('click', () => {
+      if (!local.hidden && hasPlot && typeof insertSnapshot === 'function') insertSnapshot(snapshotLocal);
+    });
     function reportFit(f) {
       result.hidden = false;
       const unexplained = f.r2 === null ? tr('R² tidak terdefinisi karena semua y sama.',
