@@ -3,6 +3,8 @@ from io import BytesIO
 from math import atan2, cos, isfinite, sin, pi
 import unicodedata
 
+from app.services import scanmeet_board_bitmap as bitmap
+
 TABLE = "scanmeet_whiteboards"
 TOOLS = {"pen", "highlight", "line", "arrow", "box", "ellipse", "text"}
 COLORS = {"#173762", "#1766be", "#117867", "#bd3048", "#b65d07", "#743ab8", "#161d2b"}
@@ -22,9 +24,24 @@ def validate_strokes(items):
     if not isinstance(items, list) or len(items) > MAX_STROKES:
         raise ValueError("invalid_board")
     result = []
+    images = 0
     for item in items:
         if not isinstance(item, dict):
             raise ValueError("invalid_board")
+        if item.get("tool") == "bitmap":
+            images += 1
+            points = item.get("points")
+            if images > bitmap.MAX_IMAGES or not isinstance(points, list) or len(points) != 2 or any(
+                not isinstance(p, list) or len(p) != 2 or not _number(p[0], BOARD_W)
+                or not _number(p[1], BOARD_H) for p in points
+            ):
+                raise ValueError("invalid_board")
+            (x, y), (a, b) = [[round(p[0], 1), round(p[1], 1)] for p in points]
+            if a <= x or b <= y:
+                raise ValueError("invalid_board")
+            result.append({"tool": "bitmap", "points": [[x,y],[a,b]],
+                           "bitmap": bitmap.normalize_bitmap(item.get("bitmap"))})
+            continue
         tool, color, width = (item.get(key) for key in ("tool", "color", "width"))
         if not isinstance(tool, str) or not isinstance(color, str) or type(width) is not int:
             raise ValueError("invalid_board")
@@ -70,6 +87,12 @@ def render_pdf(title, strokes):
     clip.rect(0, 0, BOARD_W, BOARD_H)
     pdf.clipPath(clip, stroke=0)
     for item in validate_strokes(strokes):
+        if item["tool"] == "bitmap":
+            (x, y), (a, b) = item["points"]
+            pdf.setStrokeAlpha(1)
+            pdf.setFillAlpha(1)
+            pdf.drawImage(bitmap.pdf_bitmap(item["bitmap"]), x, BOARD_H-b, width=a-x, height=b-y)
+            continue
         tool, thickness = item["tool"], item["width"]
         color = HexColor(item["color"])
         pdf.setStrokeColor(color)
@@ -89,6 +112,10 @@ def render_pdf(title, strokes):
             pdf.rect(min(x, a), min(y, b), abs(a-x), abs(b-y))
         elif tool == "ellipse":
             pdf.ellipse(min(x, a), min(y, b), max(x, a), max(y, b))
+        elif tool in {"pen", "highlight"} and len(coords) == 2 and (x, y) == (a, b):
+            pdf.setFillAlpha(.28 if tool == "highlight" else 1)
+            pdf.circle(x, y, thickness * (3 if tool == "highlight" else 1) / 2, stroke=0, fill=1)
+            pdf.setFillAlpha(1)
         else:
             path = pdf.beginPath()
             path.moveTo(x, y)

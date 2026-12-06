@@ -1,0 +1,210 @@
+/* ScanMeet start workspace. Everything is scoped to this entry page. */
+.scanmeet-hub {
+  --smh-ink: #14243a;
+  --smh-muted: #52647c;
+  --smh-sheet: #fff;
+  --smh-wash: #f2f6fc;
+  --smh-line: #d7e0ec;
+  --smh-control: #71839a;
+  --smh-primary: #2563eb;
+  --smh-primary-hover: #1d4ed8;
+  --smh-link: #1746a2;
+  --smh-focus: #2563eb;
+  --smh-live: #08624a;
+  --smh-live-bg: #d8f5e9;
+  --smh-danger: #991b1b;
+  color: var(--smh-ink);
+  max-inline-size: 76rem;
+  margin-inline: auto;
+  padding-block-end: max(1rem, env(safe-area-inset-bottom));
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.dark .scanmeet-hub {
+  --smh-ink: #edf4ff;
+  --smh-muted: #bac8df;
+  --smh-sheet: #18273d;
+  --smh-wash: #202f46;
+  --smh-line: #40516b;
+  --smh-control: #8498b9;
+  --smh-link: #b5caff;
+  --smh-focus: #90b2ff;
+  --smh-live: #9ce9cd;
+  --smh-live-bg: #173e37;
+  --smh-danger: #fecaca;
+  color-scheme: dark;
+}
+.scanmeet-hub :where(h1, h2, p) { margin: 0; }
+.scanmeet-hub :where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid var(--smh-focus);
+  outline-offset: 3px;
+}
+.scanmeet-hub :where(a,button,summary) { touch-action: manipulation; }
+.scanmeet-hub .smh-icon { inline-size: 1.25rem; block-size: 1.25rem; flex: none; }
+.scanmeet-hub .smh-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .9fr);
+  gap: 1.25rem;
+  align-items: stretch;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid #284363;
+  border-radius: 1.25rem;
+  background: radial-gradient(ellipse at 90% 0, #214675, transparent 54%), #14243a;
+  color: #fff;
+}
+.scanmeet-hub .smh-intro { align-self: center; min-inline-size: 0; }
+.scanmeet-hub .smh-brand,
+.scanmeet-hub .smh-privacy,
+.scanmeet-hub .smh-featured-label {
+  display: flex; align-items: center; gap: .55rem;
+  font-weight: 650; line-height: 1.35;
+}
+.scanmeet-hub .smh-brand { color: #b9d0ff; }
+.scanmeet-hub .smh-privacy { color: #b9d0ff; margin-block-start: .85rem; }
+.scanmeet-hub .smh-privacy .smh-icon { inline-size: 1rem; block-size: 1rem; }
+.scanmeet-hub .smh-hero h1 {
+  margin-block: .35rem .4rem;
+  font-size: clamp(1.55rem, 3vw, 2.55rem);
+  line-height: 1.12;
+  letter-spacing: -.035em;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.scanmeet-hub .smh-intro p { color: #dce7f7; max-inline-size: 40ch; }
+.scanmeet-hub .smh-featured {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .4rem;
+  min-inline-size: 0;
+  padding: clamp(.85rem, 2.3vw, 1.35rem);
+  border: 1px solid var(--smh-line);
+  border-radius: .95rem;
+  background: var(--smh-sheet);
+  color: var(--smh-ink);
+}
+.scanmeet-hub .smh-featured-label { color: var(--smh-muted); }
+.scanmeet-hub .smh-featured-title {
+  font-size: 1.26rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.scanmeet-hub .smh-featured time,
+.scanmeet-hub .smh-featured p { color: var(--smh-muted); }
+.scanmeet-hub .smh-featured .smh-button { margin-block-start: .45rem; }
+.scanmeet-hub .smh-live {
+  display: inline-flex;
+  align-items: center;
+  gap: .42rem;
+  width: fit-content;
+  padding: .17rem .55rem;
+  border-radius: 10rem;
+  background: var(--smh-live-bg);
+  color: var(--smh-live);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.scanmeet-hub .smh-live::before {
+  content: ""; inline-size: .45rem; block-size: .45rem;
+  flex: none; border-radius: 50%; background: currentColor;
+}
+.scanmeet-hub .smh-workspace {
+  display: grid;
+  grid-template-columns: minmax(17.5rem, .9fr) minmax(0, 1.6fr);
+  gap: 1rem;
+  margin-block-start: 1rem;
+  align-items: start;
+}
+.scanmeet-hub .smh-invite-only { grid-template-columns: minmax(0, 34rem); }
+.scanmeet-hub .smh-actions { display: grid; gap: 1rem; min-inline-size: 0; }
+.scanmeet-hub .smh-panel {
+  min-inline-size: 0;
+  border: 1px solid var(--smh-line);
+  border-radius: 1rem;
+  background: var(--smh-sheet);
+  padding: clamp(.85rem, 2vw, 1.25rem);
+  scroll-margin-block-start: 5rem;
+}
+.scanmeet-hub .smh-panel-head { display: flex; gap: .7rem; align-items: flex-start; }
+.scanmeet-hub .smh-panel-icon {
+  display: grid; place-items: center; flex: none;
+  inline-size: 2.45rem; block-size: 2.45rem;
+  border: 1px solid var(--smh-line);
+  border-radius: .75rem;
+  background: var(--smh-wash);
+  color: var(--smh-link);
+}
+.scanmeet-hub :is(h2,.smh-create-title) { font-size: 1.13rem; font-weight: 760; line-height: 1.3; }
+.scanmeet-hub .smh-panel-head p { margin-block-start: .22rem; color: var(--smh-muted); }
+.scanmeet-hub form { display: grid; gap: .55rem; margin-block-start: .95rem; }
+.scanmeet-hub .smh-label { display: grid; gap: .3rem; font-weight: 650; }
+.scanmeet-hub .smh-field {
+  width: 100%; min-inline-size: 0; min-block-size: 44px;
+  box-sizing: border-box;
+  padding: .45rem .6rem;
+  border: 1px solid var(--smh-control);
+  border-radius: .57rem;
+  background: var(--smh-wash);
+  color: var(--smh-ink);
+  font-size: 1rem;
+}
+.scanmeet-hub select.smh-field { appearance: auto; }
+.scanmeet-hub .smh-field[aria-invalid="true"] { border-color: var(--smh-danger); }
+.scanmeet-hub .smh-error { color: var(--smh-danger); font-weight: 650; }
+.scanmeet-hub .smh-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  width: fit-content;
+  padding: .4rem .75rem;
+  border: 1px solid transparent;
+  border-radius: .58rem;
+  text-align: center;
+  font-weight: 700;
+  text-decoration: none;
+  line-height: 1.25;
+}
+.scanmeet-hub .smh-primary { color: #fff; background: var(--smh-primary); }
+.scanmeet-hub .smh-primary:hover { background: var(--smh-primary-hover); }
+.scanmeet-hub :is(.smh-secondary,.smh-row-link) { color: var(--smh-link); border-color: var(--smh-line); background: var(--smh-sheet); }
+.scanmeet-hub :is(.smh-secondary,.smh-row-link):hover { background: var(--smh-wash); }
+.scanmeet-hub .smh-create summary {
+  display: flex; align-items: center; gap: .65rem;
+  cursor: pointer; min-block-size: 44px; list-style: none;
+}
+.scanmeet-hub .smh-create summary::-webkit-details-marker { display: none; }
+.scanmeet-hub .smh-create summary > .smh-icon { margin-inline-start: auto; }
+.scanmeet-hub .smh-create[open] summary > .smh-icon { transform: rotate(180deg); }
+.scanmeet-hub .smh-schedule table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-block-start: .8rem; }
+.scanmeet-hub .smh-schedule tr > :last-child { width: 6.4rem; text-align: end; }
+.scanmeet-hub .smh-schedule :is(th,td) { text-align: start; padding: .55rem .12rem; border-block-end: 1px solid var(--smh-line); vertical-align: top; }
+.scanmeet-hub .smh-schedule th { color: var(--smh-muted); font-weight: 650; }
+.scanmeet-hub .smh-schedule tbody tr:last-child td { border-block-end: 0; }
+.scanmeet-hub .smh-schedule td:first-child { padding-inline-end: .6rem; overflow-wrap: anywhere; }
+.scanmeet-hub .smh-room-title { display: block; }
+.scanmeet-hub .smh-room-meta { display: block; color: var(--smh-muted); margin-block: .16rem; }
+.scanmeet-hub .smh-room-state { margin-block-start: .25rem; }
+.scanmeet-hub .smh-invite summary {
+  cursor: pointer; width: fit-content; display: flow-root;
+  min-block-size: 44px; padding-block: .56rem;
+  color: var(--smh-link); font-weight: 650; text-decoration: underline;
+}
+.scanmeet-hub .smh-empty {
+  margin-block-start: .85rem;
+  padding: .9rem;
+  border-radius: .7rem; border: 1px dashed var(--smh-line);
+  background: var(--smh-wash);
+}
+.scanmeet-hub .smh-empty p { color: var(--smh-muted); }
+.scanmeet-hub .smh-utilities { display: flex; flex-wrap: wrap; column-gap: 1rem; margin-block-start: .6rem; }
+.scanmeet-hub .smh-utilities a { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--smh-link); text-decoration: underline; }
+@media (max-width: 930px) {
+  .scanmeet-hub .smh-workspace { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  .scanmeet-hub .smh-hero { grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+  .scanmeet-hub .smh-schedule tr > :last-child { width: 4.35rem; }
+  .scanmeet-hub .smh-row-link > .smh-icon { display: none; }
+  .scanmeet-hub .smh-featured .smh-button,
+  .scanmeet-hub .smh-join .smh-button { width: 100%; }
+}

@@ -1,9 +1,10 @@
 """Authenticated offers for every role; only school staff can request a package."""
 from datetime import datetime, timezone
 
-from flask import Blueprint, current_app, g, jsonify, render_template, request
+from flask import Blueprint, current_app, g, jsonify, redirect, render_template, request, url_for
 
-from app.routes.scanmeet_rooms import class_rooms_enabled, rooms_bp
+from app.routes.scanmeet_rooms import HUB_ROLES, class_rooms_enabled, rooms_bp
+from app.services.scanmeet_class_policy import PLATFORM_ADMIN
 from app.routes.scanmeet_archives import archives_bp, enabled as archives_enabled, pending_notice
 from app.services import scanmeet_packages as packages
 from app.services.audit_service import log_activity
@@ -15,9 +16,14 @@ scanmeet_bp.register_blueprint(archives_bp)
 REQUEST_ROLES = {"guru", "principal", "vice_principal", "admin_sekolah", "super_admin"}
 
 
-@scanmeet_bp.route("", methods=["GET"])
+@scanmeet_bp.get("", endpoint="home")
+@scanmeet_bp.get("/packages")
 @login_required
 def offers():
+    open_hub = request.endpoint == "scanmeet.home"
+    role = g.get("user_role")
+    if open_hub and class_rooms_enabled() and role == PLATFORM_ADMIN:
+        return redirect(url_for("scanmeet.rooms.index"))
     school = license_row = pending = None
     error = ""
     if g.get("user_school_id"):
@@ -27,6 +33,8 @@ def offers():
             school = rows[0] if rows else None
             rows = db.table("scanmeet_school_entitlements").select("*").eq("school_id", g.user_school_id).limit(1).execute().data or []
             license_row = packages.describe(rows[0] if rows else None)
+            if open_hub and class_rooms_enabled() and role in HUB_ROLES and packages.class_access(license_row):
+                return redirect(url_for("scanmeet.rooms.index"))
             rows = db.table("scanmeet_plan_requests").select("id,plan_code,status,created_at").eq("school_id", g.user_school_id).eq("status", "pending").limit(1).execute().data or []
             pending = rows[0] if rows else None
         except Exception:

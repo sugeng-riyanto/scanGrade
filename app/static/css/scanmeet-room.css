@@ -165,7 +165,7 @@
 .sm-whiteboard-card [hidden] { display: none !important; }
 .sm-board-tools button:disabled { opacity: .52; }
 .sm-board-stage { min-width: 0; max-width: 100%; padding: clamp(.35rem, 1vw, .7rem); overflow: auto; background: var(--board-backdrop); border-radius: .85rem; }
-.sm-board-surface { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--input-border); border-radius: .55rem; }
+.sm-board-surface { display: block; width: 100%; height: auto; background: #fff; box-shadow: inset 0 0 0 1px var(--input-border); border-radius: .55rem; }
 .sm-board-stage.is-enlarged .sm-board-surface { width: 175%; max-width: none; }
 [data-can-edit=yes] .sm-board-surface { touch-action: none; cursor: crosshair; }
 .sm-board-view-controls { align-items: center; }
@@ -173,10 +173,12 @@
 .sm-board-actions { justify-content: flex-end; }
 .sm-board-result-tools label { flex: 1 1 15rem; }
 .sm-board-result-tools input { width: 100%; }
+.sm-board-toolbar button, [data-board-stylus], .sm-board-tools select { min-block-size: 44px; }
 [data-board-status]:empty { display: none; }
 @media (max-width: 520px) {
   .sm-board-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); }
   .sm-board-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; }
+  .sm-board-grid-core { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sm-board-grid button { flex-direction: column; gap: .22rem; padding: .3rem .12rem; min-width: 0; font-size: .7rem; line-height: 1.12; text-align: center; }
   .sm-board-grid button i { font-size: .85rem; }
   .sm-board-actions > button { flex: 1 1 8rem; }
@@ -229,16 +231,56 @@
 .sm-room-view[data-fit="cover"] :is(.sm-room-tile,.sm-room-speaker-media) video { object-fit: cover; }
 .sm-room-tile-pin { inset: .18rem auto auto .18rem; }
 .sm-room-tile-pin[aria-pressed="true"] { background: #315891; border-color: #b7d1ff; }
-.sm-room-view:fullscreen { display: flex; flex-direction: column; overflow: auto; background: #090f1c; padding: clamp(.5rem, 2vw, 1.5rem); }
-.sm-room-view:fullscreen .sm-room-view-panels,
-.sm-room-view:fullscreen .sm-room-focus,
-.sm-room-view:fullscreen .sm-room-focus-media { flex: 1 1 auto; min-height: 0; }
-.sm-room-view:fullscreen .sm-room-view-panels { display: flex; flex-direction: column; align-items: stretch; }
-.sm-room-view:fullscreen .sm-room-focus:not([hidden]) { display: flex; flex-direction: column; }
-.sm-room-view[data-expanded="true"] .sm-room-focus-media video,
 .sm-room-view[data-layout="share"] .sm-room-focus-media video { max-height: 78vh; max-height: 78dvh; }
-.sm-room-view:fullscreen .sm-room-focus-media video { height: 100%; max-height: none; }
 @media (min-width: 48rem) {
   .sm-room-view[data-layout="split"] .sm-room-view-panels:has(.sm-room-focus:not([hidden]) + .sm-room-speaker:not([hidden])) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-  .sm-room-layout:has(.sm-room-view[data-expanded="true"]) > .sm-room-video { grid-column: 1 / -1; }
 }
+
+/* Native fullscreen contains the mounted material only. In the in-page
+   fallback the accessible return control is a sibling, not in the media. */
+.sm-room-clean-shell:not([data-clean-fallback]) .sm-room-clean-close { display: none; }
+.sm-room-clean-shell[data-clean-fallback="true"] {
+  position: fixed; inset: 0; z-index: max(200, var(--sg-layer-float, 70) + 1);
+  display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center;
+  min-width: 0; min-height: 0; overflow: hidden; background: #070c16;
+}
+:is(#sm-shared-material:fullscreen,.sm-room-clean-shell[data-clean-fallback="true"] > #sm-shared-material) {
+  display: grid; place-items: center; padding: 0; margin: 0; width: 100%; height: 100%;
+  min-width: 0; min-height: 0; overflow: hidden; border: 0; border-radius: 0; aspect-ratio: auto;
+  background: #070c16;
+}
+#sm-shared-material:fullscreen::backdrop { background: #070c16; }
+:is(#sm-shared-material:fullscreen,.sm-room-clean-shell[data-clean-fallback="true"] > #sm-shared-material) > video {
+  display: block; width: 100%; height: 100%; max-width: none; max-height: none; max-block-size: none;
+  min-width: 0; min-height: 0; aspect-ratio: auto; object-fit: contain; object-position: center;
+  margin: 0; padding: 0; border: 0; border-radius: 0;
+}
+.sm-room-clean-close {
+  min-width: 44px; min-height: 44px; padding: .45rem .8rem;
+  max-width: calc(100% - 1rem); margin: .4rem .5rem calc(.4rem + env(safe-area-inset-bottom, 0px));
+  color: #fff; background: #1e3a62; border: 1px solid #a9c5f6; border-radius: .55rem;
+}
+.sm-room-clean-close:focus-visible { outline: 3px solid #a9c5f6; outline-offset: 2px; }
+
+/* A personal, in-page floating view; the same live media nodes stay mounted. */
+.sm-room-window-bar, .sm-room-window-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
+.sm-room-window-bar { justify-content: space-between; }
+.sm-room-window-bar [hidden] { display: none !important; }
+.sm-room-window-bar button {
+  min-width: 44px; min-height: 44px; padding: .2rem .45rem; border: 1px solid #52627c;
+  border-radius: .55rem; background: #24344d; color: #eef4ff; font: inherit; font-size: .78rem;
+}
+.sm-room-window-bar button:focus-visible { outline: 3px solid #9fc2ff; outline-offset: -2px; }
+.sm-room-window-bar [data-sm-window-move] { touch-action: none; cursor: move; }
+.sm-room-window-bar [data-sm-window-resize] { touch-action: none; cursor: nwse-resize; }
+.sm-room-video[data-floating="true"] {
+  position: fixed; z-index: var(--sg-layer-float, 70); box-sizing: border-box; overflow: auto;
+  inset: var(--sm-window-y) auto auto var(--sm-window-x); width: var(--sm-window-w); height: var(--sm-window-h);
+  overscroll-behavior: contain; padding: 0 .55rem .55rem; box-shadow: 0 .8rem 2rem #091427b0;
+}
+.sm-room-video[data-floating="true"] .sm-room-window-bar {
+  position: sticky; top: 0; background: #121d32; padding-block: .3rem;
+  z-index: 3; border-bottom: 1px solid #52627c;
+}
+.sm-room-video[data-floating="true"] .sm-room-window-bar h2 { font-size: .87rem; }
+.sm-room-video[data-floating="true"] .sm-room-focus-media video { max-height: 18rem; }

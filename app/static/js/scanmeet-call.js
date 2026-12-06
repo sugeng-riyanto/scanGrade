@@ -15,6 +15,7 @@
     empty: lookup('gallery-empty'), nav: lookup('gallery-nav'), prev: lookup('gallery-prev'),
     next: lookup('gallery-next'), count: lookup('gallery-count'), audio: lookup('audio-tracks'),
     focus: lookup('share-focus'), caption: lookup('share-caption'), share: lookup('share-media'),
+    cleanShell: lookup('clean-shell'), cleanClose: lookup('clean-close'),
   };
   const view = {
     root: lookup('view'), tools: lookup('view-tools'), mode: lookup('view-mode'), fit: lookup('camera-fit'),
@@ -23,19 +24,48 @@
     noShare: lookup('view-no-share'),
   };
   let pinned = null, speaker = null, mode = 'auto', expanded = false, fullscreenPending = false;
-  const fullscreenActive = () => Boolean(view.root && document.fullscreenElement === view.root);
+  let cleanSource = null, nativeWasActive = false, exitingNative = false;
+  // Only the current shared track's mount can enter native fullscreen. The
+  // gallery, presenter toolbar, chat, labels and fallback exit stay outside it.
+  const fullscreenActive = () => Boolean(gallery.share && document.fullscreenElement === gallery.share);
+  const hasMountedShare = () => Boolean(focusedShare?.publication?.track && gallery.share?.querySelector('video'));
+  const restoreViewFocus = () => queueMicrotask(() => {
+    const target = view.fullscreen && !view.fullscreen.hidden ? view.fullscreen :
+      (joined && view.tools?.querySelector('summary')) || controls.join;
+    target?.focus({preventScroll: true});
+  });
   const syncFullscreen = () => {
     if (!view.fullscreen) return;
     const on = expanded || fullscreenActive();
-    view.fullscreen.hidden = !focusedShare;
+    view.fullscreen.hidden = !hasMountedShare();
     view.fullscreen.setAttribute('aria-pressed', String(on));
     view.fullscreen.textContent = on ? localized('Keluar layar penuh', 'Exit full screen') :
       localized('Besarkan materi', 'Enlarge shared screen');
   };
   const closeExpanded = () => {
+    const wasFallback = expanded;
     expanded = false;
-    if (view.root) delete view.root.dataset.expanded;
-    if (fullscreenActive()) document.exitFullscreen?.().catch(() => {});
+    cleanSource = null;
+    if (gallery.cleanShell) {
+      delete gallery.cleanShell.dataset.cleanFallback;
+      gallery.cleanShell.removeAttribute('role');
+      gallery.cleanShell.removeAttribute('aria-modal');
+    }
+    if (gallery.cleanClose) gallery.cleanClose.hidden = true;
+    if (wasFallback) restoreViewFocus();
+    if (fullscreenActive() && !exitingNative && document.exitFullscreen) {
+      exitingNative = true;
+      document.exitFullscreen().catch(() => {}).finally(() => { exitingNative = false; });
+    }
+  };
+  const openFallback = () => {
+    if (!gallery.cleanShell || !gallery.cleanClose) return;
+    expanded = true;
+    gallery.cleanShell.dataset.cleanFallback = 'true';
+    gallery.cleanShell.setAttribute('role', 'dialog');
+    gallery.cleanShell.setAttribute('aria-modal', 'true');
+    gallery.cleanClose.hidden = false;
+    gallery.cleanClose.focus({preventScroll: true});
   };
   const effects = window.ScanMeetBackground?.install(root);
   const localized = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
@@ -301,7 +331,7 @@
       if (tracks.children[index] !== row.tile) tracks.insertBefore(row.tile, tracks.children[index] || null);
     });
     tracks.hidden = !onPage.length;
-    tracks.dataset.cols = String(Math.min(Math.ceil(Math.sqrt(onPage.length)) || 1, desktop?.matches ? 4 : tablet?.matches ? 3 : 2));
+    tracks.dataset.cols = String(Math.min(Math.ceil(Math.sqrt(onPage.length)) || 1, root.dataset.floating === 'true' ? 2 : desktop?.matches ? 4 : tablet?.matches ? 3 : 2));
     if (gallery.empty) gallery.empty.hidden = !!onPage.length;
   };
   const refreshSubscriptions = () => {
@@ -313,7 +343,7 @@
     const carried = new Set(ordered);
     present.forEach((participant) => { if (!carried.has(participant)) ordered.push(participant); });
     const oldFirst = pageAnchor;
-    const newSize = desktop?.matches ? 16 : tablet?.matches ? 9 : 4;
+    const newSize = root.dataset.floating === 'true' ? 4 : desktop?.matches ? 16 : tablet?.matches ? 9 : 4;
     if (pageSize && pageSize !== newSize && ordered.includes(oldFirst)) page = Math.floor(ordered.indexOf(oldFirst) / newSize);
     pageSize = newSize;
     pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
@@ -334,7 +364,12 @@
       if (view.status) view.status.textContent = localized('Peserta yang disematkan telah keluar.', 'The pinned participant left.');
     }
     const audioOnly = controls.audioOnly.checked;
-    if (!focusedShare && (expanded || fullscreenActive())) closeExpanded();
+    if ((expanded || fullscreenActive()) && (!focusedShare?.publication?.track || focusedShare.publication !== cleanSource)) {
+      // Never substitute a different presenter while the native target is
+      // still the visible capture surface. Its normal layout can recover after exit.
+      if (fullscreenActive()) focusedShare = null;
+      closeExpanded();
+    }
     const shareOnly = !audioOnly && (mode === 'share' || expanded || fullscreenActive());
     const split = !audioOnly && mode === 'split' && !shareOnly;
     const showGallery = !shareOnly && !split;
@@ -355,7 +390,6 @@
     if (view.speaker) view.speaker.hidden = !speaker;
     if (view.speakerCaption && speaker) view.speakerCaption.textContent = (pinned
       ? localized('Disematkan: ', 'Pinned: ') : localized('Pembicara: ', 'Speaker: ')) + labelFor(speaker);
-    syncFullscreen();
     rebuildPage(showGallery ? onPage : []);
     if (gallery.empty) gallery.empty.hidden = !showGallery || !!onPage.length;
     if (gallery.focus) gallery.focus.hidden = !focusedShare;
@@ -384,6 +418,7 @@
     for (const {publication, participant} of all) {
       if (publication.track && destination(publication, participant)) attach(publication.track, publication, participant);
     }
+    syncFullscreen();
     refreshModeration();
   };
   const queueGallery = (candidate) => {
@@ -409,6 +444,7 @@
     if (view.fit) view.fit.value = 'contain';
     if (view.root) delete view.root.dataset.fit;
     if (view.tools) view.tools.hidden = true;
+    if (view.fullscreen) view.fullscreen.hidden = true;
     if (view.speaker) view.speaker.hidden = true;
     if (view.noShare) view.noShare.hidden = true;
     if (view.status) view.status.textContent = '';
@@ -617,37 +653,52 @@
   });
   view.fit?.addEventListener('change', () => { view.root.dataset.fit = view.fit.value === 'cover' ? 'cover' : 'contain'; });
   view.fullscreen?.addEventListener('click', async () => {
-    if (!joined || !focusedShare || fullscreenPending) return;
+    if (!joined || !hasMountedShare() || fullscreenPending) return;
     if (expanded || fullscreenActive()) { closeExpanded(); refreshSubscriptions(); return; }
     const candidate = room;
+    const source = focusedShare.publication;
+    cleanSource = source;
     fullscreenPending = true;
     try {
-      if (!view.root.requestFullscreen) throw Error('Fullscreen unavailable');
-      await view.root.requestFullscreen();
+      if (!gallery.share.requestFullscreen) throw Error('Fullscreen unavailable');
+      await gallery.share.requestFullscreen();
+      if (fullscreenActive()) gallery.share.focus({preventScroll: true});
     } catch {
-      if (joined && room === candidate && focusedShare) {
-        expanded = true;
-        view.root.dataset.expanded = 'true';
-        view.root.scrollIntoView?.({block: 'start'});
-      }
+      if (joined && room === candidate && focusedShare?.publication === source && hasMountedShare()) openFallback();
     } finally {
       fullscreenPending = false;
-      if (!joined || room !== candidate || !focusedShare) closeExpanded();
+      if (!joined || room !== candidate || focusedShare?.publication !== source || !hasMountedShare()) closeExpanded();
       refreshSubscriptions();
     }
   });
-  if (view.root) {
-    document.addEventListener('fullscreenchange', refreshSubscriptions);
-    view.root.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && expanded) {
-        closeExpanded();
-        refreshSubscriptions();
-        view.fullscreen?.focus();
+  const closeClean = () => { closeExpanded(); refreshSubscriptions(); };
+  gallery.cleanClose?.addEventListener('click', closeClean);
+  if (gallery.share) {
+    document.addEventListener('fullscreenchange', () => {
+      const active = fullscreenActive();
+      if (nativeWasActive && !active) {
+        cleanSource = null;
+        restoreViewFocus();
       }
+      nativeWasActive = active;
+      refreshSubscriptions();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && (expanded || fullscreenActive())) {
+        if (expanded) event.preventDefault();
+        closeClean();
+      } else if (expanded && event.key === 'Tab') {
+        event.preventDefault();
+        gallery.cleanClose?.focus({preventScroll: true});
+      }
+    });
+    document.addEventListener('focusin', (event) => {
+      if (expanded && !gallery.cleanShell.contains(event.target)) gallery.cleanClose?.focus({preventScroll: true});
     });
   }
   gallery.prev?.addEventListener('click', () => { if (page > 0) { page--; refreshSubscriptions(); } });
   gallery.next?.addEventListener('click', () => { if (page < pageCount - 1) { page++; refreshSubscriptions(); } });
+  root.addEventListener('sg-scanmeet-window-change', () => queueGallery(room));
   for (const breakpoint of [desktop, tablet]) breakpoint?.addEventListener?.('change', () => queueGallery(room));
   const languageObserver = new MutationObserver(() => queueGallery(room));
   languageObserver.observe(document.documentElement, {attributes: true, attributeFilter: ['lang']});
