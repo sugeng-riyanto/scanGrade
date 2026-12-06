@@ -29,16 +29,16 @@
                     <option value="line" x-text="t('Baris tersendiri','On its own line')"></option>
                 </select>
             </label>
-            <button type="button" class="tap-44" data-stem-insert-handwriting
+            {% if pupil_tools.allow_original_ink %}<button type="button" class="tap-44" data-stem-insert-handwriting
                     :disabled="!strokes.length || pointer !== null || (inserted && insertedTarget === 'handwriting')"
                     @mousedown.prevent
                     @click="inkInsertError = insertStemHandwriting(i, $refs.notationPad, strokes, stemsOwnLine === 'line'); if (!inkInsertError) { inserted = true; insertedTarget = 'handwriting'; }"
                     x-text="t('Sisipkan tulisan asli','Insert handwriting')"></button>
             <p class="sg-stem-ink-insert-error" x-show="inkInsertError" role="status"
-               x-text="inkInsertError === 'limit' ? t('Lampiran tulisan tangan sudah penuh. Hapus sisipan yang tidak diperlukan atau gunakan teks.','Handwriting attachments are full. Remove an unused insertion or use text.') : inkInsertError === 'size' ? t('Sisipan ini terlalu besar. Coba bagi jadi beberapa bagian atau gunakan teks.','This insertion is too large. Try splitting it into smaller parts or use text.') : t('Pilih posisi pada teks jawaban, lalu coba lagi.','Choose a position in your answer text and try again.')"></p>
+               x-text="inkInsertError === 'limit' ? t('Lampiran tulisan tangan sudah penuh. Hapus sisipan yang tidak diperlukan atau gunakan teks.','Handwriting attachments are full. Remove an unused insertion or use text.') : inkInsertError === 'size' ? t('Sisipan ini terlalu besar. Coba bagi jadi beberapa bagian atau gunakan teks.','This insertion is too large. Try splitting it into smaller parts or use text.') : t('Pilih posisi pada teks jawaban, lalu coba lagi.','Choose a position in your answer text and try again.')"></p>{% endif %}
         </div>
         <p x-show="inserted" role="status" x-text="insertedTarget === 'handwriting' ? t('Tulisan asli disisipkan ke jawaban.','Original handwriting inserted into your answer.') : insertedTarget === 'annotation' ? t('Rumus ditambahkan ke anotasi halaman ini.','Equation added to your annotations on this page.') : t('Rumus ditambahkan ke teks jawaban.','Equation added to your answer text.')"></p>
-        <details class="sg-stem-ink-options" data-stem-equation-options>
+        {% if pupil_tools.allow_stem_annotation %}<details class="sg-stem-ink-options" data-stem-equation-options>
             <summary class="tap-44" x-text="autoDetect ? t('Rumus & simbol · Deteksi aktif','Equations & symbols · Detection on') : t('Rumus & simbol','Equations & symbols')"></summary>
             <div class="sg-stem-ink-options-body">
                 <p class="sg-stem-ink-copy" x-text="t('Periksa hasil deteksi sebelum menyisipkan.','Check the detected draft before adding it.')"></p>
@@ -105,6 +105,6 @@
                             x-text="t('Ke teks jawaban','Add to answer text')"></button>
                 </div>
             </div>
-        </details>
+        </details>{% endif %}
     </div>
 </details>

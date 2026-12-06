@@ -93,7 +93,7 @@ def _registered_sources(answer, text, limit):
     return valid
 
 
-def sanitize_essay_ink_answers(answers, question_types):
+def sanitize_essay_ink_answers(answers, question_types, *, enabled=True):
     """Remove invalid/orphaned assets, never changing the pupil's text or pages."""
     from app.services.question_types import is_essay
 
@@ -108,6 +108,16 @@ def sanitize_essay_ink_answers(answers, question_types):
     remaining = MAX_PER_ATTEMPT
     for question, answer in answers.items():
         if not isinstance(answer, dict) or KEY not in answer:
+            continue
+        if not enabled:
+            answer.pop(KEY, None)
+            if isinstance(answer.get("text"), str):
+                answer["text"] = _MARKER.sub("", answer["text"])
+            for paragraph in answer.get("paragraphs", ()) if isinstance(answer.get("paragraphs"), list) else ():
+                if isinstance(paragraph, dict):
+                    for field in ("text", "html"):
+                        if isinstance(paragraph.get(field), str):
+                            paragraph[field] = _MARKER.sub("", paragraph[field])
             continue
         valid = (_registered_sources(answer, answer.get("text"), remaining)
                  if is_essay(types.get(str(question), types.get(question))) else {})

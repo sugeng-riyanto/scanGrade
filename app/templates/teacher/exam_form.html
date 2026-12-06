@@ -2118,6 +2118,11 @@
                    deciding it — the hidden `value="true"` that used to sit here is
                    what silently re-armed a paper the school had switched off, on a
                    page whose own card read "Always on" while it did. #}
+                {% set calculator_on = (exam.get('allow_calculator') is sameas true) if exam else false %}
+                {% set graphing_setting = exam.get('allow_graphing') if exam else none %}
+                {% set graphing_on = (calculator_on if graphing_setting is none else graphing_setting is sameas true) if exam else false %}
+                {% set notation_on = (exam.get('allow_stem_annotation') is not sameas false) if exam else false %}
+                {% set original_ink_on = (exam.get('allow_original_ink') is sameas true) if exam else false %}
                 <div class="card p-5 space-y-4" x-data="antiCheatSettings({
                     enabled: {{ 'true' if (exam.get('anti_cheat_enabled') if exam else True) else 'false' }},
                     {# How many violation rows this paper already holds. The route reads it
@@ -2130,7 +2135,10 @@
                     block_copy_paste: {{ 'true' if (exam.get('block_copy_paste') if exam else True) else 'false' }},
                     block_right_click: {{ 'true' if (exam.get('block_right_click') if exam else True) else 'false' }},
                     auto_submit_on_max: {{ 'true' if (exam.get('auto_submit_on_max') if exam else True) else 'false' }},
-                    allow_calculator: {{ 'true' if (exam.get('allow_calculator') if exam else False) else 'false' }},
+                    allow_calculator: {{ calculator_on|tojson }},
+                    allow_graphing: {{ graphing_on|tojson }},
+                    allow_stem_annotation: {{ notation_on|tojson }},
+                    allow_original_ink: {{ original_ink_on|tojson }},
                     {# Both default *on* for a new paper: they are the safe setting, and
                        a teacher should not have to know to switch them on. A stored
                        row still wins — the value the school saved is the value shown. #}
@@ -2227,11 +2235,6 @@
                             <span class="font-bold text-slate-700" x-text="t('Auto-Submit','Auto-submit')"></span>
                         </label>
                         <label class="flex items-center gap-2 p-2.5 rounded-xl border-2 cursor-pointer transition"
-                               :class="allow_calculator ? 'border-primary-300 bg-primary-50' : 'border-slate-200'">
-                            <input type="checkbox" x-model="allow_calculator" name="allow_calculator" value="true" class="w-4 h-4 text-primary-600 rounded">
-                            <span class="font-bold text-slate-700" x-text="t('Kalkulator Ilmiah','Scientific calculator')"></span>
-                        </label>
-                        <label class="flex items-center gap-2 p-2.5 rounded-xl border-2 cursor-pointer transition"
                                :class="block_screenshot ? 'border-primary-300 bg-primary-50' : 'border-slate-200'">
                             <input type="checkbox" x-model="block_screenshot" name="block_screenshot" value="true" class="w-4 h-4 text-primary-600 rounded">
                             <span class="font-bold text-slate-700" x-text="t('Cegah Screenshot','Block screenshot')"></span>
@@ -2242,6 +2245,93 @@
                             <input type="checkbox" x-model="lock_pending_resume" name="lock_pending_resume" value="true" class="w-4 h-4 text-primary-600 rounded">
                         </label>
                     </div>
+                    {% set student_tools_locked = exam and (exam.get('is_published') or exam.get('status') in ('published', 'active') or sitting_started|default(false)) %}
+                    <fieldset class="mt-3 rounded-xl border border-slate-300 px-3 py-2"{% if student_tools_locked %} disabled{% endif %}>
+                        <legend class="px-1 text-sm font-bold" x-text="t('Alat yang boleh dipakai murid','Tools pupils may use')"></legend>
+                        <p class="text-xs" x-text="t('Pilih masing-masing alat untuk ujian ini. Menyisipkan tulisan asli tidak memerlukan deteksi rumus.','Choose each tool for this exam. Inserting original handwriting does not require equation detection.')"></p>
+                        {% if student_tools_locked %}
+                        <p class="text-xs" x-text="t('Izin terkunci setelah ujian terbit atau dimulai.','Permissions are locked once the exam is published or started.')"></p>
+                        {% else %}<input type="hidden" name="student_tools_settings_present" value="1">{% endif %}
+                        <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <label class="flex min-h-11 items-start gap-2 rounded-xl border-2 p-2.5"
+                                   :class="allow_calculator ? 'border-primary-300 bg-primary-50' : 'border-slate-200'">
+                                <input type="checkbox" x-model="allow_calculator" name="allow_calculator" value="true"
+                                       {% if calculator_on %}checked{% endif %} class="mt-1 w-4 h-4 text-primary-600 rounded">
+                                <span class="font-bold text-slate-700" x-text="t('Kalkulator ilmiah','Scientific calculator')"></span>
+                            </label>
+                            <label class="flex min-h-11 items-start gap-2 rounded-xl border-2 p-2.5"
+                                   :class="allow_graphing ? 'border-primary-300 bg-primary-50' : 'border-slate-200'">
+                                <input type="checkbox" x-model="allow_graphing" name="allow_graphing" value="true"
+                                       {% if graphing_on %}checked{% endif %} class="mt-1 w-4 h-4 text-primary-600 rounded">
+                                <span class="font-bold text-slate-700" x-text="t('Grafik dan tabel data','Graphing and data tables')"></span>
+                            </label>
+                            <label class="flex min-h-11 items-start gap-2 rounded-xl border-2 p-2.5"
+                                   :class="allow_stem_annotation ? 'border-primary-300 bg-primary-50' : 'border-slate-200'">
+                                <input type="checkbox" x-model="allow_stem_annotation" name="allow_stem_annotation" value="true"
+                                       {% if notation_on %}checked{% endif %} class="mt-1 w-4 h-4 text-primary-600 rounded">
+                                <span class="font-bold text-slate-700" x-text="t('Anotasi dan deteksi rumus','Equation annotation and detection')"></span>
+                            </label>
+                            <label class="flex min-h-11 items-start gap-2 rounded-xl border-2 p-2.5"
+                                   :class="allow_original_ink ? 'border-primary-300 bg-primary-50' : 'border-slate-200'">
+                                <input type="checkbox" x-model="allow_original_ink" name="allow_original_ink" value="true"
+                                       {% if original_ink_on %}checked{% endif %} class="mt-1 w-4 h-4 text-primary-600 rounded">
+                                <span class="font-bold text-slate-700" x-text="t('Sisipkan tulisan tangan asli','Insert original handwriting')"></span>
+                            </label>
+                        </div>
+                    </fieldset>
+                    <fieldset class="mt-3 rounded-xl border border-slate-300 px-3 py-2">
+                        <legend class="px-1 text-sm font-bold" x-text="t('Analisis data grafik','Graph data analysis')"></legend>
+                        <p class="text-xs" x-text="allow_graphing ? t('Pilih model pencocokan yang boleh dipakai murid. Murid tetap bisa memplot titik ukur tanpa pencocokan.','Choose the fit models pupils may use. Pupils can still plot measured points without fitting a model.') : t('Pilihan ini baru tersedia untuk murid jika Grafik dan tabel data diaktifkan.','These options are available to pupils only when Graphing and data tables is enabled.')"></p>
+                        {% if not sitting_started|default(false) %}
+                        <input type="hidden" name="graph_fit_present" value="1">
+                        <input type="hidden" name="graph_fit_extended_present" value="1">
+                        {% endif %}
+                        <div class="flex flex-wrap gap-x-5">
+                            <label class="inline-flex min-h-11 items-center gap-2">
+                                <input type="checkbox" name="graph_fit_linear" value="true"
+                                       {% if exam and exam.get('graph_fit_linear') is sameas true %}checked{% endif %}
+                                       {% if sitting_started|default(false) %}disabled{% endif %}>
+                                <span x-text="t('Fit garis linear','Linear fit')"></span>
+                            </label>
+                            <label class="inline-flex min-h-11 items-center gap-2">
+                                <input type="checkbox" name="graph_fit_quadratic" value="true"
+                                       {% if exam and exam.get('graph_fit_quadratic') is sameas true %}checked{% endif %}
+                                       {% if sitting_started|default(false) %}disabled{% endif %}>
+                                <span x-text="t('Fit kurva kuadratik','Quadratic curve fit')"></span>
+                            </label>
+                            <label class="inline-flex min-h-11 items-center gap-2">
+                                <input type="checkbox" name="graph_fit_cubic" value="true"
+                                       {% if exam and exam.get('graph_fit_cubic') is sameas true %}checked{% endif %}
+                                       {% if sitting_started|default(false) %}disabled{% endif %}>
+                                <span x-text="t('Fit kurva kubik','Cubic curve fit')"></span>
+                            </label>
+                            <label class="inline-flex min-h-11 items-center gap-2">
+                                <input type="checkbox" name="graph_fit_exponential" value="true"
+                                       {% if exam and exam.get('graph_fit_exponential') is sameas true %}checked{% endif %}
+                                       {% if sitting_started|default(false) %}disabled{% endif %}>
+                                <span x-text="t('Fit eksponensial','Exponential fit')"></span>
+                            </label>
+                            <label class="inline-flex min-h-11 items-center gap-2">
+                                <input type="checkbox" name="graph_fit_logarithmic" value="true"
+                                       {% if exam and exam.get('graph_fit_logarithmic') is sameas true %}checked{% endif %}
+                                       {% if sitting_started|default(false) %}disabled{% endif %}>
+                                <span x-text="t('Fit logaritmik','Logarithmic fit')"></span>
+                            </label>
+                            <label class="inline-flex min-h-11 items-center gap-2">
+                                <input type="checkbox" name="graph_fit_power" value="true"
+                                       {% if exam and exam.get('graph_fit_power') is sameas true %}checked{% endif %}
+                                       {% if sitting_started|default(false) %}disabled{% endif %}>
+                                <span x-text="t('Fit pangkat','Power fit')"></span>
+                            </label>
+                            <label class="inline-flex min-h-11 items-center gap-2">
+                                <input type="checkbox" name="graph_fit_inverse" value="true"
+                                       {% if exam and exam.get('graph_fit_inverse') is sameas true %}checked{% endif %}
+                                       {% if sitting_started|default(false) %}disabled{% endif %}>
+                                <span x-text="t('Fit invers','Inverse fit')"></span>
+                            </label>
+                        </div>
+                        {% if sitting_started|default(false) %}<p class="text-xs" x-text="t('Pilihan dikunci setelah murid mulai mengerjakan.','These choices are locked after a student starts.')"></p>{% endif %}
+                    </fieldset>
                 </div>
 
                 <!-- Question settings.

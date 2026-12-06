@@ -84,7 +84,7 @@ def test_route_draft_roundtrip_and_removal_preserve_text(app, monkeypatch):
     text = f"简体中文：开始\n\n{marker}\n\nمَرْحَبًا"
     answer = {"type": "essay", "text": text, "paragraphs": [{"text": text}],
               "ink_inserts": {key: image}, "pages": {}}
-    sb, row = sitting(started=NOW - 120, exam_over={"question_types": {"0": "essay"}})
+    sb, row = sitting(started=NOW - 120, exam_over={"question_types": {"0": "essay"}, "allow_original_ink": True})
     row = sb.table("submissions").rows[0]
     payload = {"answers": {"0": answer}}
     body, status = sync(sb, monkeypatch, app, payload=payload)
