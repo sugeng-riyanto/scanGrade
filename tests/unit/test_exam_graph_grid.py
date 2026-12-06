@@ -50,5 +50,5 @@ def test_title_axes_grid_and_snapshot_on_rendered_paper(app, preview):
     assert "data-fit-title" in html
     assert "data-fit-native-title" in html
     assert ("data-fit-paste" in html) is preview
-    subprocess.run(["node", str(RUNNER), "paper"], input=html, text=True,
+    subprocess.run(["node", str(RUNNER), "paper"], input=html, encoding="utf-8",
                    check=True, cwd=ROOT, timeout=15)

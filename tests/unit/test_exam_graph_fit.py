@@ -50,4 +50,4 @@ def test_fit_engine():
 ])
 def test_configured_and_keyless_fit_panel(variant, preview, linear, quadratic):
     subprocess.run(["node", str(RUNNER), variant], input=render(preview=preview, linear=linear, quadratic=quadratic, extra={variant: True} if variant not in {"none","student","both"} else {}),
-                   text=True, check=True, cwd=ROOT, timeout=15)
+                   encoding="utf-8", check=True, cwd=ROOT, timeout=15)

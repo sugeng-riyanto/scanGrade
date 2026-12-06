@@ -2135,10 +2135,10 @@
                     block_copy_paste: {{ 'true' if (exam.get('block_copy_paste') if exam else True) else 'false' }},
                     block_right_click: {{ 'true' if (exam.get('block_right_click') if exam else True) else 'false' }},
                     auto_submit_on_max: {{ 'true' if (exam.get('auto_submit_on_max') if exam else True) else 'false' }},
-                    allow_calculator: {{ calculator_on|tojson }},
-                    allow_graphing: {{ graphing_on|tojson }},
-                    allow_stem_annotation: {{ notation_on|tojson }},
-                    allow_original_ink: {{ original_ink_on|tojson }},
+                    allow_calculator: {{ 'true' if calculator_on else 'false' }},
+                    allow_graphing: {{ 'true' if graphing_on else 'false' }},
+                    allow_stem_annotation: {{ 'true' if notation_on else 'false' }},
+                    allow_original_ink: {{ 'true' if original_ink_on else 'false' }},
                     {# Both default *on* for a new paper: they are the safe setting, and
                        a teacher should not have to know to switch them on. A stored
                        row still wins — the value the school saved is the value shown. #}
