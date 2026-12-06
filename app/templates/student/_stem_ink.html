@@ -4,19 +4,20 @@
         <p class="sg-stem-ink-copy" x-text="t('Tulis langsung di kanvas, dalam bahasa apa pun.','Write on the canvas in any language.')"></p>
         <p class="sg-stem-ink-copy" x-show="structure === 'fraction'" x-text="t('Tarik garis di antara pembilang dan penyebut.','Draw a bar between the numerator and denominator.')"></p>
         <p class="sg-stem-ink-copy" x-show="structure === 'multiline'" x-text="t('Tulis satu rumus per baris.','Write one equation per line.')"></p>
-        <div dir="ltr"><canvas x-ref="notationPad" width="864" height="288" role="img" class="sg-stem-ink-pad"
+        <div dir="ltr"><canvas x-ref="notationPad" width="864" height="288" role="img" tabindex="0" class="sg-stem-ink-pad"
             :class="structure === 'multiline' ? 'sg-stem-ink-multiline' : ''"
             :aria-label="t('Kanvas tulisan tangan dan rumus','Handwriting and equation canvas')"
-            @pointerdown.prevent="startInk($event)" @pointermove="moveInk($event)"
+            @keydown="canvasKey($event)"
+            @pointerdown.prevent="if ($event.button === 0) $el.focus({ preventScroll: true }); startInk($event)" @pointermove="moveInk($event)"
             @pointerup="endInk($event)" @pointercancel="endInk($event)" @lostpointercapture="endInk($event)"></canvas></div>
         <div class="sg-stem-ink-row sg-stem-ink-history" role="group" :aria-label="t('Riwayat goresan kanvas','Canvas stroke history')">
-            <button type="button" class="tap-44" data-stem-undo :aria-label="t('Urungkan goresan','Undo stroke')" :title="t('Urungkan goresan','Undo stroke')" @click="undoInk()" :disabled="pointer !== null || !pastInk.length">
+            <button type="button" class="tap-44" data-stem-undo aria-keyshortcuts="Control+Z Meta+Z" :aria-label="t('Urungkan goresan','Undo stroke')" :title="t('Urungkan goresan','Undo stroke')" @click="undoInk()" :disabled="pointer !== null || !pastInk.length">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5M4 9h10a5 5 0 0 1 0 10h-3"></path></svg>
             </button>
-            <button type="button" class="tap-44" data-stem-redo :aria-label="t('Ulangi goresan','Redo stroke')" :title="t('Ulangi goresan','Redo stroke')" @click="redoInk()" :disabled="pointer !== null || !futureInk.length">
+            <button type="button" class="tap-44" data-stem-redo aria-keyshortcuts="Control+Y Meta+Y Control+Shift+Z Meta+Shift+Z" :aria-label="t('Ulangi goresan','Redo stroke')" :title="t('Ulangi goresan','Redo stroke')" @click="redoInk()" :disabled="pointer !== null || !futureInk.length">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 14 5-5-5-5m5 5H10a5 5 0 0 0 0 10h3"></path></svg>
             </button>
-            <button type="button" class="tap-44" data-stem-clear :aria-label="t('Bersihkan kanvas','Clear canvas')" :title="t('Bersihkan kanvas','Clear canvas')" @click="clearInk()" :disabled="pointer !== null || !strokes.length">
+            <button type="button" class="tap-44" data-stem-clear aria-keyshortcuts="Delete" :aria-label="t('Bersihkan kanvas','Clear canvas')" :title="t('Bersihkan kanvas','Clear canvas')" @click="clearInk()" :disabled="pointer !== null || !strokes.length">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M8 6V4h8v2m3 0-1 15H6L5 6m5 4v7m4-7v7"></path></svg>
             </button>
         </div>
