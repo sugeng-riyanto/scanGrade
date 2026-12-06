@@ -2242,6 +2242,26 @@
                             <input type="checkbox" x-model="lock_pending_resume" name="lock_pending_resume" value="true" class="w-4 h-4 text-primary-600 rounded">
                         </label>
                     </div>
+                    <fieldset class="mt-3 rounded-xl border border-slate-300 px-3 py-2" x-show="allow_calculator">
+                        <legend class="px-1 text-sm font-bold" x-text="t('Analisis Data Grafik','Graph Data Analysis')"></legend>
+                        <p class="text-xs" x-text="t('Atur fit otomatis di panel tabel. Plot data asli tetap tersedia.','Set the guided fit options for the data table. Raw data plotting stays available.')"></p>
+                        {% if not sitting_started|default(false) %}<input type="hidden" name="graph_fit_present" value="1">{% endif %}
+                        <div class="flex flex-wrap gap-x-5">
+                            <label class="inline-flex min-h-11 items-center gap-2">
+                                <input type="checkbox" name="graph_fit_linear" value="true"
+                                       {% if exam and exam.get('graph_fit_linear') is sameas true %}checked{% endif %}
+                                       {% if sitting_started|default(false) %}disabled{% endif %}>
+                                <span x-text="t('Fit garis linear','Linear fit')"></span>
+                            </label>
+                            <label class="inline-flex min-h-11 items-center gap-2">
+                                <input type="checkbox" name="graph_fit_quadratic" value="true"
+                                       {% if exam and exam.get('graph_fit_quadratic') is sameas true %}checked{% endif %}
+                                       {% if sitting_started|default(false) %}disabled{% endif %}>
+                                <span x-text="t('Fit kurva kuadratik','Quadratic curve fit')"></span>
+                            </label>
+                        </div>
+                        {% if sitting_started|default(false) %}<p class="text-xs" x-text="t('Pilihan dikunci setelah murid mulai mengerjakan.','These choices are locked after a student starts.')"></p>{% endif %}
+                    </fieldset>
                 </div>
 
                 <!-- Question settings.

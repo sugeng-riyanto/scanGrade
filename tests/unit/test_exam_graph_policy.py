@@ -1,0 +1,81 @@
+import pytest
+from werkzeug.datastructures import MultiDict
+
+from app.services import exam_graph_policy as policy
+
+
+@pytest.mark.parametrize(("linear", "quadratic"), [(False, False), (True, False), (False, True), (True, True)])
+def test_guided_fits_are_independent_under_the_existing_calculator_switch(linear, quadratic):
+    exam = {"graph_fit_linear": linear, "graph_fit_quadratic": quadratic}
+    assert policy.effective(exam) == {"linear": False, "quadratic": False}
+    assert policy.effective({**exam, "allow_calculator": True}) == {"linear": linear, "quadratic": quadratic}
+
+
+def test_legacy_or_malformed_rows_fail_closed():
+    assert policy.effective({"allow_calculator": True, "graph_fit_linear": "false",
+                             "graph_fit_quadratic": 1}) == {"linear": False, "quadratic": False}
+    assert policy.effective({"allow_calculator": True}) == {"linear": False, "quadratic": False}
+
+
+def test_opt_in_form_can_clear_one_or_both_and_old_form_does_not_reset():
+    previously = {"graph_fit_linear": True, "graph_fit_quadratic": True}
+    assert policy.changed_fields(MultiDict(), previously) == {}
+    assert policy.changed_fields(MultiDict([("graph_fit_quadratic", "true")]), previously) == {}
+    form = MultiDict([("graph_fit_present", "1"), ("graph_fit_linear", "true")])
+    assert policy.changed_fields(form, previously) == {"graph_fit_quadratic": False}
+    assert policy.changed_fields(form) == {"graph_fit_linear": True}
+    clear = MultiDict([("graph_fit_present", "1")])
+    assert policy.changed_fields(clear, previously) == {"graph_fit_linear": False, "graph_fit_quadratic": False}
+    assert policy.changed_fields(clear) == {}
+
+
+def test_builder_auto_save_keeps_each_policy_and_refuses_changes_after_first_sitting(app, monkeypatch):
+    from flask import g
+    from app.routes import teacher
+    from tests.unit.test_exam_calendar import _raw, _sb
+
+    sb = _sb()
+    monkeypatch.setattr(teacher, "get_supabase", lambda: sb)
+    monkeypatch.setattr(teacher, "_invalidate_teacher_dashboard", lambda *a: None)
+    monkeypatch.setattr(teacher.exam_management, "has_sittings", lambda *a: False)
+
+    def request(path, view, extra):
+        fields = {"action": "autosave", "title": "Fitting fixture", "subject": "Fisika",
+                  "start_at": "2026-09-03T09:00", "end_at": "2026-09-04T09:00",
+                  "total_questions": "5", "allow_calculator": "true", **extra}
+        with app.test_request_context(path, method="POST", data=fields):
+            g.user_id, g.user_role, g.user_school_id, g.tz_offset, g.show = "t-1", "admin_sekolah", "s1", 7, {}
+            return app.make_response(view())
+
+    base = "/teacher/exams/new"
+    first = request(base, _raw(teacher.exam_form), {"graph_fit_present": "1", "graph_fit_linear": "true"})
+    exam_id = first.get_json()["exam_id"]
+    row = sb.rows["exams"][0]
+    assert policy.effective(row) == {"linear": True, "quadratic": False}
+    second = request(base, _raw(teacher.exam_form), {
+        "draft_id": exam_id, "graph_fit_present": "1", "graph_fit_quadratic": "true",
+    })
+    assert second.get_json()["exam_id"] == exam_id
+    assert len(sb.rows["exams"]) == 1
+    assert policy.effective(row) == {"linear": False, "quadratic": True}
+
+    monkeypatch.setattr(teacher, "_guard_exam", lambda *a, **k: (dict(row), None))
+    monkeypatch.setattr(teacher.exam_management, "has_sittings", lambda *a: True)
+    response = request(f"/teacher/exams/{exam_id}", lambda: _raw(teacher.exam_detail)(exam_id), {
+        "graph_fit_present": "1", "graph_fit_linear": "true",
+    })
+    assert response.status_code == 400
+    assert policy.LOCKED in str(response.get_json())
+    assert policy.effective(row) == {"linear": False, "quadratic": True}
+
+
+def test_form_displays_saved_toggles_independently(app):
+    import re
+    from tests.unit.test_exam_builder_controls import _exam, _render_form
+
+    html = _render_form(app, _exam(allow_calculator=True, graph_fit_quadratic=True))
+    def input_markup(name):
+        return re.search(r'<input[^>]+name="' + name + r'"[^>]*>', html).group(0)
+    assert "checked" not in input_markup("graph_fit_linear")
+    assert "checked" in input_markup("graph_fit_quadratic")
+    assert 'value="1"' in input_markup("graph_fit_present")
