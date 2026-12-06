@@ -507,6 +507,8 @@ def create_app(env=None):
     # and no surface truncates it on the way to a marker (see the module).
     from app.services.essay_text import essay_answer_text
     app.jinja_env.globals["essay_answer_text"] = essay_answer_text
+    from app.services.essay_ink import essay_ink_parts
+    app.jinja_env.globals["essay_ink_parts"] = essay_ink_parts
     # The subject a paper is for. `exams.subject` is a legacy text column the
     # builder no longer writes, so a sheet that read `exam.get('subject', '-')`
     # printed the literal word `None` — `.get`'s default only covers an absent
