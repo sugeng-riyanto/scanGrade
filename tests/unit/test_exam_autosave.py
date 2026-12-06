@@ -537,7 +537,7 @@ def test_one_refusal_helper_answers_both_a_json_and_a_browser_save():
     # The create door also reports SEB setup failures. The edit door reports
     # missing credentials and a failed config update before publishing a draft.
     # Both doors also reject an incomplete or mismatched PDF render.
-    expected = {"exam_form": 9, "exam_detail": 10}
+    expected = {"exam_form": 9, "exam_detail": 11}
     for name, count in expected.items():
         assert _door_body(src, name).count("return _exam_save_refused(autosave,") == count, (
             f"{name}: every refusal has to answer an autosave with a sentence "
@@ -552,11 +552,12 @@ def test_the_autosave_stops_before_anything_that_is_not_a_draft_write():
     """The weight-gap flash, the PDF re-upload, the publish side effects and the
     per-pupil roster sync all belong to a *reported* save."""
     src = _routes()
-    marker = ('    if autosave:\n'
-              '        return jsonify({"ok": True, "exam_id": exam_id})\n'
-              '    _sync_exam_targets(supabase, exam_id, class_ids, request.form)')
-    assert src.count(marker) == 2, (
-        "both doors must answer an autosave before the roster sync and the flash")
+    marker = '    if autosave:\n        return jsonify({"ok": True, "exam_id": exam_id})'
+    for door in ("exam_form", "exam_detail"):
+        body = _door_body(src, door)
+        stop = body.index(marker)
+        assert body.index("_sync_exam_targets(") > stop
+        assert body.index("_flash_weight_gap(") > stop
 
 
 def test_the_create_door_writes_the_draft_the_page_holds_instead_of_a_second_row():

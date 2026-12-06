@@ -270,3 +270,40 @@ def test_a_target_mode_paper_refuses_a_pupil_with_no_row_at_all():
     exam = _exam(target_mode="students")
     allowed, _ = exam_sitting_allowed(_DoorSb(None), exam, EXAM, "s1")
     assert allowed is False
+
+
+def test_partial_enrollment_keeps_the_unbackfilled_class():
+    sb = _Sb({
+        "student_enrollment": [{"student_id": "s1", "class_id": "c1", "school_id": SCHOOL,
+                                "school_year_id": YEAR, "status": "aktif"}],
+        "profiles": [
+            {"id": "s1", "full_name": "Ani", "class_id": "c1", "school_id": SCHOOL, "role": "murid"},
+            {"id": "s2", "full_name": "Budi", "class_id": "c2", "school_id": SCHOOL, "role": "murid"},
+        ],
+    })
+    assert {(r["student_id"], r["class_id"]) for r in
+            et.roster_for_classes(sb, SCHOOL, ["c1", "c2"], YEAR)} == {("s1", "c1"), ("s2", "c2")}
+
+
+def test_a_changed_roster_does_not_silently_exclude_a_new_pupil():
+    import pytest
+    sb = TestSyncFromForm()._sb()
+    with pytest.raises(ValueError, match="roster_changed"):
+        et.sync_from_form(sb, EXAM, SCHOOL, ["c1"], _Form({
+            "target_present": "1", "target_loaded": "1", "target_students": ["s1"],
+            "target_roster_students": "s1", "action": "publish",
+        }))
+    assert sb.upserts == [] and sb.updates == []
+
+
+def test_draft_can_clear_class_but_publication_requires_a_pupil():
+    import pytest
+    sb = TestSyncFromForm()._sb()
+    form = _Form({"target_present": "1", "target_loaded": "1", "target_roster_students": "s1,s2",
+                  "action": "publish"})
+    with pytest.raises(ValueError, match="no_participants"):
+        et.sync_from_form(sb, EXAM, SCHOOL, ["c1"], form)
+    assert sb.upserts == []
+    form["action"] = "save_draft"
+    assert et.sync_from_form(sb, EXAM, SCHOOL, ["c1"], form)["written"] == 2
+    assert all(r["status"] == et.EXCLUDED for r in sb.upserts[0][1])
