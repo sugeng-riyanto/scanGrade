@@ -253,3 +253,56 @@ def test_canvas_history_replays_pointer_strokes_and_undoes_clear_without_erasing
     auto.undoInk(); assert.equal(auto.draft,autoDraft);
     """
     subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_three_lane_near_touching_equations_remain_editable_literal_transcriptions():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {component,transcribe,recognize} = require(process.argv[1]);
+    // Independently sketched polylines; no real student image or sample input.
+    const draw=(glyph,x,y,w,h)=>glyph.map(s=>s.map(([u,v])=>[x+u*w,y+v*h]));
+    const two=[[[0,.22],[.14,.05],[.43,0],[.78,.04],[.94,.20],[.83,.38],[.56,.57],[.19,.83],[.04,.98],[.60,1],[1,.95]]];
+    const x=[[[0,0],[.42,.40],[.81,.83],[1,1]],[[.94,.05],[.65,.48],[.30,.78],[.12,.99]]];
+    const plus=[[[0,.52],[.50,.53],[1,.47]],[[.48,0],[.50,.42],[.55,1]]];
+    const one=[[[.0,.23],[.64,0],[.73,.37],[.80,.73],[.83,1]]];
+    const E=[[[.04,0],[.03,.45],[0,1]],[[.04,.04],[.56,.01],[1,0]],[[.02,.48],[.50,.48],[.85,.44]],[[.02,.96],[.50,.95],[1,1]]];
+    const equals=[[[0,.04],[.50,.01],[1,0]],[[.08,1],[.60,.99],[1,.94]]];
+    const m=[[[0,1],[.01,.11],[.12,.03],[.25,0],[.40,.10],[.48,.46],[.49,.98],[.49,.47],[.58,.11],[.74,.02],[.88,.09],[.97,.42],[1,.98]]];
+    const c=[[[1,.13],[.77,.00],[.44,.03],[.18,.20],[.04,.44],[0,.64],[.14,.86],[.44,1],[.78,.96],[.96,.81]]];
+    const rows=[
+    [...draw(two,.08,.07,.11,.12),...draw(x,.192,.10,.048,.089),...draw(plus,.242,.104,.082,.083),...draw(one,.327,.072,.044,.119)],
+    [...draw(x,.09,.480,.06,.088),...draw(two,.145,.435,.044,.052)],
+    [...draw(E,.08,.742,.105,.114),...draw(equals,.188,.779,.073,.033),...draw(m,.263,.772,.097,.085),...draw(c,.363,.781,.061,.075),...draw(two,.420,.754,.034,.043)]
+    ];
+    const expected = '2x+1\nx²\nE=mc²';
+    assert.equal(transcribe(rows.flat(),'multiline').first,expected);
+    assert.equal(transcribe(rows.map((r,i)=>i === 2 ? r.slice(0,-1) : r).flat(),'multiline').first,
+        '2x+1\nx²\nE=mc', 'do not add the missing raised digit from a known equation');
+    const pi = [[[2,2],[9,2]],[[4,2],[3,8]],[[7,2],[7,8]]];
+    assert.equal(recognize(pi),'π','a true pi is not a four-stroke open E');
+    const w = 390, h = 130;
+    const canvas = {width:864,height:288,setPointerCapture(){},
+        getBoundingClientRect(){return {left:20,top:45,width:w,height:h};},
+        getContext(){return {beginPath(){},moveTo(){},lineTo(){},stroke(){},clearRect(){}};}};
+    for (const scale of [.72,.86,1,1.18]) for (const jitter of [0,.001]) {
+        const styled = rows.flatMap((row,l) => row.map((stroke,j)=>stroke.map(([x,y],i)=>{
+            const center=(l+.5)/3;
+            return [.035+x*scale+(y-center)*.025+Math.sin(i+j)*jitter,
+                center+(y-center)*scale+Math.cos(i+j)*jitter];
+        }).reverse()).reverse());
+        const state = component({auto:false});
+        state.$refs={notationPad:canvas};
+        state.structure='multiline';
+        const pointer=([x,y])=>({pointerId:7,button:0,currentTarget:canvas,
+            clientX:20+x*w/3,clientY:45+y*h});
+        for (const stroke of styled) {
+            state.startInk(pointer(stroke[0]));
+            for (const p of stroke.slice(1)) state.moveInk(pointer(p));
+            state.endInk(pointer(stroke.at(-1)));
+        }
+        state.toggleAutoDetect();
+        assert.equal(state.notation,expected,`scale ${scale}, jitter ${jitter}`);
+    }
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)
