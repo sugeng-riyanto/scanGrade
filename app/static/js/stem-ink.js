@@ -109,6 +109,18 @@
         // vocabulary do not resolve it reliably, so ask the pupil rather than
         // silently choosing the letter in chemistry or the digit in maths.
         if (winner === 'O' || winner === '0') return '□';
+        if (winner === '→') {
+            // A nearby character may accidentally join two short '=' bars,
+            // making the overall silhouette arrow-like. Require ink evidence
+            // of a long shaft; don't change the meaning of the equation.
+            const body = bounds(strokes.flat());
+            const hasShaft = strokes.some(stroke => {
+                const strokeBox = bounds(stroke), width = strokeBox.right - strokeBox.left;
+                return width >= (body.right - body.left) * .62 &&
+                    strokeBox.bottom - strokeBox.top <= width * .24;
+            });
+            if (!hasShaft) return '□';
+        }
         return score <= 0.014 && ranked[1][1] - score >= 0.0011 ? winner : '□';
     }
     function bounds(stroke) {
@@ -193,17 +205,32 @@
             return Math.abs(group.bottom - prev.bottom) > height * .18 ? '□' : char;
         }).join('') + (groups.length > 24 ? '□' : '');
     }
-    // Multiline mode has three visible writing lanes. Keep each glyph intact:
-    // if a stroke crosses a guide, mark affected rows uncertain instead of
-    // moving pieces between equations or guessing a missing character.
+    // Guides help layout; they are not hard boundaries for handwriting.
+    // Keep a shallow, one-sided overhang in the same lane and never cut a
+    // stroke. Large or genuinely ambiguous overlaps still require review.
     function multilineDraft(strokes) {
         const rows = [[], [], []], ambiguous = [false, false, false];
         const lane = y => Math.max(0, Math.min(rows.length - 1, Math.floor(y * rows.length)));
         for (const stroke of strokes) {
             if (!stroke.length) continue;
             const {top, bottom} = bounds(stroke), first = lane(top), last = lane(bottom);
-            if (first === last) rows[first].push(stroke);
-            else for (let k = first; k <= last; k += 1) ambiguous[k] = true;
+            if (first === last) {
+                rows[first].push(stroke);
+                continue;
+            }
+            if (last === first + 1) {
+                const guide = last / rows.length;
+                const overhang = Math.min(guide - top, bottom - guide);
+                const span = bottom - top;
+                // Treat at most ~7% of a writing lane as natural overshoot,
+                // and only if at least 80% of the stroke span is on one side.
+                const allowance = .07 / rows.length;
+                if (overhang <= allowance && overhang <= span * .20) {
+                    rows[lane((top + bottom) / 2)].push(stroke);
+                    continue;
+                }
+            }
+            for (let k = first; k <= last; k += 1) ambiguous[k] = true;
         }
         return rows.map((row, i) => lineDraft(row, true) + (ambiguous[i] ? '□' : ''))
             .filter(Boolean).join('\n');

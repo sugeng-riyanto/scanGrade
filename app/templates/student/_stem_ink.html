@@ -19,7 +19,7 @@
         </label>
         <p x-text="t('Tulis rumus seperti di kertas, beri jarak antarsimbol, lalu periksa drafnya. Anda juga bisa langsung mengetik.','Write as on paper, leave a little room between symbols, then check the draft. You can also type directly.')"></p>
         <p x-show="structure === 'fraction'" x-text="t('Tarik garis mendatar di antara pembilang dan penyebut.','Draw a horizontal bar between the numerator and denominator.')"></p>
-        <p x-show="structure === 'multiline'" x-text="t('Gunakan satu jalur per baris, dari atas ke bawah. Jangan menulis melintasi garis panduan.','Write one line per lane, from top to bottom. Keep strokes within a guide lane.')"></p>
+        <p x-show="structure === 'multiline'" x-text="t('Tulis satu persamaan per baris. Garisnya hanya panduan; goresan yang sedikit melewatinya tetap bisa dibaca.','Write one equation per line. The guides are approximate; a small overshoot can still be read.')"></p>
         <div dir="ltr"><canvas x-ref="notationPad" width="864" height="288" role="img" class="sg-stem-ink-pad"
             :class="structure === 'multiline' ? 'sg-stem-ink-multiline' : ''"
             :aria-label="t('Kanvas tulis persamaan','Equation writing canvas')"

@@ -279,6 +279,25 @@ def test_three_lane_near_touching_equations_remain_editable_literal_transcriptio
     assert.equal(transcribe(rows.flat(),'multiline').first,expected);
     assert.equal(transcribe(rows.map((r,i)=>i === 2 ? r.slice(0,-1) : r).flat(),'multiline').first,
         '2x+1\nx²\nE=mc', 'do not add the missing raised digit from a known equation');
+    const shiftedRow = dy => rows.flatMap((row, i) => i ? row :
+        row.map(stroke => stroke.map(([x,y]) => [x,y+dy])));
+    assert.equal(transcribe(shiftedRow(.16),'multiline').first,expected,
+        'a shallow overhang stays with the same equation, without clipping ink');
+    assert(transcribe(shiftedRow(.215),'multiline').first.includes('□'),
+        'substantial overlaps are not assigned to a row confidently');
+    let exact = 0;
+    for (const size of [.65,.8,1,1.20]) for (const tilt of [-.10,-.04,.04,.10])
+    for (const aspect of [.72,.90,1.10]) for (const drift of [-.025,0,.025]) {
+        const styled = rows.flatMap((row,index) => row.map((stroke,j) => stroke.map(([x,y],i) => {
+            const center = (index+.5)/3;
+            return [.06+x*size*aspect+tilt*(y-center)*size+.0008*Math.cos(i+j),
+                center+(y-center)*size+drift+.001*Math.sin(i+j)];
+        })));
+        const actual = transcribe(styled,'multiline').first;
+        if (actual === expected) exact++;
+        else assert(actual.includes('□'), 'a varied style should not silently turn an equals-sign into an arrow');
+    }
+    assert(exact >= 30, 'conservative rejection must not erase all normal recognition');
     const pi = [[[2,2],[9,2]],[[4,2],[3,8]],[[7,2],[7,8]]];
     assert.equal(recognize(pi),'π','a true pi is not a four-stroke open E');
     const w = 390, h = 130;
