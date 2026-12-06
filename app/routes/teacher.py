@@ -3391,8 +3391,12 @@ def answer_key_review_apply(exam_id):
 def scan_page():
     supabase = get_supabase()
     res = supabase.table("exams").select("*").eq("teacher_id", g.user_id).execute()
-    students = supabase.table("profiles").select("id,full_name,phone").eq("role", "murid").execute()
-    return render_template("teacher/scan.html", exams=res.data, students=students.data,
+    school_id = g.get("user_school_id")
+    students = []
+    if school_id:
+        students = (supabase.table("profiles").select("id,full_name")
+                    .eq("role", "murid").eq("school_id", school_id).execute().data or [])
+    return render_template("teacher/scan.html", exams=res.data, students=students,
                            login_door=login_door_for("guru", request.path))
 
 

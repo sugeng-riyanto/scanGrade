@@ -104,7 +104,7 @@ EXAM = {
     "is_published": True, "status": "active",
     "school_id": "school-a", "class_ids": ["class-a"],
 }
-PROFILE = {"id": "stu-1", "school_id": "school-a", "class_id": "class-a"}
+PROFILE = {"id": "stu-1", "school_id": "school-a", "class_id": "class-a", "role": "murid"}
 
 
 def db(codes=None, submissions=None, exam=None, profile=None, **kw):

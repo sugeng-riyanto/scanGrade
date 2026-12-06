@@ -101,3 +101,31 @@ def test_roster_unavailable_keeps_existing_data_untouched(app, monkeypatch, view
     result = call(app, monkeypatch, db, account="guru", school="a", view=view, **payload)
     assert result.status_code == 503
     assert db.rows["submissions"] == []
+
+
+def test_scan_page_renders_only_own_school_pupils_without_phone(app, monkeypatch):
+    from app.routes import teacher
+
+    db = SchoolDb()
+    db.rows["profiles"][0].update(full_name="Eligible Synthetic Pupil", phone="081234599901")
+    db.rows["profiles"][1]["full_name"] = "Other School Synthetic Pupil"
+    monkeypatch.setattr(teacher, "get_supabase", lambda: db)
+    with app.test_request_context("/teacher/scan"):
+        g.user_id, g.user_role, g.user_school_id = "owner", "guru", "a"
+        g.user_name, g.tz_offset = "Teacher Fixture", 7
+        html = unwrap(teacher.scan_page)()
+    assert ALICE in html and "Eligible Synthetic Pupil" in html
+    assert BOB not in html and "Other School Synthetic Pupil" not in html
+    assert STAFF not in html and "081234599901" not in html
+
+
+def test_scan_page_without_school_does_not_show_any_pupil(app, monkeypatch):
+    from app.routes import teacher
+
+    db = SchoolDb(roster_error=True)
+    monkeypatch.setattr(teacher, "get_supabase", lambda: db)
+    with app.test_request_context("/teacher/scan"):
+        g.user_id, g.user_role, g.user_school_id = "owner", "guru", None
+        g.user_name, g.tz_offset = "Teacher Fixture", 7
+        html = unwrap(teacher.scan_page)()
+    assert all(identifier not in html for identifier in (ALICE, BOB, STAFF))
