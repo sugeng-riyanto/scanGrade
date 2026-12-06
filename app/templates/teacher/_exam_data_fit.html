@@ -5,6 +5,11 @@
 <details class="sg-fit-panel" data-sg-fit-panel
          data-allow-linear="{{ 'true' if fit_policy.get('linear') else 'false' }}"
          data-allow-quadratic="{{ 'true' if fit_policy.get('quadratic') else 'false' }}"
+         data-allow-cubic="{{ 'true' if fit_policy.get('cubic') else 'false' }}"
+         data-allow-exponential="{{ 'true' if fit_policy.get('exponential') else 'false' }}"
+         data-allow-logarithmic="{{ 'true' if fit_policy.get('logarithmic') else 'false' }}"
+         data-allow-power="{{ 'true' if fit_policy.get('power') else 'false' }}"
+         data-allow-inverse="{{ 'true' if fit_policy.get('inverse') else 'false' }}"
          x-init="window.SgGraphFitPanel?.install($el, () => graphMode === 'desmos' ? graphApi : null, source => prepareGraphAnswer(source))">
     <summary x-text="t('Data & garis terbaik','Data & best fit')"></summary>
     <div class="sg-fit-body">
@@ -43,6 +48,16 @@
                         x-text="t('Garis terbaik (linear)','Best-fit line (linear)')"></option>
                 <option value="quadratic" {% if not fit_policy.get('quadratic') %}disabled hidden{% endif %}
                         x-text="t('Kurva terbaik (kuadratik)','Best-fit curve (quadratic)')"></option>
+                <option value="cubic" {% if not fit_policy.get('cubic') %}disabled hidden{% endif %}
+                        x-text="t('Kubik (derajat 3)','Cubic (degree 3)')"></option>
+                <option value="exponential" {% if not fit_policy.get('exponential') %}disabled hidden{% endif %}
+                        x-text="t('Eksponensial (y > 0)','Exponential (y > 0)')"></option>
+                <option value="logarithmic" {% if not fit_policy.get('logarithmic') %}disabled hidden{% endif %}
+                        x-text="t('Logaritmik (x > 0)','Logarithmic (x > 0)')"></option>
+                <option value="power" {% if not fit_policy.get('power') %}disabled hidden{% endif %}
+                        x-text="t('Pangkat (x > 0 dan y > 0)','Power (x > 0 and y > 0)')"></option>
+                <option value="inverse" {% if not fit_policy.get('inverse') %}disabled hidden{% endif %}
+                        x-text="t('Invers (rentang x tidak memuat 0)','Inverse (x range excludes 0)')"></option>
             </select>
         </label>
         <button type="button" class="sg-fit-run" data-fit-run x-text="t('Tampilkan grafik data','Plot data')"></button>

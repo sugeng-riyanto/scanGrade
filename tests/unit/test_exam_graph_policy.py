@@ -3,18 +3,20 @@ from werkzeug.datastructures import MultiDict
 
 from app.services import exam_graph_policy as policy
 
+EXTENDED_OFF = dict.fromkeys(policy.EXTENDED_MODELS, False)
+
 
 @pytest.mark.parametrize(("linear", "quadratic"), [(False, False), (True, False), (False, True), (True, True)])
 def test_guided_fits_are_independent_under_the_existing_calculator_switch(linear, quadratic):
     exam = {"graph_fit_linear": linear, "graph_fit_quadratic": quadratic}
-    assert policy.effective(exam) == {"linear": False, "quadratic": False}
-    assert policy.effective({**exam, "allow_calculator": True}) == {"linear": linear, "quadratic": quadratic}
+    assert policy.effective(exam) == {"linear": False, "quadratic": False, **EXTENDED_OFF}
+    assert policy.effective({**exam, "allow_calculator": True}) == {"linear": linear, "quadratic": quadratic, **EXTENDED_OFF}
 
 
 def test_legacy_or_malformed_rows_fail_closed():
     assert policy.effective({"allow_calculator": True, "graph_fit_linear": "false",
-                             "graph_fit_quadratic": 1}) == {"linear": False, "quadratic": False}
-    assert policy.effective({"allow_calculator": True}) == {"linear": False, "quadratic": False}
+                             "graph_fit_quadratic": 1}) == {"linear": False, "quadratic": False, **EXTENDED_OFF}
+    assert policy.effective({"allow_calculator": True}) == {"linear": False, "quadratic": False, **EXTENDED_OFF}
 
 
 def test_opt_in_form_can_clear_one_or_both_and_old_form_does_not_reset():
@@ -51,22 +53,24 @@ def test_builder_auto_save_keeps_each_policy_and_refuses_changes_after_first_sit
     first = request(base, _raw(teacher.exam_form), {"graph_fit_present": "1", "graph_fit_linear": "true"})
     exam_id = first.get_json()["exam_id"]
     row = sb.rows["exams"][0]
-    assert policy.effective(row) == {"linear": True, "quadratic": False}
+    assert policy.effective(row) == {"linear": True, "quadratic": False, **EXTENDED_OFF}
     second = request(base, _raw(teacher.exam_form), {
         "draft_id": exam_id, "graph_fit_present": "1", "graph_fit_quadratic": "true",
+        "graph_fit_extended_present": "1", "graph_fit_cubic": "true",
     })
     assert second.get_json()["exam_id"] == exam_id
     assert len(sb.rows["exams"]) == 1
-    assert policy.effective(row) == {"linear": False, "quadratic": True}
+    assert policy.effective(row) == {"linear": False, "quadratic": True, **EXTENDED_OFF, "cubic": True}
 
     monkeypatch.setattr(teacher, "_guard_exam", lambda *a, **k: (dict(row), None))
     monkeypatch.setattr(teacher.exam_management, "has_sittings", lambda *a: True)
     response = request(f"/teacher/exams/{exam_id}", lambda: _raw(teacher.exam_detail)(exam_id), {
-        "graph_fit_present": "1", "graph_fit_linear": "true",
+        "graph_fit_present": "1", "graph_fit_quadratic": "true", "graph_fit_extended_present": "1",
+        "graph_fit_exponential": "true",
     })
     assert response.status_code == 400
     assert policy.LOCKED in str(response.get_json())
-    assert policy.effective(row) == {"linear": False, "quadratic": True}
+    assert policy.effective(row) == {"linear": False, "quadratic": True, **EXTENDED_OFF, "cubic": True}
 
 
 def test_form_displays_saved_toggles_independently(app):
@@ -79,3 +83,20 @@ def test_form_displays_saved_toggles_independently(app):
     assert "checked" not in input_markup("graph_fit_linear")
     assert "checked" in input_markup("graph_fit_quadratic")
     assert 'value="1"' in input_markup("graph_fit_present")
+    for model in policy.EXTENDED_MODELS:
+        assert "checked" not in input_markup(policy.FIELDS[model])
+    assert 'value="1"' in input_markup("graph_fit_extended_present")
+
+
+@pytest.mark.parametrize("model", policy.EXTENDED_MODELS)
+def test_each_extended_opt_in_independent_and_stale_builder_never_erases_it(model):
+    field = policy.FIELDS[model]
+    stored = {field: True, "allow_calculator": True}
+    assert [key for key, val in policy.effective(stored).items() if val] == [model]
+    assert not any(policy.effective({field: True}).values())
+    old_form = MultiDict([("graph_fit_present", "1")])
+    assert policy.changed_fields(old_form, stored) == {}
+    extended_form = MultiDict([("graph_fit_present", "1"), ("graph_fit_extended_present", "1")])
+    assert policy.changed_fields(extended_form, stored) == {field: False}
+    extended_form.add(field, "true")
+    assert policy.changed_fields(extended_form) == {field: True}
