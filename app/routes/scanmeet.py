@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, current_app, g, jsonify, render_template, request
 
+from app.routes.scanmeet_recordings import enabled as recording_links_on, recordings_bp
 from app.routes.scanmeet_rooms import class_rooms_enabled, rooms_bp
 from app.routes.scanmeet_archives import archives_bp, enabled as archives_enabled, pending_notice
 from app.services import scanmeet_packages as packages
@@ -12,6 +13,15 @@ from app.utils.auth import get_supabase, login_required
 scanmeet_bp = Blueprint("scanmeet", __name__, url_prefix="/scanmeet")
 scanmeet_bp.register_blueprint(rooms_bp)
 scanmeet_bp.register_blueprint(archives_bp)
+scanmeet_bp.register_blueprint(recordings_bp)
+
+
+@scanmeet_bp.context_processor
+def recording_links_context():
+    return {"recording_links_on": recording_links_on()}
+
+
+
 REQUEST_ROLES = {"guru", "principal", "vice_principal", "admin_sekolah", "super_admin"}
 
 
