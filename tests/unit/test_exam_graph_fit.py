@@ -12,11 +12,11 @@ MAIN = ROOT / "app/templates/student/take_exam.html"
 RUNNER = ROOT / "tests/js/exam-graph-fit.cjs"
 
 
-def render(*, preview, linear=False, quadratic=False):
+def render(*, preview, linear=False, quadratic=False, extra=None):
     env = Environment(loader=FileSystemLoader(ROOT / "app/templates"), autoescape=True)
     env.globals["asset_v"] = lambda asset: "/static/" + asset
     return env.get_template("teacher/_exam_data_fit.html").render(
-        graph_fit_policy={"linear": linear, "quadratic": quadratic}, preview=preview)
+        graph_fit_policy={"linear": linear, "quadratic": quadratic, **(extra or {})}, preview=preview)
 
 
 def test_fit_tools_are_inside_existing_calculator_permission():
@@ -42,7 +42,12 @@ def test_fit_engine():
     ("quadratic", True, False, True),
     ("none", True, False, False),
     ("student", False, False, False),
+    ("cubic", True, False, False),
+    ("exponential", True, False, False),
+    ("logarithmic", True, False, False),
+    ("power", True, False, False),
+    ("inverse", True, False, False),
 ])
 def test_configured_and_keyless_fit_panel(variant, preview, linear, quadratic):
-    subprocess.run(["node", str(RUNNER), variant], input=render(preview=preview, linear=linear, quadratic=quadratic),
+    subprocess.run(["node", str(RUNNER), variant], input=render(preview=preview, linear=linear, quadratic=quadratic, extra={variant: True} if variant not in {"none","student","both"} else {}),
                    text=True, check=True, cwd=ROOT, timeout=15)
