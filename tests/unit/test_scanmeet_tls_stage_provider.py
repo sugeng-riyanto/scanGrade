@@ -226,6 +226,7 @@ def test_no_marker_or_unsafe_account_no_job(project):
 
 
 def test_process_timeout_kills_group_without_late_writes(tmp_path):
+    assert stage.run_command([sys.executable, "-c", "raise SystemExit(10)"], stage.Budget(2), 1) == 10
     artifact = tmp_path / "should-not-exist"
     grandchild = "import time,pathlib;time.sleep(.7);pathlib.Path(" + repr(str(artifact)) + ").touch()"
     parent = "import subprocess,sys,time;subprocess.Popen([sys.executable,'-c'," + repr(grandchild) + "]);time.sleep(5)"

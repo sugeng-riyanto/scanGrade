@@ -84,10 +84,12 @@ def run_command(args, budget, maximum):
     try:
         while True:
             seconds = budget.remaining(deadline - time.monotonic())
-            try:
-                return child.wait(timeout=min(seconds, 0.1))
-            except subprocess.TimeoutExpired:
-                continue
+            # Do not reap the leader before killing its process group; this
+            # makes PID/group-ID reuse impossible in the cleanup window.
+            result = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            if result is not None and result.si_pid:
+                return result.si_status if result.si_code == os.CLD_EXITED else -result.si_status
+            time.sleep(min(seconds, 0.1))
     finally:
         try:
             os.killpg(child.pid, signal.SIGKILL)
