@@ -100,4 +100,3 @@ def test_each_extended_opt_in_independent_and_stale_builder_never_erases_it(mode
     assert policy.changed_fields(extended_form, stored) == {field: False}
     extended_form.add(field, "true")
     assert policy.changed_fields(extended_form) == {field: True}
-
