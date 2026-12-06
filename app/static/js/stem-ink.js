@@ -4,8 +4,8 @@
     'use strict';
     const glyphs = {
         '0': ['503 202 013 006 027 508 827 909 907 903 702 503'],
-        '1': ['204 503 508', '502 508'],
-        '2': ['102 400 700 901 903 605 107 008 908', '201 303 304 205 006 007 507 906'],
+        '1': ['204 503 508', '502 508', '002 300 403 407 409'],
+        '2': ['102 201 400 601 702 604 407 108 009 409 809', '102 400 700 901 903 605 107 008 908', '201 303 304 205 006 007 507 906'],
         '3': ['101 800 903 704 504 805 907 709 109'],
         '4': ['601 203 005 907;704 709', '601 105 805;702 709'],
         '5': ['900 200 104 504 805 907 709 109'],
@@ -21,15 +21,15 @@
         '÷': ['105 805;401 501;409 509'],
         '(': ['701 403 305 407 709'],
         ')': ['301 603 705 607 309'],
-        'x': ['102 808;802 108'],
+        'x': ['102 808;802 108', '302 706 809;802 505 309', '202 504 708;702 505 308'],
         'y': ['001 205 605;803 607 409'],
         'a': ['806 603 303 105 107 309 609 807;803 809'],
         'b': ['101 109 509 807 805 503 203'],
         'm': ['109 104 303 504 509;504 703 904 909', '009 201 104;104 200 303 405 506 604 702 802 904 909', '009 001 301 403 405 501 601 801 903 909'],
         'v': ['103 509 903'],
         't': ['501 507 609 809;204 804'],
-        'c': ['803 602 402 203 105 107 309 609 809', '901 701 502 203 005 007 209 509 909'],
-        'E': ['901 101 109 909;104 704', '101 106 208 409 609 908;001 402 801;104 404 704',
+        'c': ['902 701 401 203 005 107 309 609 808', '803 602 402 203 105 107 309 609 809', '901 701 502 203 005 007 209 509 909'],
+        'E': ['101 104 109;101 501 901;104 504 804;109 509 909', '901 101 109 909;104 704', '101 106 208 409 609 908;001 402 801;104 404 704',
             '101 105 107 308 509 707 909;001 201 500 800;105 304 603'],
         'F': ['109 101 901;104 704'],
         'H': ['101 109;901 909;105 905', '102 108;802 809;105 805'],
@@ -118,26 +118,68 @@
         }), {left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity});
     }
     function lineDraft(strokes, positionedDigits = false) {
-        const groups = [];
-        for (const item of strokes.filter(s => s.length).map(stroke => ({stroke, ...bounds(stroke)}))
-            .sort((a, b) => a.left - b.left)) {
-            const last = groups[groups.length - 1];
-            // Crossbars, stacked lines and dots occupy overlapping x ranges.
-            // Keep even narrowly separated neighboring characters independent.
-            if (last && item.left <= last.right + .007) {
-                last.right = Math.max(last.right, item.right);
-                last.top = Math.min(last.top, item.top);
-                last.bottom = Math.max(last.bottom, item.bottom);
-                last.strokes.push(item.stroke);
-            } else groups.push({...item, strokes: [item.stroke]});
+        const items = strokes.filter(s => s.length).map(stroke => ({stroke, ...bounds(stroke)}));
+        const parents = items.map((_, i) => i);
+        const rootOf = i => {
+            while (parents[i] !== i) i = parents[i];
+            return i;
+        };
+        for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+            const a = items[i], b = items[j];
+            const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+            const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+            if (overlapX < 0) {
+                const crossbarGap = (horizontal, vertical) => {
+                    const width = horizontal.right - horizontal.left;
+                    const height = vertical.bottom - vertical.top;
+                    const midY = (horizontal.top + horizontal.bottom) / 2;
+                    return width > (horizontal.bottom - horizontal.top) * 5 &&
+                        height > (vertical.right - vertical.left) * 5 &&
+                        midY >= vertical.top && midY <= vertical.bottom &&
+                        -overlapX <= Math.min(width, height) * .045;
+                };
+                if (!crossbarGap(a, b) && !crossbarGap(b, a)) continue;
+            }
+            const narrow = Math.min(a.right - a.left, b.right - b.left);
+            const short = Math.min(a.bottom - a.top, b.bottom - b.top);
+            // A small side overlap is not enough to join different glyphs.
+            // Crossbars/dots still join by genuine horizontal overlap, and a
+            // raised digit can overhang the base without joining its strokes.
+            if (overlapX >= 0 && overlapX < narrow * .025) {
+                const extent = p => Math.max(p.right - p.left, p.bottom - p.top);
+                const tolerance = Math.min(extent(a), extent(b)) * .055;
+                const closeToInk = (p, line) => line.some((end, k) => {
+                    const start = line[Math.max(0, k - 1)];
+                    const dx = end[0] - start[0], dy = end[1] - start[1];
+                    const t = Math.max(0, Math.min(1, ((p[0] - start[0]) * dx +
+                        (p[1] - start[1]) * dy) / (dx * dx + dy * dy || 1)));
+                    return Math.hypot(p[0] - start[0] - t * dx, p[1] - start[1] - t * dy) <= tolerance;
+                });
+                const touches = (p, q) => [p[0], p[p.length - 1]].some(end => closeToInk(end, q));
+                if (!touches(a.stroke, b.stroke) && !touches(b.stroke, a.stroke)) continue;
+            } else if (overlapX >= 0 && overlapX < narrow * .25 && overlapY < short * .45) continue;
+            parents[rootOf(j)] = rootOf(i);
         }
+        const connected = new Map();
+        items.forEach((item, i) => {
+            const key = rootOf(i), group = connected.get(key);
+            if (!group) connected.set(key, {...item, strokes: [item.stroke]});
+            else {
+                group.left = Math.min(group.left, item.left);
+                group.right = Math.max(group.right, item.right);
+                group.top = Math.min(group.top, item.top);
+                group.bottom = Math.max(group.bottom, item.bottom);
+                group.strokes.push(item.stroke);
+            }
+        });
+        const groups = [...connected.values()].sort((a,b) => a.left - b.left);
         const superscripts = '⁰¹²³⁴⁵⁶⁷⁸⁹', subscripts = '₀₁₂₃₄₅₆₇₈₉';
         const chars = groups.slice(0, 24).map(group => group.strokes.length > 8 ? '□' : recognize(group.strokes));
         return chars.map((char, i) => {
             if (!positionedDigits || !/^[0-9]$/.test(char) || !i) return char;
             const group = groups[i], prev = groups[i - 1];
             const height = prev.bottom - prev.top, digitHeight = group.bottom - group.top;
-            if (!/^[a-zA-Z0-9θπΔ)]$/.test(chars[i - 1]) || height < .08 ||
+            if (!/^[a-zA-Z0-9θπΔ)]$/.test(chars[i - 1]) || height <= 0 ||
                 digitHeight > height * .72 || group.left - prev.right >= height * .65) return char;
             // Only the geometry places a digit. An ordinary short digit on the
             // baseline is never made an exponent or subscript by a formula name.
