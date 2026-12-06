@@ -12,10 +12,15 @@ endpoints or ACME APIs are needed for the synthetic tests.
 ## Isolated prerequisites (operator approval needed)
 
 - Provision a dedicated staging host and local `scanmeet-tls-worker` UID.
-  Install the reviewed Python file root-owned and nonwritable under
-  `/usr/local/libexec/scanmeet-tls-stage-provider`. Only on staging, you may install
-  a byte-identical root-owned regular copy (not symlink) at the fixed #188
-  helper executable path. The sample socket and service are not enabled.
+  Install the reviewed provider script as root-owned 0644 at
+  `/usr/local/libexec/scanmeet-tls-stage-provider.py`; the privileged systemd
+  service invokes the absolute `/usr/bin/python3` in isolated mode, without
+  a shell or a PATH lookup. Only on staging, install the separate
+  `scanmeet_tls_stage_launcher.sh` as the root-owned 0755 regular file at
+  `/usr/local/libexec/scanmeet-tls-helper` (not a symlink). The POSIX launcher
+  uses fixed Python and provider paths and accepts only the two literal worker
+  verbs; it cannot enter the privileged `serve` mode. The sample socket and
+  service are not enabled.
 - Provider accepts only the worker UID via Linux SO_PEERCRED and only two exact
   seqpacket verbs, with no request data beyond the verb. The unprivileged
   client checks that its socket peer is root. Use the example socket ownership

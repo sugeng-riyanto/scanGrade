@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import ssl
 import subprocess
@@ -223,6 +224,26 @@ def test_no_marker_or_unsafe_account_no_job(project):
     (operator.account / "private_key.json").chmod(0o644)
     assert operator.request(b"probe", stage.Budget(5)) == stage.UNAVAILABLE
     assert not fake.calls
+
+
+def test_deployed_privileged_and_worker_entrypoints_use_fixed_python():
+    repo = Path(__file__).resolve().parents[2]
+    module = repo / "deploy" / "scanmeet_tls_stage_provider.py"
+    template = repo / "deploy" / "systemd" / "scanmeet-tls-stage-provider.service.example"
+    launcher = repo / "deploy" / "scanmeet_tls_stage_launcher.sh"
+    fixed = "/usr/bin/python3 -I -B /usr/local/libexec/scanmeet-tls-stage-provider.py"
+    assert not module.read_text(encoding="utf-8").startswith("#!")
+    assert f"ExecStart={fixed} serve" in template.read_text(encoding="utf-8").splitlines()
+    source = launcher.read_text(encoding="utf-8")
+    assert source.splitlines()[0] == "#!/bin/sh"
+    assert re.findall(r"exec ([^;]+) ;;", source) == [fixed + " probe", fixed + " renew"]
+
+    shell = shutil.which("sh")
+    if shell is not None:
+        for args in ([], ["serve"], ["renew", "extra"], ["probe; unexpected"]):
+            result = subprocess.run([shell, str(launcher), *args], timeout=3, capture_output=True)
+            assert result.returncode == stage.UNAVAILABLE
+            assert not result.stdout and not result.stderr
 
 
 def test_process_timeout_kills_group_without_late_writes(tmp_path):

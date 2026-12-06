@@ -1,4 +1,3 @@
-#!/usr/bin/python3
 """Isolated STAGING renewal provider; never targets or edits shared ingress."""
 from __future__ import annotations
 
