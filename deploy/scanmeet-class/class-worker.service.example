@@ -1,0 +1,31 @@
+[Unit]
+Description=ScanMeet ordinary meeting media worker
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=scanmeet-worker
+Group=scanmeet-worker
+WorkingDirectory=/opt/scanmeet-worker/current
+EnvironmentFile=/etc/scanmeet-worker/settings.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=scanmeet-class-worker
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/scanmeet-worker/venv/bin/python -m deploy.scanmeet_class_worker --interval 5
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=73
+TimeoutStopSec=45
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

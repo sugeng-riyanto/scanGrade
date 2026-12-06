@@ -17,9 +17,11 @@ NODE = shutil.which("node")
 def test_rendered_keyboard_exists_in_both_modes(app):
     html = _render_exam(app)
     assert html.count('x-data="window.SGEssayKeyboard.state()"') == 2
+    assert html.count('x-effect="setAnswerInputLanguage(answerKeyboardPreset)"') == 2
+    assert 'id="exam-answer-keyboard" x-model="answerKeyboardPreset"' in html
     assert html.count("t('Bahasa jawaban','Answer language')") == 2
-    for code in ("id", "en", "ar", "zh-Hans"):
-        assert html.count(f'<option value="{code}" lang="{code}"') == 2
+    for code in ("id", "en", "ar", "zh-Hans", "ja", "ko"):
+        assert html.count(f'<option value="{code}" lang="{code}"') == (2 if code in ("id", "en") else 3)
     assert html.count("""answerInputLanguage === 'ar' ? 'rtl' : 'auto'""") == 2
     assert html.index("js/essay-pinyin-data.js") < html.index("js/essay-keyboard.js")
 
@@ -42,11 +44,15 @@ def test_language_keyboard_writes_the_selected_essay_and_keeps_ime(app):
     start = page.index('contenteditable="true"\n', end)
     end = page.index(':aria-label=', start)
     editor_attrs = page[start:end]
+    start = page.index('<select id="exam-answer-keyboard"')
+    end = page.index('</select>', start) + len('</select>')
+    preset_selector = page[start:end]
 
     markup = (
-        '<div x-data="testExam()">'
+        '<div x-data="testExam()">' + preset_selector
         + "".join(
-            f'<section x-data="window.SGEssayKeyboard.state()">'
+            '<section x-data="window.SGEssayKeyboard.state()" '
+            'x-effect="setAnswerInputLanguage(answerKeyboardPreset)">'
             f'<div x-data="{{i: {i}}}">{partial}'
             f'<div data-para="{i}" {editor_attrs} '
             '@keydown.enter="onParagraphEnter(i, 0, $event)">abc</div>'
@@ -87,6 +93,7 @@ const method = name => {
 const saved = [];
 const root = {
     t: (_id, en) => en,
+    answerKeyboardPreset: '',
     currentPara: (i) => ({ el: d.querySelector('[data-para="' + i + '"]'), pIdx: 0 }),
     onParagraphInput: (i, p, el) => saved.push([i, p, w.SGEssayEditor.textOf(el)]),
     refreshListState: () => {},
@@ -130,6 +137,24 @@ const keyboard = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: tru
     const initialized = new Promise(resolve => d.addEventListener('alpine:initialized', resolve, { once: true }));
     w.eval(fs.readFileSync('app/static/vendor/alpine.min.js', 'utf8'));
     await initialized;
+    const preset = d.querySelector('#exam-answer-keyboard');
+    const choosePreset = async value => {
+        preset.value = value;
+        preset.dispatchEvent(new w.Event('change', { bubbles: true }));
+        await tick();
+    };
+    await choosePreset('ar');
+    assert.equal(a0.getAttribute('dir'), 'rtl');
+    assert.equal(a1.getAttribute('dir'), 'rtl', 'opening choice applies to both essays');
+    await go('');
+    assert.equal(a0.getAttribute('dir'), 'auto');
+    assert.equal(a0.getAttribute('lang'), 'en');
+    assert.equal(q0.querySelector('[aria-expanded]').getAttribute('aria-expanded'), 'false');
+    await tick();
+    assert.equal(q0.querySelector('[role=group]').style.display, 'none');
+    assert.equal(a1.getAttribute('dir'), 'rtl', 'per-answer override does not change a different answer');
+    assert.equal(saved.length, 0, 'keyboard changes do not modify or autosave the answer');
+    await choosePreset('');
     await go('ar');
     await waitForKeyboard();
     assert.equal(a0.getAttribute('dir'), 'rtl');
@@ -192,5 +217,43 @@ const keyboard = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: tru
     assert.equal(a0.textContent, 'Aس\u0651');
     touch(button('Backspace'));
     assert.equal(a0.textContent, 'A');
+
+    // Both additional modes follow the pre-start choice, not an OS switch.
+    await choosePreset('ja');
+    assert.equal(a0.getAttribute('lang'), 'ja');
+    assert.equal(a1.getAttribute('lang'), 'ja');
+    caret(a0, 1);
+    touch(button('か'));
+    assert.equal(a0.textContent, 'Aか');
+    touch(button('カタカナ'));
+    await tick();
+    touch(button('カ'));
+    assert.equal(a0.textContent, 'Aかカ');
+    a0.textContent = 'A';
+    await choosePreset('ko');
+    assert.equal(a0.getAttribute('lang'), 'ko');
+    assert.equal(a1.getAttribute('lang'), 'ko');
+    const savedBeforeDraft = saved.length;
+    caret(a0, 1);
+    for (const key of 'ㅎㅏㄴㄱㅜㄱㅇㅓ') touch(button(key));
+    await tick();
+    assert.equal(q0.querySelector('[data-essay-hangul]').textContent, '한국어');
+    assert.equal(a0.textContent, 'A');
+    assert.equal(saved.length, savedBeforeDraft, 'Hangul scratch composition is not an answer yet');
+    touch(button('Backspace'));
+    touch(button('ㅏ'));
+    await tick();
+    assert.equal(q0.querySelector('[data-essay-hangul]').textContent, '한국아');
+    touch(button('Backspace'));
+    touch(button('ㅓ'));
+    await tick();
+    touch(button('Insert Hangul'));
+    assert.deepEqual(saved.at(-1), [0, 0, 'A한국어']);
+    assert.equal(a1.textContent, 'abc');
+    const state = w.SGEssayKeyboard.state();
+    for (const [keys, word] of [['ㄱㅗㅏ', '과'], ['ㄱㅏㅂㅅ', '값'], ['ㄱㅏㅂㅅㅣ', '갑시']]) {
+        state.answerHangulKeys = keys;
+        assert.equal(state.answerHangulText(), word);
+    }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """

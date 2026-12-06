@@ -1,0 +1,58 @@
+<details id="sm-youtube-settings" class="card sm-youtube-settings" data-sm-youtube-settings>
+  <summary>
+    <i class="fas fa-broadcast-tower" aria-hidden="true"></i>
+    <span x-text="t('Pengaturan YouTube Live','YouTube Live settings')"></span>
+  </summary>
+  <div class="sm-youtube-body">
+    <p x-text="t('Pilih cara siaran. ScanMeet tidak menyalakan siaran atau menyimpan stream key.','Choose a broadcast method. ScanMeet does not start broadcasting or store stream keys.')"></p>
+    <p class="sm-youtube-notice" x-text="t('Tampilkan hanya materi dan pembicara yang sudah diberi izin. Jangan ikut menampilkan chat, daftar murid, atau informasi privat.','Show only approved material and speakers. Keep chat, student lists, and private information out of the broadcast.')"></p>
+    <div class="sm-youtube-methods">
+      <details open>
+        <summary><span x-text="t('OBS: kontrol tampilan dan audio','OBS: control layout and audio')"></span></summary>
+        <div class="sm-youtube-method">
+          <ol>
+            <li x-text="t('Di YouTube Studio, buat siaran dengan metode encoder. Siapkan pratinjau sebelum menetapkan audiens.','In YouTube Studio, create a stream using the encoder method. Prepare a preview before choosing your audience.')"></li>
+            <li x-text="t('Di OBS, tambah sumber Window Capture untuk jendela yang diizinkan. Atur mixer agar hanya audio acara yang masuk.','In OBS, add a Window Capture source for the approved window. Set the mixer to include only event audio.')"></li>
+            <li x-text="t('Pilih profil di bawah dan masukkan stream key hanya di OBS atau hubungkan akun YouTube di OBS. Jangan kirim kunci lewat chat.','Choose a profile below and enter the stream key only in OBS, or connect your YouTube account in OBS. Do not send the key in chat.')"></li>
+            <li x-text="t('Cek gambar dan suara di pratinjau YouTube Studio. Mulai dan akhiri siaran secara manual setelah diperiksa.','Check picture and sound in the YouTube Studio preview. Start and stop the stream manually after reviewing it.')"></li>
+          </ol>
+          <div class="sm-youtube-profiles">
+            {% for kind, dims, height, rate in [('materials','1280 × 720','720p',4500),('speech','854 × 480','480p',2200)] %}
+            <section class="sm-youtube-profile">
+              <strong>{{ height }} · 30 fps</strong>
+              {% if kind == 'materials' %}<p x-text="t('Kelas, slide, dan Whiteboard','Classes, slides, and whiteboard')"></p>
+              {% else %}<p x-text="t('Seminar bicara atau uplink terbatas','Talk-focused seminars or constrained upload')"></p>{% endif %}
+              <p>{{ dims }} · H.264 · CBR · {{ rate }} kbps</p>
+              <p x-text="t('Keyframe 2 detik · AAC stereo 128 kbps, 44,1 kHz','2-second keyframes · stereo AAC 128 kbps, 44.1 kHz')"></p>
+              <button type="button" data-sm-youtube-copy data-width-height="{{ dims }}" data-bitrate="{{ rate }}">
+                <i class="fas fa-copy" aria-hidden="true"></i>
+                <span x-text="t('Salin setelan OBS','Copy OBS settings')"></span>
+              </button>
+            </section>
+            {% endfor %}
+          </div>
+          <p x-text="t('Ini setelan awal hemat data, bukan jaminan kualitas. Periksa koneksi dan indikator kesehatan siaran di Studio.','These are lower-bandwidth starting settings, not a quality guarantee. Check the connection and stream health in Studio.')"></p>
+        </div>
+      </details>
+      <details>
+        <summary><span x-text="t('YouTube Studio: webcam tanpa OBS','YouTube Studio: webcam without OBS')"></span></summary>
+        <div class="sm-youtube-method">
+          <ol>
+            <li x-text="t('Di komputer, buka YouTube Studio dan pilih Buat, lalu Live streaming, lalu Webcam.','On a computer, open YouTube Studio and choose Create, then Go live, then Webcam.')"></li>
+            <li x-text="t('Untuk presenter tunggal, pilih kamera dan mikrofon di Studio. Jalur ini tidak otomatis menggabungkan video atau audio semua peserta ScanMeet.','For a single presenter, choose your camera and microphone in Studio. This path does not automatically mix all ScanMeet participants’ video or audio.')"></li>
+            <li x-text="t('Periksa pratinjau dan setel audiens sebelum mulai. Untuk latihan awal, pilih Privat.','Review the preview and choose your audience before going live. Use Private for a first rehearsal.')"></li>
+            <li x-text="t('Setelah siaran webcam dimulai, jika opsi tersedia, gunakan Bagikan layar untuk memilih tab materi yang diizinkan. Periksa juga audio tab.','After the webcam stream starts, if the option is available, use Share screen to choose an approved presentation tab. Check the tab audio too.')"></li>
+          </ol>
+        </div>
+      </details>
+    </div>
+    <div class="sm-youtube-links">
+      <a href="{{ url_for('scanmeet.broadcast_guide') }}" x-text="t('Panduan resmi ScanMeet','Official ScanMeet guide')"></a>
+      <a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer" x-text="t('Buka YouTube Studio','Open YouTube Studio')"></a>
+      <a href="https://support.google.com/youtube/answer/2853702?hl=id" target="_blank" rel="noopener noreferrer" x-text="t('Setelan resmi YouTube','Official YouTube settings')"></a>
+      <a href="https://support.google.com/youtube/answer/9228389?hl=id" target="_blank" rel="noopener noreferrer" x-text="t('Panduan jalur webcam','Webcam guide')"></a>
+    </div>
+    <textarea class="sm-youtube-copy-text" data-sm-youtube-copy-text readonly hidden :aria-label="t('Setelan OBS yang dapat disalin','Copyable OBS settings')"></textarea>
+    <p role="status" aria-live="polite" data-sm-youtube-status></p>
+  </div>
+</details>

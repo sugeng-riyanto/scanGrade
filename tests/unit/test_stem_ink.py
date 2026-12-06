@@ -14,7 +14,7 @@ NODE = shutil.which("node")
 def test_written_equation_is_a_correctable_draft_only():
     code = r"""
     const assert = require('node:assert/strict');
-    const {component, recognize} = require(process.argv[1]);
+    const {component, recognize, transcribe} = require(process.argv[1]);
     const two = [[[1,2],[4,0],[7,0],[9,1],[9,3],[6,5],[1,7],[0,8],[9,8]]];
     const plus = [[[0,5],[9,5]],[[5,0],[5,9]]];
     const equals = [[[0,3],[9,3]],[[0,6],[9,6]]];
@@ -27,28 +27,65 @@ def test_written_equation_is_a_correctable_draft_only():
     assert.equal(recognize([[[0,0]]]), '□');
     assert.equal(recognize([[[0,1],[9,8]],[[9,1],[0,8]]]), '□');
     assert.equal(recognize(plus.map(s => s.slice().reverse().map(([x,y]) => [3*x+4,3*y+4])).reverse()), '+');
+    const shift = (glyph, x, y=0) => glyph.map(stroke => stroke.map(([sx,sy]) => [x+sx/25,y+sy/25]));
     const state = component();
-    [two, plus, one, equals].forEach((strokes, i) => state.cells[i] = strokes);
-    state.guessLine();
+    state.strokes = [...shift(two,.1), ...shift(plus,.65), ...shift(one,1.2), ...shift(equals,1.45)];
+    state.guessInk();
     assert.equal(state.draft, '2+1=');
-    state.manual = true;
+    assert.equal(state.notation, '2+1=', 'does not complete or solve the equation');
+    state.editDraft();
     state.draft = '2 + 1 = 3';
-    state.cells[4] = plus;
-    state.guessLine();
-    assert.equal(state.draft, '2 + 1 = 3');
+    state.strokes.push(...shift(plus,2));
+    state.guessInk();
+    assert.equal(state.draft, '2 + 1 = 3', 'do not overwrite a corrected draft');
     state.useGuess();
     assert.equal(state.draft, '2+1=+');
-    state.cells = Array.from({length: 12}, () => []);
+    const fraction = [...shift(two,.35,.01), [[.20,.45],[.90,.45]], ...shift(one,.40,.50)];
+    assert.deepEqual(transcribe(fraction, 'fraction'), {first:'2',second:'1'});
+    assert.deepEqual(transcribe(shift(two,.35), 'fraction'), {first:'□',second:'□'});
     state.structure = 'fraction';
-    state.cells[0] = two;
-    state.cells[6] = one;
-    state.guessLine();
+    state.strokes = fraction;
+    state.guessInk();
     assert.equal(state.notation, '(2) / (1)');
     state.manual = true;
     state.second = '□';
     assert.equal(state.notation, '');
     state.second = 'x+1';
     assert.equal(state.notation, '(2) / (x+1)');
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_handwritten_stem_transcription_uses_geometry_not_formula_completion():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {transcribe, component} = require(process.argv[1]);
+    // Synthetic strokes, deliberately slanted and split where hands lift.
+    const E = [[[.13,.25],[.13,.47],[.15,.65],[.23,.74],[.34,.73],[.55,.59]],
+        [[.10,.26],[.28,.23],[.43,.16]],[[.15,.58],[.26,.46],[.37,.44]]];
+    const equals = [[[.68,.42],[.84,.40],[1.01,.39]],[[.73,.57],[.82,.54],[.95,.55]]];
+    const m = [[[1.23,.61],[1.25,.33]],[[1.24,.42],[1.29,.35],[1.33,.38],[1.35,.55],
+        [1.38,.39],[1.43,.34],[1.48,.38],[1.51,.61]]];
+    const c = [[[1.85,.34],[1.77,.33],[1.68,.36],[1.60,.43],[1.58,.50],[1.62,.56],
+        [1.72,.60],[1.89,.60]]];
+    const two = [[[1.98,.23],[1.98,.20],[2.02,.21],[2.03,.24],[2.00,.29],[1.97,.38],
+        [2.07,.35],[2.16,.33]]];
+    const strokes = [...E,...equals,...m,...c,...two];
+    assert.equal(transcribe(strokes,'line').first, 'E=mc²');
+    assert.equal(transcribe([...m,...c,...two],'line').first, 'mc²');
+    assert.equal(transcribe([...c,...two.map(s => s.map(([x,y]) => [x,y+.23]))],'line').first,'c2');
+    assert.equal(transcribe(strokes.slice(0,-1),'line').first,'E=mc');
+    assert.equal(transcribe([...c,[[2.01,.25]]],'line').first,'c□');
+    const state = component();
+    state.strokes = strokes;
+    state.guessInk();
+    assert.equal(state.draft,'E=mc²');
+    assert.equal(state.inserted,false);
+    state.editDraft();
+    state.draft = 'E = mc^2';
+    state.guessInk();
+    assert.equal(state.draft,'E = mc^2');
     """
     subprocess.run([NODE, "-e", code, str(JS)], check=True)
 
@@ -60,7 +97,116 @@ def test_controls_use_current_essay_writer_and_are_local():
     assert "asset_v('js/stem-ink.js')" in form
     assert "insertStemDraft(i, notation)" in partial
     assert "qKind(i) === 'essay'" in partial
+    assert partial.count("<canvas ") == 1
+    assert "insertStemAnnotation(i, notation)" in partial
+    assert "data-stem-auto-detect" in partial and 'sgStemInk({ auto: false })' in partial
+    assert partial.index("data-stem-annotation-draft") < partial.index("data-stem-draft-controls")
+    assert "recognitionTimer !== null || pointer !== null" in partial
     assert "this.currentQ !== i" in form
     assert "this.onTextBoxInput(i);" in form
-    assert "escaped.textContent = text;" in form
+    assert "escaped.append(document.createTextNode(line));" in form
     assert "fetch(" not in JS.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_multiline_auto_detect_is_opt_in_and_keeps_each_row():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {component, transcribe} = require(process.argv[1]);
+    const top = [[[.1,.12],[.26,.12]]];
+    const middle = [[[.1,.45],[.22,.45]],[[.1,.50],[.22,.50]]];
+    const bottom = [[[.2,.77],[.2,.91]]];
+    const strokes = [...bottom, ...top, ...middle]; // handwriting order can differ from page order
+    assert.deepEqual(transcribe(strokes, 'multiline'), {first:'−\n=\n1',second:''});
+    assert.equal(transcribe([...bottom,...top], 'multiline').first, '−\n1');
+    assert.equal(transcribe([[[.1,.30],[.12,.39]]], 'multiline').first, '□\n□');
+
+    const state = component({auto:false});
+    state.structure = 'multiline';
+    state.strokes = strokes;
+    state.guessInk();
+    assert.equal(state.draft,'');
+    assert.equal(state.recognitionTimer,null);
+    state.toggleAutoDetect();
+    assert.equal(state.notation,'−\n=\n1');
+    assert.equal(state.inserted,false);
+    state.editDraft();
+    state.draft = '2H₂ + O₂ → 2H₂O\nΔH < 0';
+    state.guessInk();
+    assert.equal(state.notation,'2H₂ + O₂ → 2H₂O\nΔH < 0');
+    state.recognitionTimer = setTimeout(() => { throw Error('paused recognition ran'); }, 10);
+    state.toggleAutoDetect();
+    assert.equal(state.recognitionTimer,null);
+    assert.equal(state.notation,'2H₂ + O₂ → 2H₂O\nΔH < 0');
+    state.draft = '2H₂ + □\nΔH < 0';
+    assert.equal(state.notation,'');
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_basic_chemistry_geometry_keeps_case_digits_and_ambiguity():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {recognize, transcribe, component} = require(process.argv[1]);
+    const H = [
+        [[.55,.17],[.54,.28],[.55,.41],[.55,.53]],
+        [[.84,.16],[.84,.29],[.83,.42],[.83,.54]],
+        [[.55,.34],[.67,.35],[.83,.35]],
+    ];
+    const N = [
+        [[.08,.54],[.08,.36],[.09,.16]],
+        [[.09,.17],[.17,.24],[.27,.37],[.42,.52]],
+        [[.42,.53],[.42,.33],[.43,.17]],
+    ];
+    const three = [
+        [[.90,.46],[.95,.43],[1.02,.43],[1.06,.48],[1.01,.51],[.97,.52],
+            [1.04,.54],[1.07,.59],[1.02,.63],[.96,.64],[.90,.62]],
+    ];
+    const two = [
+        [[.91,.48],[.94,.45],[1.00,.44],[1.06,.47],[1.07,.50],[1.02,.54],[.96,.57],
+            [.91,.62],[.90,.63],[1.08,.63]],
+    ];
+    const rounded = [[[1.37,.17],[1.27,.19],[1.21,.25],[1.18,.35],[1.21,.46],[1.27,.51],
+        [1.40,.52],[1.47,.44],[1.50,.33],[1.47,.24],[1.40,.17],[1.37,.17]]];
+    const narrow = [[[1.34,.16],[1.28,.20],[1.23,.29],[1.22,.38],[1.25,.47],[1.31,.53],
+        [1.39,.51],[1.43,.45],[1.45,.35],[1.43,.24],[1.38,.17],[1.34,.16]]];
+    const arrow = [
+        [[.15,.36],[.35,.36],[.54,.35]],[[.42,.25],[.53,.35],[.42,.45]]
+    ];
+    const lift = (strokes, dy) => strokes.map(line => line.map(([x,y]) => [x,y+dy]));
+    const shift = (strokes, dx) => strokes.map(line => line.map(([x,y]) => [x+dx,y]));
+    const lowerH = [
+        [[.30,.12],[.29,.28],[.28,.55]],
+        [[.29,.38],[.33,.32],[.38,.29],[.45,.30],[.50,.36],[.50,.54]],
+    ];
+    const handwriting = strokes => strokes.map((line,k) => line.map(([x,y],i) =>
+        [x + (y-.36)*.07 + Math.sin(i+k*2)*.004, .04 + y*.91 + Math.cos(i*1.5+k)*.003]).reverse()).reverse();
+    for (const style of [strokes => strokes, handwriting]) {
+        assert.equal(recognize(style(H)), 'H');
+        assert.equal(recognize(style(N)), 'N');
+        assert.equal(recognize(style(arrow)), '→');
+        assert.ok(['h','□'].includes(recognize(style(lowerH))), 'a lowercase arch is not uppercase H');
+        assert.equal(recognize(style(rounded)), '□', 'a round loop never chooses O or zero');
+        assert.equal(recognize(style(narrow)), '□', 'a narrow loop remains ambiguous too');
+        assert.deepEqual(transcribe(style([...N,...H,...three]), 'line'), {first:'NH₃',second:''});
+        const incompleteReaction = [...N,...H,...three,...shift(arrow,1.05),...shift(N,1.60),...shift(two,1.20)];
+        assert.equal(transcribe(style(incompleteReaction), 'line').first, 'NH₃→N₂',
+            'recognize the supplied glyphs without balancing or adding products');
+        assert.equal(transcribe(style([...H,...two,...rounded]), 'line').first, 'H₂□', 'no guessed oxygen');
+        assert.equal(transcribe(style([...H,...lift(two,-.10)]), 'line').first, 'H2');
+        assert.equal(transcribe(style([...H,...lift(two,-.35)]), 'line').first, 'H²');
+        assert.equal(transcribe(style([...H,...lift(two,-.015)]), 'line').first, 'H□', 'a borderline offset is not decided by formula context');
+    }
+    const state = component({auto:false});
+    state.strokes = [...H,...two,...rounded];
+    state.toggleAutoDetect();
+    assert.equal(state.draft,'H₂□');
+    assert.equal(state.notation,'');
+    state.editDraft();
+    state.draft='H₂O';
+    state.guessInk();
+    assert.equal(state.notation,'H₂O');
+    assert.equal(state.inserted,false);
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)

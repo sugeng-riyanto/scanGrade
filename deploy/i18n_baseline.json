@@ -1,6 +1,12 @@
 {
   "note": "floors: a page may not lose bilingual units, and its coverage may not fall. Written by deploy/i18n_coverage.py --write-baseline, one deliberate act at a time.",
   "pages": {
+    "hsk_practice.html": {
+      "pairs": 0,
+      "leftovers": 20,
+      "coverage": 0.0,
+      "frozen": false
+    },
     "teacher/essay_review.html": {
       "pairs": 85,
       "leftovers": 0,
@@ -981,6 +987,66 @@
     },
     "student/_essay_equation_fields.html": {
       "pairs": 18,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/room.html": {
+      "pairs": 50,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/rooms.html": {
+      "pairs": 18,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/_room_collaboration.html": {
+      "pairs": 13,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/attendance.html": {
+      "pairs": 15,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/_room_whiteboard.html": {
+      "pairs": 31,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/whiteboard_result.html": {
+      "pairs": 4,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/_camera_background.html": {
+      "pairs": 18,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/_youtube_settings.html": {
+      "pairs": 22,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/broadcast_guide.html": {
+      "pairs": 26,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/archives.html": {
+      "pairs": 8,
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false

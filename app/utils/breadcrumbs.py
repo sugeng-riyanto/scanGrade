@@ -82,6 +82,8 @@ MACHINE = frozenset({
     # LiveKit video events and temporary requests are JSON readbacks for the
     # pilot console, not standalone navigation destinations.
     "events", "hand-raises",
+    # ScanMeet room activity is an authenticated JSON poll for chat and files.
+    "activity",
     "api", "ai", "class", "me", "count", "read-status", "unread-count",
     # `/teacher/api/exam-roster` answers the class roster as JSON for the exam
     # builder's Target Classes panel: a readback, never a page of its own.
@@ -145,6 +147,8 @@ MACHINE = frozenset({
 #: `/r/<token>` reader publishes PDFs and spreadsheets the same way.
 ARTIFACT = frozenset({
     "csv", "pdf", "xlsx", "image", "export", "export-data", "bubble-sheet",
+    # ScanMeet room files are authenticated downloads, not navigation pages.
+    "files",
     "template", "public", "r",
     # `/admin-sekolah/emails/template` hands over the spreadsheet a school fills
     # in to attach account emails. `template` is already an artifact; `emails` is

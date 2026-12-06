@@ -1231,6 +1231,8 @@ def submit_exam(exam_id):
     # refused, so a stray key from a client cannot cost a pupil their sitting.
     answers, _dropped = validate_answer_map(
         question_types, exam.get("answer_key") or {}, answers)
+    from app.services.exam_graph_answers import sanitize_graph_answers
+    answers = sanitize_graph_answers(answers, question_types)
     if _dropped:
         current_app.logger.info(
             "submit dropped %d out-of-shape answer(s) for exam %s user %s: %s",

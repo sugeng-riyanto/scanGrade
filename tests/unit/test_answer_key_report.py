@@ -140,3 +140,23 @@ def test_shared_preview_returns_saved_keys_only_while_link_is_public(app, monkey
     assert b"Jawaban terbaru" in client.get(url).data
     shared.clear()
     assert client.get(url).status_code == 404
+
+
+def test_saved_zip_has_current_saved_keys_and_no_blank_import_template():
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    exam = {
+        "title": "Ujian contoh",
+        "total_questions": 2,
+        "question_types": {"0": "essay", "1": "essay"},
+        "question_texts": {"0": "Tuliskan contoh", "1": "Jelaskan alasannya"},
+        "question_rubrics": {"0": "Kunci terbaru dari guru"},
+    }
+    with ZipFile(answer_key_report.export(exam, "zip")) as z:
+        assert set(z.namelist()) == {"Soal_dan_Kunci_Tersimpan.xlsx", "Soal_dan_Kunci_Tersimpan.pdf", "Baca_Dulu.txt"}
+        workbook = load_workbook(BytesIO(z.read("Soal_dan_Kunci_Tersimpan.xlsx")))
+        assert workbook.active["E3"].value == "Kunci terbaru dari guru"
+        assert workbook.active["E4"].value == "Belum diisi"
+        with fitz.open(stream=z.read("Soal_dan_Kunci_Tersimpan.pdf"), filetype="pdf") as pdf:
+            assert "Kunci terbaru dari guru" in pdf[0].get_text()

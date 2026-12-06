@@ -8,6 +8,7 @@
 {% block body_class %}sg-grading{% endblock %}
 {% block page_title %}Koreksi{% endblock %}
 {% block head_extra %}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <style>
 /* ── One declaration per control, for both themes ─────────────────────────────
    This is the teacher's marking desk: the same toolbar, the same canvas tools and
@@ -420,11 +421,11 @@ body.sg-grading .sg-content { max-width: none; margin-inline: 0; }
                                 <div class="grid grid-cols-2 gap-3">
                                     <div class="p-4 rounded-xl border-2 {% if q_partly %}bg-amber-50 border-amber-200{% elif is_correct %}bg-emerald-50 border-emerald-200{% else %}bg-red-50 border-red-200{% endif %} min-w-0">
                                         <p class="text-xs font-bold text-stone-500 mb-1">Jawaban Siswa</p>
-                                        <p class="grade-answer-text font-extrabold break-words leading-relaxed {% if q_partly %}text-amber-700{% elif is_correct %}text-emerald-700{% else %}text-red-700{% endif %}">{{ q_answer_text(qtype, student_ans) or '-' }}</p>
+                                        <p dir="auto" class="grade-answer-text sg-language-text font-extrabold break-words leading-relaxed {% if q_partly %}text-amber-700{% elif is_correct %}text-emerald-700{% else %}text-red-700{% endif %}">{{ q_answer_text(qtype, student_ans) or '-' }}</p>
                                     </div>
                                     <div class="p-4 rounded-xl border-2 bg-emerald-50 border-emerald-200 min-w-0">
                                         <p class="text-xs font-bold text-stone-500 mb-1">Kunci Jawaban</p>
-                                        <p class="font-extrabold break-words {% if q_kind(qtype) == 'choice' %}text-2xl{% else %}text-sm leading-relaxed{% endif %} text-emerald-700">{{ q_answer_text(qtype, correct) or '-' }}</p>
+                                        <p dir="auto" class="sg-language-text font-extrabold break-words {% if q_kind(qtype) == 'choice' %}text-2xl{% else %}text-sm leading-relaxed{% endif %} text-emerald-700">{{ q_answer_text(qtype, correct) or '-' }}</p>
                                     </div>
                                 </div>
                                 {# sg-pgk-review — satu markah yang tersusun dari beberapa penilaian.
@@ -729,7 +730,7 @@ body.sg-grading .sg-content { max-width: none; margin-inline: 0; }
                                 <div class="text-box" style="left:{{ box.x_pct * 100 }}%; top:{{ box.y_pct * 100 }}%; display:none;"
                                      :style="'left:{{ box.x_pct * 100 }}%; top:{{ box.y_pct * 100 }}%; display:' + (page=={{ pn+1 }}?'block':'none')">
                                     <div class="box-handle"><i class="fas fa-grip-lines text-white text-[7px]"></i></div>
-                                    <textarea readonly class="pointer-events-none">{{ box.text }}</textarea>
+                                    <textarea dir="auto" readonly class="pointer-events-none">{{ box.text }}</textarea>
                                 </div>
                                 {% endfor %}{% endfor %}
 
@@ -738,7 +739,7 @@ body.sg-grading .sg-content { max-width: none; margin-inline: 0; }
                                          :style="'left:'+(box.x_pct*100)+'%; top:'+(box.y_pct*100)+'%'">
                                         <div class="box-handle"><i class="fas fa-grip-lines text-white text-[7px]"></i></div>
                                         <button type="button" class="box-del" @click="removeTeacherTextBox(page-1, bIdx)">&times;</button>
-                                        <textarea x-model="box.text" @input="scheduleSave()"></textarea>
+                                        <textarea dir="auto" x-model="box.text" @input="scheduleSave()"></textarea>
                                     </div>
                                 </template>
                             </div>
@@ -811,7 +812,7 @@ body.sg-grading .sg-content { max-width: none; margin-inline: 0; }
                                             <span class="text-[10px] font-extrabold text-violet-700"><i class="fas fa-eye mr-0.5"></i>Hasil OCR Canvas:</span>
                                             <span :id="'ocr-spinner-' + {{ i }}" class="hidden loading-spinner inline-block"></span>
                                         </div>
-                                        <textarea :id="'ocr-text-' + {{ i }}" rows="3" class="w-full px-3 py-2 border-2 border-violet-200 rounded-xl text-xs font-medium focus:border-violet-500 transition resize-y mb-1" placeholder="Klik 'Baca Canvas' untuk OCR..."></textarea>
+                                        <textarea dir="auto" data-sg-language-field :id="'ocr-text-' + {{ i }}" rows="3" class="w-full px-3 py-2 border-2 border-violet-200 rounded-xl text-xs font-medium focus:border-violet-500 transition resize-y mb-1" placeholder="Klik 'Baca Canvas' untuk OCR..."></textarea>
                                         <div class="flex gap-1">
                                             <button type="button" class="text-[9px] font-bold px-2 py-1 bg-violet-100 text-violet-700 rounded-lg hover:bg-violet-200 transition" onclick="useOcrForAi({{ i }})">Gunakan untuk AI</button>
                                             <button type="button" class="text-[9px] font-bold px-2 py-1 bg-surface-100 text-surface-600 rounded-lg hover:bg-surface-200 transition" onclick="clearOcr({{ i }})">Tutup</button>
@@ -839,7 +840,7 @@ body.sg-grading .sg-content { max-width: none; margin-inline: 0; }
                                   x-show="pointsHint" x-text="pointsHint"></span>
                             <label class="text-xs font-extrabold text-stone-700 ml-2" :for="'comment-' + qIdx">Komentar:</label>
                             <input type="text" x-model="commentVal" :id="'comment-' + qIdx"
-                                   data-comment-input="{{ i }}"
+                                   dir="auto" data-sg-language-field data-comment-input="{{ i }}"
                                    placeholder="Komentar otomatis dari skor — boleh diubah"
                                    class="flex-1 px-3 py-1.5 border-2 border-stone-200 rounded-xl text-xs font-bold focus:border-orange-500"
                                    @input="commentEdited" @keydown.enter.prevent="saveAndGoNext()">
@@ -1862,7 +1863,8 @@ function _aiStatus(i, text) {
 
 function _aiLine(parent, text, cls) {
     const p = document.createElement('p');
-    p.className = cls || '';
+    p.className = (cls || '') + ' sg-language-text';
+    p.dir = 'auto';
     p.textContent = text;
     parent.appendChild(p);
     return p;
@@ -2159,4 +2161,7 @@ document.addEventListener('keydown', e => {
     }
 });
 </script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}

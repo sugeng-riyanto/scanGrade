@@ -1,40 +1,47 @@
-<details x-show="qKind(i) === 'essay'" x-data="sgStemInk()" x-cloak class="sg-stem-ink">
-    <summary class="tap-44" x-text="t('Kanvas Matematika / Fisika','Math / Physics ink pad')"></summary>
+<details x-show="qKind(i) === 'essay'" x-data="sgStemInk({ auto: false })" x-cloak class="sg-stem-ink">
+    <summary class="tap-44" x-text="t('Rumus pada lembar soal','Equation annotation')"></summary>
     <div class="sg-stem-ink-body">
-        <div class="sg-stem-ink-row" role="group" :aria-label="t('Mode notasi','Notation mode')">
-            <button type="button" class="tap-44" :aria-pressed="mode === 'math'" @click="mode = 'math'" x-text="t('Matematika','Math')"></button>
-            <button type="button" class="tap-44" :aria-pressed="mode === 'physics'" @click="mode = 'physics'" x-text="t('Fisika','Physics')"></button>
+        <div class="sg-stem-ink-row">
+            <button type="button" class="tap-44" data-stem-auto-detect @click="toggleAutoDetect()"
+                    :aria-pressed="autoDetect"
+                    x-text="autoDetect ? t('Jeda Deteksi Otomatis','Pause Auto Detect') : t('Aktifkan Deteksi Otomatis','Activate Auto Detect')"></button>
         </div>
+        <p x-text="t('Gunakan satu deteksi untuk notasi dasar matematika, fisika, dan kimia. Periksa semua draf; ketik simbol yang tidak terbaca.','Use one detector for basic maths, physics and chemistry notation. Check every draft; type any symbols it cannot read.')"></p>
         <label><span x-text="t('Bentuk persamaan','Equation structure')"></span>
-            <select x-model="structure" @change="guessLine()" class="tap-44">
+            <select x-model="structure" @change="guessInk()" class="tap-44">
                 <option value="line" x-text="t('Satu baris','Single line')"></option>
+                <option value="multiline" x-text="t('Beberapa baris','Multiple lines')"></option>
                 <option value="fraction" x-text="t('Pecahan','Fraction')"></option>
                 <option value="power" x-text="t('Pangkat','Power')"></option>
                 <option value="subscript" x-text="t('Subskrip','Subscript')"></option>
                 <option value="root" x-text="t('Akar kuadrat','Square root')"></option>
             </select>
         </label>
-        <p x-text="t('Tulis satu simbol per kotak. Untuk pecahan atau pangkat, gunakan kotak 1–6 untuk bagian pertama dan 7–12 untuk bagian kedua. Periksa hasil deteksi sebelum menyisipkan.','Write one symbol per box. For fractions or powers, use boxes 1–6 for the first part and 7–12 for the second. Check the recognized symbols before inserting.')"></p>
-        <div class="sg-stem-ink-grid" dir="ltr">
-            <template x-for="(_, cellIndex) in cells" :key="cellIndex">
-                <div class="sg-stem-ink-cell">
-                    <span x-text="cellIndex + 1" aria-hidden="true"></span>
-                    <canvas width="96" height="96" role="img" :aria-label="t('Kotak simbol','Symbol box') + ' ' + (cellIndex + 1)"
-                            @pointerdown.prevent="startInk(cellIndex, $event)" @pointermove="moveInk(cellIndex, $event)"
-                            @pointerup="endInk(cellIndex, $event)" @pointercancel="endInk(cellIndex, $event)"
-                            @lostpointercapture="endInk(cellIndex, $event)"></canvas>
-                </div>
-            </template>
-        </div>
-        <p x-show="unknown" role="status" x-text="t('Ganti kotak □ pada draf sebelum menyisipkan.','Replace the □ in the draft before inserting.')"></p>
-        <label><span x-text="t('Draf persamaan','Equation draft')"></span>
-            <input type="text" class="tap-44" dir="ltr" maxlength="240" spellcheck="false" autocomplete="off"
-                   x-model="draft" @input="manual = true" @keydown.enter.prevent>
+        <p x-text="t('Tulis rumus seperti di kertas, beri jarak antarsimbol, lalu periksa drafnya. Anda juga bisa langsung mengetik.','Write as on paper, leave a little room between symbols, then check the draft. You can also type directly.')"></p>
+        <p x-show="structure === 'fraction'" x-text="t('Tarik garis mendatar di antara pembilang dan penyebut.','Draw a horizontal bar between the numerator and denominator.')"></p>
+        <p x-show="structure === 'multiline'" x-text="t('Gunakan satu jalur per baris, dari atas ke bawah. Jangan menulis melintasi garis panduan.','Write one line per lane, from top to bottom. Keep strokes within a guide lane.')"></p>
+        <div dir="ltr"><canvas x-ref="notationPad" width="864" height="288" role="img" class="sg-stem-ink-pad"
+            :class="structure === 'multiline' ? 'sg-stem-ink-multiline' : ''"
+            :aria-label="t('Kanvas tulis persamaan','Equation writing canvas')"
+            @pointerdown.prevent="startInk($event)" @pointermove="moveInk($event)"
+            @pointerup="endInk($event)" @pointercancel="endInk($event)" @lostpointercapture="endInk($event)"></canvas></div>
+        <p x-show="unknown" role="status" x-text="t('Ganti kotak □ pada draf sebelum menyisipkan. Bentuk mirip seperti O dan 0 perlu dibedakan sendiri.','Replace each □ before inserting. Confirm look-alike symbols such as O and 0 yourself.')"></p>
+        <label><span x-text="t('Teks anotasi','Annotation text')"></span>
+            <textarea class="tap-44" dir="ltr" :rows="structure === 'multiline' ? 3 : 2" maxlength="240"
+                      spellcheck="false" autocomplete="off" data-stem-annotation-draft
+                      x-model="draft" @input="editDraft()"></textarea>
         </label>
-        <label x-show="splitInk"><span x-text="t('Bagian kedua · kotak 7–12','Second part · boxes 7–12')"></span>
+        <label x-show="splitInk"><span x-text="structure === 'fraction' ? t('Penyebut','Denominator') : t('Pangkat atau subskrip','Exponent or subscript')"></span>
             <input type="text" class="tap-44" dir="ltr" maxlength="100" autocomplete="off" spellcheck="false"
-                   x-model="second" @input="manual = true" @keydown.enter.prevent>
+                   x-model="second" @input="editDraft()" @keydown.enter.prevent>
         </label>
+        <div class="sg-stem-ink-row" data-stem-draft-controls>
+            <button type="button" class="tap-44" @click="useGuess()" :disabled="!autoDetect || !guess || recognitionTimer !== null || pointer !== null" x-text="t('Pakai hasil deteksi','Use detected draft')"></button>
+            <button type="button" class="tap-44" @click="undoInk()" :disabled="!strokes.length" x-text="t('Urungkan goresan','Undo stroke')"></button>
+            <button type="button" class="tap-44" @click="wipe()" x-text="t('Bersihkan draf','Clear draft')"></button>
+        </div>
+        <math display="block" dir="ltr" x-show="notation && structure === 'line'"><mtext x-text="draft"></mtext></math>
+        <div class="sg-stem-ink-preview" dir="ltr" x-show="notation && structure === 'multiline'" x-text="notation"></div>
         <math display="block" dir="ltr" x-show="notation && structure === 'fraction'">
             <mfrac><mtext x-text="draft"></mtext><mtext x-text="second"></mtext></mfrac>
         </math>
@@ -47,19 +54,26 @@
         <math display="block" dir="ltr" x-show="notation && structure === 'root'">
             <msqrt><mtext x-text="draft"></mtext></msqrt>
         </math>
-        <div class="sg-stem-ink-row" dir="ltr" role="group" :aria-label="t('Simbol tambahan','Additional symbols')">
-            <template x-for="key in (mode === 'physics' ? ['Δ','θ','ω','λ','μ','Ω','°','·','m/s²','N','J','kg'] : ['x','π','√','±','≤','≥','×','÷','²','³','₀','^','/'])" :key="key">
+        <details>
+            <summary class="tap-44" x-text="t('Simbol tambahan','Additional symbols')"></summary>
+            <div class="sg-stem-ink-row" dir="ltr" role="group" :aria-label="t('Simbol tambahan','Additional symbols')">
+            <template x-for="key in ['x','π','√','±','≤','≥','×','÷','²','³','₀','₂','₃','^','/','Δ','θ','ω','λ','μ','Ω','°','·','m/s²','N','J','kg','→','⇌','⁺','⁻']" :key="key">
                 <button type="button" class="tap-44" @click="addKey(key)" x-text="key"></button>
             </template>
-        </div>
+            </div>
+        </details>
         <div class="sg-stem-ink-row">
-            <button type="button" class="tap-44" @click="useGuess()" :disabled="!guess" x-text="t('Pakai hasil deteksi','Use detected draft')"></button>
-            <button type="button" class="tap-44" @click="undoInk()" :disabled="!history.length" x-text="t('Urungkan goresan','Undo stroke')"></button>
-            <button type="button" class="tap-44" @click="wipe()" x-text="t('Bersihkan draf','Clear draft')"></button>
-            <button type="button" class="tap-44" :disabled="!notation"
-                    @click="if (insertStemDraft(i, notation)) { wipe(); $root.open = false }"
-                    x-text="t('Sisipkan ke jawaban','Insert into answer')"></button>
+            <button type="button" class="tap-44" data-stem-insert-annotation
+                    :disabled="!notation || inserted || recognitionTimer !== null || pointer !== null"
+                    @click="if (insertStemAnnotation(i, notation)) { inserted = true; insertedTarget = 'annotation'; }"
+                    x-text="t('Sisipkan ke anotasi saya','Insert into my annotations')"></button>
+            <button type="button" class="tap-44" data-stem-insert-answer
+                    x-show="(essayMode[i] || (isCanvasEssay(i) ? 'canvas' : 'text')) === 'text'"
+                    :disabled="!notation || inserted || recognitionTimer !== null || pointer !== null"
+                    @click="if (insertStemDraft(i, notation)) { inserted = true; insertedTarget = 'answer'; }"
+                    x-text="t('Sisipkan ke teks jawaban','Insert into answer text')"></button>
         </div>
-        <p x-text="t('Draf sementara belum menjadi jawaban sampai disisipkan.','The scratch draft is not part of your answer until inserted.')"></p>
+        <p x-text="t('Draf hanya disimpan setelah disisipkan. Anotasi tersimpan milikmu dan tidak mengubah soal asli.','A draft is saved only after insertion. Saved annotations are yours and do not change the original question.')"></p>
+        <p x-show="inserted" role="status" x-text="insertedTarget === 'annotation' ? t('Rumus ditambahkan ke anotasi halaman ini.','Equation added to your annotations on this page.') : t('Rumus ditambahkan ke teks jawaban.','Equation added to your answer text.')"></p>
     </div>
 </details>

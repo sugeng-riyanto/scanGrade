@@ -676,7 +676,13 @@ window.sgSavePrefs = function (patch) {
                     'guide': ('Panduan', 'Guide'),
                     'import': ('Impor', 'Import'),
                     'scanmeet': ('Paket ScanMeet', 'ScanMeet Packages'),
+                    'panduan': ('Panduan', 'Guide'),
+                    'siaran': ('Panduan Siaran', 'Broadcast Guide'),
+                    'arsip': ('Arsip Rapat', 'Meeting Archives'),
+                    'rooms': ('Jadwal Rapat', 'Meeting Schedule'),
                     'scanmeet-schools': ('Lisensi ScanMeet', 'ScanMeet Licenses'),
+                    'attendance': ('Kehadiran', 'Attendance'),
+                    'result': ('Hasil Anotasi', 'Annotation Result'),
                     'seb': ('Safe Exam Browser', 'Safe Exam Browser'),
                     'seb-claim': ('Buka dengan SEB', 'Open with SEB'),
                     'seb-refusals': ('Tidak Bisa Masuk', 'Could Not Get In'),
@@ -736,6 +742,8 @@ window.sgSavePrefs = function (patch) {
                     'tools': ('Alat', 'Tools'),
                     'trial-settings': ('Masa Trial', 'Trial Period'),
                     'tutorial': ('Tutorial', 'Tutorial'),
+                    'latihan': ('Latihan', 'Practice'),
+                    'mandarin': ('Mandarin', 'Mandarin'),
                     'upload-pdf': ('Unggah PDF', 'Upload PDF'),
                     'users': ('Pengguna', 'Users'),
                     'violations': ('Pelanggaran', 'Violations'),
@@ -801,10 +809,11 @@ window.sgSavePrefs = function (patch) {
                 </button>
 
                 <!-- Dark Mode Toggle -->
-                <button @click="toggleDark()"
+                <button @click="toggleDark()" data-app-theme-toggle
                         class="tap-44 text-xs rounded-lg border transition hidden sm:inline-flex items-center gap-1"
                         :class="darkMode ? 'bg-indigo-100 text-indigo-700 border-indigo-200 hover:bg-indigo-200' : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'"
-                        :title="darkMode ? t('Mode Terang','Light mode') : t('Mode Gelap','Dark mode')">
+                        :title="darkMode ? t('Mode Terang','Light mode') : t('Mode Gelap','Dark mode')"
+                        :aria-label="darkMode ? t('Mode Terang','Light mode') : t('Mode Gelap','Dark mode')">
                     <i :class="darkMode ? 'fas fa-sun' : 'fas fa-moon'"></i>
                     <span class="text-[10px] font-bold" x-text="darkMode ? t('Terang','Light') : t('Gelap','Dark')"></span>
                 </button>
@@ -875,6 +884,9 @@ window.sgSavePrefs = function (patch) {
                         </div>
                         <a href="/auth/change-password" class="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-surface-700 hover:bg-surface-50 transition">
                             <i class="fas fa-key text-xs"></i> <span x-text="t('Ubah Password','Change Password')"></span>
+                        </a>
+                        <a href="/scanmeet/panduan/siaran" class="flex min-h-[44px] items-center gap-2 px-4 py-2 text-sm font-semibold text-surface-700 hover:bg-surface-50 transition">
+                            <i class="fas fa-book text-xs" aria-hidden="true"></i><span x-text="t('Panduan ScanMeet','ScanMeet guide')"></span>
                         </a>
                         <a href="/auth/logout" class="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 transition">
                             <i class="fas fa-sign-out-alt text-xs"></i> <span x-text="t('Keluar','Log out')">Logout</span>

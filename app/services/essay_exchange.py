@@ -97,6 +97,67 @@ Digital page indexes are zero-based; inspect the listed canvases.
 """
 
 
+PROMPT += """
+FOTO TULISAN TANGAN: BACA DULU, BARU NILAI
+1. Cocokkan ID_Peserta_Anonim, nomor soal/subsoal yang tertulis, dan urutan halaman.
+   Jangan mencampur dua murid, dua soal, atau jawaban di halaman lanjutan yang
+   urutannya belum pasti. Pisahkan jawaban aktif dari coretan, revisi, dan catatan
+   pinggir. Jika pilihan akhir murid tidak jelas, jangan pilihkan untuk murid.
+2. Periksa kualitas foto asli: buram, silau, gelap, bayangan, miring, terpotong,
+   tinta tipis, atau tulisan bertumpuk. Foto menjadi bukti utama. Draf OCR hanya
+   petunjuk; bandingkan dengan foto. Jangan samakan bagian tak terbaca dengan
+   jawaban kosong atau salah. Jika perlu foto ulang, sebut halaman dan bagian.
+3. Salin yang benar-benar terlihat sebelum membandingkan dengan kunci. Pertahankan
+   huruf besar/kecil, tanda negatif, satuan, baris dan posisi simbol. Waspadai
+   0/O, 1/l/I, 2/z, x/×, koma/titik desimal, dan minus/garis pecahan. Pada jawaban
+   campuran bahasa/aksara, jangan mengubah karakter atau urutan baca untuk
+   membuatnya mirip kunci. Tandai bagian tak terbaca dengan [tidak jelas] pada
+   catatan bukti, bukan dengan tebakan.
+4. Gunakan mata pelajaran, bunyi soal, gambar, data dan satuan untuk memahami
+   simbol yang masih terbaca, bukan untuk mengarang simbol yang tidak terlihat.
+   Matematika: cek batas akar, pecahan, pangkat, kurung, dan langkah ekuivalen.
+   Fisika: cek v/V, tanda, vektor/arah, satuan, dan label atau skala grafik.
+   Kimia: jaga kapital unsur (Co bukan CO), koefisien, indeks, muatan, keadaan zat,
+   dan arah panah reaksi. Jangan meratakan notasi yang berubah makna.
+5. Baru bandingkan bukti dengan rubrik. Jika bagian ambigu memengaruhi penilaian,
+   kosongkan Skor_Saran, isi Perlu_Tinjau = YA, dan tulis lokasi serta masalah
+   (misalnya 'halaman 2, soal 3b: pangkat tidak jelas; perlu foto lebih dekat')
+   pada Alasan_Rubrik. Jika bukti cukup, nilai hanya bagian yang didukung rubrik,
+   termasuk notasi/metode setara. Jangan beri skor nol hanya karena OCR gagal.
+   Jangan ubah kunci, foto, ID_Jawaban, atau struktur workbook.
+"""
+
+PROMPT_EN += """
+HANDWRITTEN PHOTOS: READ FIRST, THEN MARK
+1. Match ID_Peserta_Anonim, the question/subpart written on the paper, and page
+   order. Never mix pupils, questions or continuation pages whose order is
+   uncertain. Distinguish active working from crossings-out, corrections and
+   margin notes. If the pupil's final choice is unclear, do not choose for them.
+2. Inspect the original for blur, glare, shadows, darkness, tilt, cropping, faint
+   ink and overlapping writing. The image is primary evidence. OCR is only a
+   clue; compare it with the photo. Unreadable does not mean blank or wrong.
+   If a retake is needed, say which page and area.
+3. Transcribe only what is visible before consulting the key. Preserve case,
+   signs, units, line breaks and symbol positions. Watch for 0/O, 1/l/I, 2/z,
+   x/×, decimal commas/points and a minus sign versus a fraction bar. In mixed
+   languages or scripts, preserve the characters and reading direction instead
+   of making them match the key. Mark unreadable evidence [unclear]; never guess.
+4. Use the subject, numbered question, diagram, given data and units to interpret
+   visible symbols, never to invent missing ones. Maths: check fraction and root
+   scope, powers, brackets and equivalent working. Physics: check v versus V,
+   signs, vectors/direction, units, graph labels and scales. Chemistry: preserve
+   element case (Co is not CO), coefficients, subscripts, charges, state symbols
+   and reaction arrow direction. Do not flatten notation that changes meaning.
+5. Compare the evidence with the rubric only after reading it. If ambiguity
+   affects the mark, leave Skor_Saran blank, set Perlu_Tinjau = YA and name the
+   exact location and issue in Alasan_Rubrik (e.g. 'page 2, Q3b: exponent
+   unreadable; retake close-up'). If evidence is sufficient, mark only
+   rubric-supported evidence, including valid equivalent notation or methods.
+   Never award zero solely because OCR failed. Do not change the key, photos,
+   ID_Jawaban or workbook structure.
+"""
+
+
 def _answer_images(entry):
     if not isinstance(entry, dict):
         return []

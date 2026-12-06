@@ -13,7 +13,7 @@
     document.querySelectorAll('[data-photo-transfer]').forEach(form => {
         const status = form.querySelector('[data-file-status]');
         form.addEventListener('submit', event => {
-            if (event.defaultPrevented) return;
+            if (event.defaultPrevented || (form.dataset.photoQueueReady && event.submitter?.value !== "clear")) return;
             if (form.dataset.transferring) {
                 event.preventDefault();
                 return;

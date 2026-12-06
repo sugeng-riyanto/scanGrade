@@ -1,0 +1,14 @@
+[data-sg-language-field], .sg-language-text { text-align: start; }
+.sg-language-text { unicode-bidi: plaintext; overflow-wrap: anywhere; }
+.sg-language-trigger { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 .45rem; color: inherit; border: 1px solid currentColor; border-radius: .55rem; vertical-align: middle; }
+.sg-language-trigger:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.sg-language-dialog { position: fixed; inset: 0; margin: auto; width: min(38rem, calc(100% - 1rem)); max-height: min(88dvh, 45rem); padding: 1rem; overflow: auto; border-radius: 1rem; border: 1px solid #93a4ae; background: var(--bg-card, #fff); color: var(--text-primary, #1e293b); }
+.dark .sg-language-dialog { background: #19242f; color: #f1f5f9; }
+.sg-language-dialog::backdrop { background: rgb(15 23 42 / .55); }
+.sg-language-dialog input,.sg-language-dialog select,.sg-language-dialog textarea { display: block; margin: .25rem 0 .55rem; width: 100%; min-height: 44px; border: 1px solid #93a4ae; border-radius: .45rem; padding: .4rem .55rem; background: transparent; color: inherit; }
+.sg-language-dialog button { min-width: 44px; min-height: 44px; border: 1px solid #93a4ae; border-radius: .45rem; padding: .25rem .5rem; }
+.sg-language-dialog button:focus-visible,.sg-language-trigger:focus-visible,.sg-language-dialog input:focus-visible,.sg-language-dialog select:focus-visible,.sg-language-dialog textarea:focus-visible { outline: 2px solid #2386b7; outline-offset: 2px; }
+.sg-language-keys,.sg-language-actions { display: flex; flex-wrap: wrap; gap: .25rem; margin-block: .55rem; }
+.sg-language-keys button { font-size: 1.1rem; }
+.sg-language-actions { justify-content: flex-end; }
+.sg-language-dialog [hidden] { display: none !important; }

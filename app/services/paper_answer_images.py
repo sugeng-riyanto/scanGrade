@@ -12,7 +12,10 @@ from app.services import exam_media
 
 PAPER_PACKET = -1  # Whole-pupil packet; not an exam question index.
 MAX_IMAGES = 6
-MAX_BYTES = 4 * 1024 * 1024
+# Six originals can fit below the 50,000,000-byte application request limit
+# with two million bytes left for the multipart envelope. Use decimal MB.
+MAX_BYTES = 8_000_000
+MAX_MB = MAX_BYTES // 1_000_000
 MAX_PIXELS = 20_000_000
 FORMATS = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"),
            "WEBP": ("webp", "image/webp")}
@@ -119,7 +122,7 @@ def transcript_markdown(photos):
 def _read(file):
     raw = file.read(MAX_BYTES + 1)
     if not raw or len(raw) > MAX_BYTES:
-        raise ValueError("Foto harus berukuran maksimal 4 MB per halaman.")
+        raise ValueError(f"Foto harus berukuran maksimal {MAX_MB} MB per halaman.")
     try:
         with Image.open(BytesIO(raw)) as image:
             if (image.format not in FORMATS or image.width * image.height > MAX_PIXELS
@@ -140,6 +143,23 @@ def records(feedback, index):
 
     images = mapping(feedback.get("paper_images")).get(str(index))
     return [item for item in images if isinstance(item, dict)] if isinstance(images, list) else []
+
+
+def scope_counts(feedback, indexes):
+    """Count persisted references separately for the whole packet and questions."""
+    scopes = (PAPER_PACKET, *tuple(indexes))
+    counts = {}
+    for index in scopes:
+        size = len(records(feedback, index))
+        if size:
+            counts[index] = size
+    return counts
+
+
+def scope_revision(photos):
+    """Bind a bulk operation to all the photos and their current order."""
+    serialized = json.dumps(photos, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return sha256(serialized.encode("utf-8")).hexdigest()
 
 
 def store(supabase, exam, submission_id, index, files, choice="subject"):

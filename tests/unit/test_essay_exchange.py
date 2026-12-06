@@ -586,8 +586,9 @@ def test_packet_photo_crud_and_autosave_keep_grade_and_verified_revision(app, mo
     monkeypatch.setattr(photos, "discard", lambda _, old: removed.extend(old))
     monkeypatch.setattr(photos, "store", lambda *args: [{"path": "new.png"}])
 
-    def request(route, **data):
-        with app.test_request_context(method="POST", data={
+    def request(route, *, accept=None, **data):
+        headers = {"Accept": accept} if accept else {}
+        with app.test_request_context(method="POST", headers=headers, data={
             "class_id": "class-a", "submission_id": pupil["id"], "question": "", **data,
         }):
             g.user_id = "teacher"
@@ -613,6 +614,17 @@ def test_packet_photo_crud_and_autosave_keep_grade_and_verified_revision(app, mo
     assert request(teacher.essay_review_photos, photo_action="remove", photo_ref="new.png",
                    photo_revision=photos.revision({"path": "new.png"})).status_code == 302
     assert [p["path"] for p in photos.records(pupil["teacher_feedback"], -1)] == ["page1.png", "page3.png"]
+    monkeypatch.setattr(photos, "store", lambda *args: [
+        {"path": "page4.png", "ocr_status": "draft", "transcript": "F = ma"},
+        {"path": "page5.png", "ocr_status": "language_unavailable", "transcript": ""},
+    ])
+    response = request(teacher.essay_review_photos, photo_action="upload", accept="application/json",
+                       photos=[(BytesIO(b"synthetic"), "page4.png"), (BytesIO(b"synthetic"), "page5.png")])
+    assert response.status_code == 200 and response.json == {"saved": 2, "total": 4, "ocr_drafts": 1}
+    assert "no-store" in response.headers["Cache-Control"]
+    assert [p["path"] for p in photos.records(pupil["teacher_feedback"], -1)] == [
+        "page1.png", "page3.png", "page4.png", "page5.png"]
+    assert pupil["teacher_feedback"]["scores"] == {"0": 0}
 
 
 def test_photo_ink_rejects_wrong_page_and_unbounded_coordinates():
