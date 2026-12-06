@@ -55,3 +55,27 @@
 .sg-stem-ink-history button { display: inline-flex; align-items: center; gap: .35rem; white-space: normal; }
 .sg-stem-ink-history button svg { flex: none; }
 .sg-stem-ink-history-hint { margin: 0; }
+
+.sg-essay-sheet .sg-essay-para { white-space: pre-wrap; }
+
+/* Retain the storage marker in innerText, without showing it to the writer.
+ * The visible handwriting is an indivisible, deletable contenteditable chip. */
+.sg-answer-ink-chip,
+.sg-answer-ink-image {
+    display: inline-block;
+    max-inline-size: 100%;
+    margin-inline: 0.15em;
+    vertical-align: middle;
+}
+.sg-answer-ink-chip .sg-answer-ink-marker {
+    font-size: 0;
+    line-height: 0;
+}
+.sg-answer-ink-chip img,
+.sg-answer-ink-image {
+    width: auto;
+    max-height: 9rem;
+    object-fit: contain;
+    border-radius: .2rem;
+}
+.sg-answer-ink-chip img { display: inline-block; max-width: 100%; }

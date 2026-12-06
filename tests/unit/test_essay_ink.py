@@ -62,3 +62,84 @@ def test_attempt_and_per_essay_limits_and_duplicate_presentation():
     token = marker(next(iter(records)))
     fragment = essay_ink_parts({"ink_inserts": records}, token * 3)
     assert fragment == [{"src": src}, {"text": token * 2}]
+
+
+def test_route_draft_roundtrip_and_removal_preserve_text(app, monkeypatch):
+    from tests.unit.test_sync_authority import NOW, sitting, sync
+    from app.services.essay_text import essay_answer_text
+    from app.services.essay_ink import essay_ink_parts
+    from io import BytesIO
+    from base64 import b64encode
+    from PIL import Image
+
+    canvas = BytesIO()
+    Image.new("RGB", (12, 8), "white").save(canvas, "PNG")
+    key = "1234567890abcdef" * 2
+    image = "data:image/png;base64," + b64encode(canvas.getvalue()).decode()
+    marker = f"[[SGINK_{key}]]"
+    text = f"Sebelum\n\n{marker}\n\nSesudah"
+    answer = {"type": "essay", "text": text, "paragraphs": [{"text": text}],
+              "ink_inserts": {key: image}, "pages": {}}
+    sb, row = sitting(started=NOW - 120, exam_over={"question_types": {"0": "essay"}})
+    row = sb.table("submissions").rows[0]
+    payload = {"answers": {"0": answer}}
+    body, status = sync(sb, monkeypatch, app, payload=payload)
+    assert status == 200 and body["saved"]
+    read = row["answers"]["0"]
+    assert read["ink_inserts"] == {key: image}
+    assert essay_answer_text(read) == "Sebelum\n\n[Tulisan tangan]\n\nSesudah"
+    assert essay_ink_parts(read, essay_answer_text(read, keep_ink_markers=True)) == [
+        {"text": "Sebelum\n\n"}, {"src": image}, {"text": "\n\nSesudah"}
+    ]
+    body, status = sync(sb, monkeypatch, app, clock=[NOW + 15], payload={
+        "rev": body["rev"], "answers": {"0": {
+            "type": "essay", "text": "Teks baru", "paragraphs": [], "pages": {},
+            "ink_inserts": {key: image},
+        }},
+    })
+    assert status == 200 and body["saved"]
+    assert "ink_inserts" not in row["answers"]["0"]
+    assert essay_answer_text(row["answers"]["0"]) == "Teks baru"
+
+
+def test_editor_inserts_without_deleting_selected_text_or_existing_breaks():
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+
+    if not shutil.which("node"):
+        pytest.skip("Node is not installed")
+    root = Path(__file__).resolve().parents[2]
+    subprocess.run(["node", "-e", r"""
+      const assert = require('node:assert/strict');
+      const fs = require('fs');
+      const {JSDOM} = require('jsdom');
+      const {window} = new JSDOM('<div id="edit" contenteditable="true"></div>', {
+        pretendToBeVisual:true, runScripts:'outside-only'
+      });
+      window.eval(fs.readFileSync('app/static/js/essay-ink.js','utf8'));
+      const api=window.SGEssayInk, doc=window.document, edit=doc.getElementById('edit');
+      const key='0'.repeat(32), marker='[[SGINK_'+key+']]';
+      const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==';
+      function prepare(html,index,start,end=start) {
+        edit.innerHTML=html;
+        const range=doc.createRange(), node=edit.childNodes[index];
+        range.setStart(node,start); range.setEnd(node,end);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+      }
+      prepare('A<br><br>B',2,0);
+      assert.equal(api.insert(edit,data,true,key,'Handwriting'),true);
+      assert.equal(api.storageHtml(edit),'A<br>'+marker+'<br>B');
+      api.restore(edit,api.storageHtml(edit),{[key]:data},'Handwriting');
+      assert.equal(edit.querySelector('img').getAttribute('src'),data);
+      assert.equal(api.storageHtml(edit),'A<br>'+marker+'<br>B');
+      prepare('ABC DEF',0,0,3);
+      assert.equal(api.insert(edit,data,false,key,'Handwriting'),true);
+      assert.equal(api.storageHtml(edit),'ABC'+marker+' DEF');
+      prepare('ABC DEF',0,3);
+      api.insert(edit,'x²\nF=ma',true);
+      assert.equal(edit.innerHTML,'ABC<br>x²<br>F=ma<br> DEF');
+    """], cwd=root, check=True)

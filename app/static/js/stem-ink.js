@@ -266,6 +266,8 @@
             structure: 'line',
             second: '',
             guessSecond: '',
+            stemsOwnLine: 'inline',
+            inkInsertError: '',
             strokes: [],
             pastInk: [],
             futureInk: [],

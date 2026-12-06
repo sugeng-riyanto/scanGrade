@@ -95,7 +95,8 @@ def test_controls_use_current_essay_writer_and_are_local():
     partial = (ROOT / "app/templates/student/_stem_ink.html").read_text(encoding="utf-8")
     assert "include \"student/_stem_ink.html\"" in form
     assert "asset_v('js/stem-ink.js')" in form
-    assert "insertStemDraft(i, notation)" in partial
+    assert "insertStemDraft(i, notation, stemsOwnLine ===" in partial
+    assert "insertStemHandwriting(i, $refs.notationPad, strokes" in partial
     assert "qKind(i) === 'essay'" in partial
     assert partial.count("<canvas ") == 1
     assert "insertStemAnnotation(i, notation)" in partial
