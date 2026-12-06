@@ -1032,6 +1032,8 @@ def _unauthorized(message=None):
     # itself could not be resolved the URL being opened still says whose it was.
     if request.method == "GET" and request.endpoint == "admin.registration_request_detail":
         return redirect(url_for("auth.sign_in", next=request.full_path.rstrip("?")))
+    if request.method == "GET" and request.endpoint == "scanmeet.events.detail":
+        return redirect(url_for("auth.sign_in", next=request.path))
     return redirect(login_door_for(g.get("user_role"), request.path))
 
 

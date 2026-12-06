@@ -2,28 +2,110 @@
 {% block title %}ScanMeet · {{ event.title }}{% endblock %}
 {% block page_title %}ScanMeet{% endblock %}
 {% block content %}
-<section class="card p-6 space-y-4" data-sm-public-event>
-  <p class="text-sm font-bold text-primary-700" x-text="t('Rapat umum dengan undangan','Invitation-link meeting')"></p>
-  <h1 class="text-2xl font-bold break-words">{{ event.title }}</h1>
-  <time datetime="{{ event.scheduled_at }}">{{ time_label }}</time>
+<section class="card mx-auto max-w-3xl space-y-6 p-4 sm:p-6" data-sm-public-event aria-labelledby="sm-event-title">
+  <header class="space-y-2">
+    <p class="text-sm font-bold text-primary-700" x-text="t('Rapat umum dengan undangan','Invitation-link meeting')"></p>
+    <h1 id="sm-event-title" class="break-words text-2xl font-bold">{{ event.title }}</h1>
+    <time datetime="{{ event.scheduled_at }}">{{ time_label }}</time>
+  </header>
   {% if role == "host" %}
-  <p x-text="t('Bagikan alamat halaman ini hanya kepada peserta yang dituju. Mereka tetap harus masuk dengan akun dan disetujui.','Share this page address only with intended participants. They must still sign in and be admitted.')"></p>
-  {% for user_id, name in waiting %}
-  <form method="post" class="flex flex-wrap items-center gap-2 border-t border-surface-200 py-2" action="{{ url_for('scanmeet.events.review', event_id=event.id, user_id=user_id) }}">
-    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-    <span class="break-words">{{ name }}</span>
-    <button class="btn btn-primary min-h-[44px]" name="decision" value="admitted" x-text="t('Terima','Admit')"></button>
-    <button class="btn btn-secondary min-h-[44px]" name="decision" value="denied" x-text="t('Tolak','Deny')"></button>
-  </form>
-  {% endfor %}
+  <section class="space-y-3 rounded-xl border border-surface-200 p-4" aria-labelledby="sm-event-access" x-data="{copied: false}">
+    <h2 id="sm-event-access" class="text-lg font-bold" x-text="t('Akses undangan','Invitation access')"></h2>
+    <p x-text="t('Bagikan tautan dan kode hanya kepada peserta yang dituju. Peserta tetap harus masuk dengan akun dan mendapat persetujuan host.','Share the link and code only with intended participants. Guests must still sign in and be admitted by the host.')"></p>
+    {% if join_path and passcode %}
+    <dl class="grid gap-3 sm:grid-cols-2">
+      <div class="min-w-0">
+        <dt class="font-semibold" x-text="t('Tautan masuk','Join link')"></dt>
+        <dd><a class="break-all underline" href="{{ join_path }}" x-ref="meetingLink" x-text="$el.href">{{ join_path }}</a></dd>
+        <dd>
+          <button type="button" class="btn btn-secondary min-h-[44px]"
+            @click="if (navigator.clipboard) navigator.clipboard.writeText($refs.meetingLink.href).then(() => {copied = true}).catch(() => {copied = false})"
+            x-text="t('Salin tautan','Copy link')"></button>
+          <span role="status" x-cloak x-show="copied" x-text="t('Tautan tersalin.','Link copied.')"></span>
+        </dd>
+      </div>
+      <div>
+        <dt class="font-semibold" x-text="t('Kode masuk (4 digit)','Join code (4 digits)')"></dt>
+        <dd><code class="text-lg font-bold tabular-nums" data-sm-event-passcode>{{ passcode }}</code></dd>
+      </div>
+    </dl>
+    {% endif %}
+  </section>
+  <section class="space-y-3" aria-labelledby="sm-event-waiting">
+    <h2 id="sm-event-waiting" class="text-lg font-bold" x-text="t('Ruang tunggu','Waiting room')"></h2>
+    {% for user_id, name, organization in waiting %}
+    <form method="post" class="flex flex-wrap items-center gap-3 border-t border-surface-200 py-3" action="{{ url_for('scanmeet.events.review', event_id=event.id, user_id=user_id) }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="min-w-0 flex-1 break-words">
+        <p class="font-semibold">{{ name }}</p>
+        <p class="text-sm">{{ organization }}</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-primary min-h-[44px]" name="decision" value="admitted" x-text="t('Terima','Admit')"></button>
+        <button class="btn btn-secondary min-h-[44px]" name="decision" value="denied" x-text="t('Tolak','Deny')"></button>
+      </div>
+    </form>
+    {% else %}
+    <p x-text="t('Belum ada permintaan masuk yang menunggu.','No admission requests are waiting.')"></p>
+    {% endfor %}
+  </section>
+  {% elif pending %}
+  <section class="space-y-2 rounded-xl border border-surface-200 p-4" role="status">
+    <h2 class="text-lg font-bold" x-text="t('Menunggu persetujuan host','Waiting for host approval')"></h2>
+    <p x-text="t('Permintaan Anda sudah dikirim. Muat ulang halaman ini untuk melihat status.','Your request was sent. Reload this page to check your status.')"></p>
+  </section>
   {% elif role == "lobby" %}
-  <p x-text="t('Minta masuk dan tunggu keputusan host. Muat ulang halaman untuk melihat status.','Ask to join and wait for the host. Reload this page to check your status.')"></p>
-  <form method="post" action="{{ url_for('scanmeet.events.request_admission', event_id=event.id) }}">
+  {% if join_error %}
+  <p role="alert" class="rounded-xl border border-surface-200 p-3 font-semibold" data-error-id="{{ join_error }}" data-error-en="{{ join_error_en|default('', true) }}" x-text="t($el.dataset.errorId, $el.dataset.errorEn || $el.dataset.errorId)"></p>
+  {% endif %}
+  <form class="space-y-5" method="post" action="{{ url_for('scanmeet.events.request_admission', event_id=event.id) }}">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-    <button class="btn btn-primary min-h-[44px]" x-text="t('Minta masuk','Ask to join')"></button>
+    <input type="hidden" name="terms_version" value="{{ terms_version }}">
+    <div class="space-y-1">
+      <h2 class="text-lg font-bold" x-text="t('Minta masuk','Request to join')"></h2>
+      <p x-text="t('Host akan melihat nama dan asal Anda untuk meninjau permintaan masuk.','The host will see your name and organization to review your request.')"></p>
+    </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div class="space-y-1">
+        <label class="block font-semibold" for="sm-event-name" x-text="t('Nama peserta','Participant name')"></label>
+        <input id="sm-event-name" name="display_name" class="input min-h-[44px] w-full" required maxlength="80" autocomplete="name" value="{{ display_name|default('', true) }}">
+      </div>
+      <div class="space-y-1">
+        <label class="block font-semibold" for="sm-event-origin" x-text="t('Asal atau organisasi','School or organization')"></label>
+        <input id="sm-event-origin" name="origin" class="input min-h-[44px] w-full" required maxlength="80" autocomplete="organization" value="{{ origin|default('', true) }}">
+      </div>
+      <div class="space-y-1">
+        <label class="block font-semibold" for="sm-event-passcode" x-text="t('Kode masuk','Join code')"></label>
+        <input id="sm-event-passcode" type="text" name="passcode" class="input min-h-[44px] w-full" required inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="4" maxlength="4" pattern="[0-9]{4}" aria-describedby="sm-event-code-note">
+        <p id="sm-event-code-note" class="text-sm" x-text="t('Masukkan 4 angka dari host, termasuk 0 di awal jika ada.','Enter the four digits from the host, including any leading zero.')"></p>
+      </div>
+    </div>
+    <section class="space-y-3 rounded-xl border border-surface-200 p-4" aria-labelledby="sm-event-terms" x-data="{ consentLang: {{ ('en' if terms_lang == 'en' else 'id')|tojson|forceescape }}, t(id, en) { return this.consentLang === 'en' ? en : id; } }">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="sm-event-terms" class="font-bold" x-text="t('Aturan rapat dan persetujuan','Meeting rules and consent')"></h3>
+        <label class="space-y-1">
+          <span class="block text-sm" x-text="t('Bahasa aturan','Rules language')"></span>
+          <select name="terms_lang" class="input min-h-[44px]" x-model="consentLang">
+            <option value="id" lang="id"{% if terms_lang != 'en' %} selected{% endif %}>Bahasa Indonesia</option>
+            <option value="en" lang="en"{% if terms_lang == 'en' %} selected{% endif %}>English</option>
+          </select>
+        </label>
+      </div>
+      <ul id="sm-event-terms-list" class="list-disc space-y-2 pl-5" :lang="consentLang">
+        <li x-text="t('Hormati semua peserta dan ikuti arahan host.','Treat everyone respectfully and follow the host’s directions.')"></li>
+        <li x-text="t('Rapat tidak direkam secara bawaan. Jangan merekam, mengambil tangkapan layar, atau membagikan materi tanpa izin.','Meetings are not recorded by default. Do not record, take screenshots, or share materials without permission.')"></li>
+        <li x-text="t('Jangan menampilkan atau membagikan data pribadi maupun nilai murid.','Do not display or share students’ personal information or grades.')"></li>
+        <li x-text="t('Nama dan asal Anda terlihat oleh host untuk meninjau permintaan masuk. Persetujuan ini bukan bukti izin orang tua atau wali.','The host can see your name and organization to review admission. This consent does not establish permission from a parent or guardian.')"></li>
+      </ul>
+      <label class="flex min-h-[44px] items-center gap-3 border-t border-surface-200 pt-3">
+        <input class="h-5 w-5 shrink-0" type="checkbox" name="accepted_terms" value="yes" required aria-describedby="sm-event-terms-list">
+        <span :lang="consentLang" x-text="t('Saya telah membaca dan menyetujui aturan rapat ini.','I have read and agree to these meeting rules.')"></span>
+      </label>
+    </section>
+    <button type="submit" disabled :disabled="false" class="btn btn-primary min-h-[44px]" x-text="t('Kirim permintaan masuk','Send join request')"></button>
   </form>
   {% else %}
-  <p x-text="t('Host sudah menerima Anda. Video rapat belum tersedia.','The host has admitted you. Meeting video is not available yet.')"></p>
+  <p role="status" x-text="t('Host sudah menerima Anda. Video rapat belum tersedia.','The host has admitted you. Meeting video is not available yet.')"></p>
   {% endif %}
 </section>
 {% endblock %}
