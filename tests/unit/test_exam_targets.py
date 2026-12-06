@@ -240,7 +240,7 @@ class _DoorQ:
 
     def execute(self):
         if self.table == "profiles":
-            return SimpleNamespace(data={"school_id": SCHOOL, "class_id": "c1"})
+            return SimpleNamespace(data={"role": "murid", "school_id": SCHOOL, "class_id": "c1"})
         if self.table == "exam_target_student":
             if self.sb.target_status is None:
                 return SimpleNamespace(data=[])

@@ -984,6 +984,35 @@ def scan_bulk():
         return jsonify({"error": "Gagal mengantrekan pemrosesan. Coba lagi."}), 500
 
 
+def _scan_pupil_id(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
+def _scan_roster(supabase, exam, student_ids):
+    """Read authoritative pupil IDs in scope before grading or moving scans."""
+    school = exam.get("school_id")
+    if not school and g.get("user_role") == "guru":
+        # Only the authenticated owner of a legacy unscoped paper reaches here.
+        school = g.get("user_school_id")
+    if not school:
+        return set()
+
+    lookup_ids = sorted({sid for raw in student_ids if (sid := _scan_pupil_id(raw))})
+    allowed = set()
+    for start in range(0, len(lookup_ids), 100):
+        batch = lookup_ids[start:start + 100]
+        rows = (supabase.table("profiles").select("id")
+                .eq("role", "murid").eq("school_id", school)
+                .in_("id", batch).execute()).data or []
+        allowed.update(str(row["id"]) for row in rows)
+    return allowed
+
+
 @api_bp.route("/scan/bulk-save", methods=["POST"])
 @login_required
 @_rate_limit("10 per minute")
@@ -993,7 +1022,7 @@ def scan_bulk_save():
     if g.get("user_role") not in ("guru", "admin_sekolah", "super_admin"):
         return jsonify({"error": "Hanya guru/admin yang boleh menyimpan hasil scan"}), 403
     data = request.get_json()
-    if not data or "submissions" not in data:
+    if not isinstance(data, dict) or "submissions" not in data:
         return jsonify({"error": "No submissions data"}), 400
 
     exam_id = data.get("exam_id")
@@ -1001,11 +1030,20 @@ def scan_bulk_save():
         return jsonify({"error": "exam_id required"}), 400
     # Saving a class of sheets writes into submissions of this paper: the writable
     # door needs the writable rule, not just `open_year_required` above.
-    _exam, _err = _guard_managed_exam(exam_id)
+    scope_exam, _err = _guard_managed_exam(exam_id)
     if _err:
         return _err
 
     supabase = get_supabase()
+    items = data["submissions"]
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        return jsonify({"error": "Data hasil scan tidak valid."}), 400
+    try:
+        allowed = _scan_roster(supabase, scope_exam, [item.get("student_id") for item in items])
+    except Exception:
+        current_app.logger.exception("Failed to verify bulk scan pupil roster")
+        return jsonify({"error": "Gagal memverifikasi peserta. Coba lagi."}), 503
+
     saved = []
     failed = []
 
@@ -1037,16 +1075,21 @@ def scan_bulk_save():
     total_q = int((exam or {}).get("total_questions") or 0)
     arrived_at = datetime.now(timezone.utc)
 
-    for sub in data["submissions"]:
-        student_id = sub.get("student_id")
+    for sub in items:
+        raw_student_id = sub.get("student_id")
+        student_id = _scan_pupil_id(raw_student_id)
         answers = sub.get("answers", {})
         nisn = sub.get("nisn", "")
         confidence = sub.get("confidence", {})
         needs_review = sub.get("needs_review", [])
         scan_file_id = sub.get("scan_file_id", "")
 
-        if not student_id or not answers:
-            failed.append({"student_id": student_id, "error": "Missing student_id or answers"})
+        if not raw_student_id or not answers:
+            failed.append({"student_id": raw_student_id, "error": "Missing student_id or answers"})
+            continue
+
+        if student_id not in allowed:
+            failed.append({"student_id": raw_student_id, "error": "Murid tidak dapat diverifikasi untuk ujian ini."})
             continue
 
         # Grade
@@ -1661,27 +1704,20 @@ def scan_save():
 
     supabase = get_supabase()
 
-    # Verify exam exists and user has access (teacher or admin_sekolah)
-    exam = supabase.table("exams").select("*").eq("id", exam_id).single().execute().data
-    if not exam:
-        return jsonify({"error": "Exam not found"}), 404
-    user_role = g.get("user_role")
-    user_school = g.get("user_school_id")
-    if user_role == "guru" and str(exam.get("teacher_id")) != g.user_id:
+    if g.get("user_role") not in ("guru", "admin_sekolah"):
         return jsonify({"error": "Forbidden"}), 403
-    if user_role == "admin_sekolah" and str(exam.get("school_id")) != str(user_school):
-        return jsonify({"error": "Forbidden"}), 403
-    if user_role not in ("guru", "admin_sekolah"):
-        return jsonify({"error": "Forbidden"}), 403
+    exam, err = _guard_managed_exam(exam_id, "*")
+    if err:
+        return err
 
-    # Verify student belongs to same school (if profile has school_id)
     try:
-        student_profile = supabase.table("profiles").select("school_id").eq("id", student_id).single().execute().data
-        if student_profile and student_profile.get("school_id"):
-            if user_role == "guru" and str(student_profile.get("school_id")) != str(user_school):
-                return jsonify({"error": "Siswa bukan dari sekolah Anda"}), 403
+        allowed = _scan_roster(supabase, exam, [student_id])
     except Exception:
-        pass
+        current_app.logger.exception("Failed to verify scan pupil roster")
+        return jsonify({"error": "Gagal memverifikasi peserta. Coba lagi."}), 503
+    student_id = _scan_pupil_id(student_id)
+    if student_id not in allowed:
+        return jsonify({"error": "Murid tidak dapat diverifikasi untuk ujian ini."}), 403
 
     # ── One sheet, one page at a time ────────────────────────────────────────
     # A sheet with more than 80 questions is printed as two pages, so it cannot

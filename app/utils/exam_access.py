@@ -284,8 +284,8 @@ def class_assignment_allows(exam, student_class_id) -> bool:
 def exam_sitting_allowed(supabase, exam, exam_id, student_id):
     """Return ``(allowed, reason)`` — may this student open/sync this exam?
 
-    Requires the exam to be published and active, and to belong to the student's
-    own school and class. Fails CLOSED: if the profile lookup itself fails, the
+    Requires a pupil profile, a published active exam, and a matching
+    school and class. Fails CLOSED: if the profile lookup itself fails, the
     student is refused rather than waved through, because these checks are the
     only thing standing between one school's exam and another's students.
 
@@ -302,12 +302,15 @@ def exam_sitting_allowed(supabase, exam, exam_id, student_id):
 
     try:
         prof = row_or_none(
-            supabase.table("profiles").select("school_id, class_id")
+            supabase.table("profiles").select("role, school_id, class_id")
             .eq("id", student_id).maybe_single().execute()
         ) or {}
     except Exception:
         logger.exception("Exam access check failed for exam %s", exam_id)
         return False, "Gagal memverifikasi akses ujian. Silakan coba lagi."
+
+    if prof.get("role") != "murid":
+        return False, "Akses ini khusus murid."
 
     student_school_id = prof.get("school_id")
     student_class_id = prof.get("class_id")
