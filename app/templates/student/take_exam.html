@@ -1082,7 +1082,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
          from `exam-graph-local.js`, on the Chart.js this app already vendors. A
          pupil should not lose the tool because a subscription is missing. -->
     <div x-show="showGraph && !submitted && !showExamAgreement" x-transition x-cloak
-         class="sg-graph sg-layer-float fixed bottom-20 right-4 flex flex-col bg-white rounded-2xl shadow-2xl border border-surface-200 overflow-hidden"
+         data-sg-graph-shell class="sg-graph sg-layer-float fixed bottom-20 right-4 flex flex-col bg-white rounded-2xl shadow-2xl border border-surface-200 overflow-hidden"
          :style="floatingStyle('graph', $el)" @keydown.escape.stop="closeGraph()">
         <div class="flex items-center justify-between px-3 py-1.5 bg-surface-50 border-b border-surface-200">
             <button type="button" class="sg-tool-drag tap-44 text-surface-700" @pointerdown="startFloatingDrag('graph', $event)" @keydown.arrow-left.prevent="moveFloating('graph', $event, -24, 0)" @keydown.arrow-right.prevent="moveFloating('graph', $event, 24, 0)" @keydown.arrow-up.prevent="moveFloating('graph', $event, 0, -24)" @keydown.arrow-down.prevent="moveFloating('graph', $event, 0, 24)" :aria-label="t('Pindahkan grafik dengan tombol panah','Move graph with arrow keys')"><i class="fas fa-up-down-left-right" aria-hidden="true"></i></button>
@@ -1130,6 +1130,7 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
             <span role="status" class="text-sm text-red-600" x-show="graphCaptureFailed"
                   x-text="t('Grafik belum dapat disalin. Coba gambar ulang.','Could not copy the graph. Plot it again and retry.')"></span>
         </div>
+        <p class="sg-fit-native-title" data-fit-native-title hidden></p>
         <div class="relative flex-1 min-h-0">
             <div x-ref="graphHost" class="sg-graph-host"></div>
             <div x-show="graphState !== 'ready'" class="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center bg-white">
@@ -7434,7 +7435,10 @@ function examApp(duration, totalQ) {
             try {
                 const raster = await (typeof sourceOverride === 'function' ? sourceOverride() : this.graphApi.snapshot());
                 if (!this.graphPaperActive(question) || this.page !== page) return;
-                const source = tools.capture(raster);
+                const titled = typeof sourceOverride !== 'function'
+                    ? (window.SgGraphFitPanel?.titleSnapshot?.(this.graphApi?.calculator, raster) ?? raster)
+                    : raster;
+                const source = tools.capture(titled);
                 if (!source) throw new Error('Graph image does not fit the portable limit');
                 this.resetGraphEditing();
                 this.pendingGraph = { source, question, page };

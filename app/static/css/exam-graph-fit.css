@@ -45,3 +45,17 @@
 .sg-fit-local svg .sg-fit-curve { fill: none; stroke: var(--sg-fit-line); stroke-width: 2.2; }
 .sg-fit-local svg .sg-fit-axis { fill: none; stroke: var(--sg-fit-border); stroke-width: 1; }
 .sg-fit-local svg text { fill: var(--sg-fit-ink); font-size: 11px; }
+
+.sg-fit-captions {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .4rem;
+  min-width: 0; margin: 0; border: 1px solid var(--sg-fit-border); border-radius: .55rem; padding: .5rem;
+}
+.sg-fit-captions legend { font-weight: 700; padding-inline: .2rem; }
+.sg-fit-captions label { display: grid; gap: .15rem; min-width: 0; }
+.sg-fit-captions label:first-of-type { grid-column: 1 / -1; }
+@media (max-width: 400px) { .sg-fit-captions { grid-template-columns: minmax(0,1fr); } }
+.sg-fit-local svg .sg-fit-grid-major { fill: none; stroke: var(--sg-fit-border); stroke-width: .85; }
+.sg-fit-local svg .sg-fit-grid-minor { fill: none; stroke: var(--sg-fit-border); stroke-width: .45; opacity: .45; }
+.sg-fit-local svg .sg-fit-chart-title { font-size: 13px; font-weight: 700; }
+.sg-fit-local svg .sg-fit-axis-caption { font-weight: 650; }
+.sg-fit-native-title { text-align: center; padding: .24rem .6rem; font-size: .87rem; font-weight: 700; overflow-wrap: anywhere; }

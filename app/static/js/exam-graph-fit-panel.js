@@ -1,6 +1,27 @@
 /* Explicit, calculator-scoped UI: calculations and input remain in this page. */
 (function (root) {
   'use strict';
+  const titles = new WeakMap();
+  function titleSnapshot(calculator, image) {
+    const title = calculator && titles.get(calculator);
+    if (!title) return image;
+    const width = image.naturalWidth || image.width, height = image.naturalHeight || image.height;
+    const canvas = root.document.createElement('canvas');
+    const header = Math.max(30, Math.round(width * .046));
+    canvas.width = width;
+    canvas.height = height + header;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Graph title capture is unavailable');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, header);
+    ctx.font = '700 ' + Math.round(header * .53) + 'px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#132540';
+    ctx.fillText(title, width / 2, header / 2, width - 24);
+    return canvas;
+  }
   const run = (panel, getGraph, insertSnapshot) => {
     const math = root.SgGraphFit;
     if (!math || panel.dataset.fitReady === 'true') return;
@@ -16,8 +37,34 @@
     const format = number => new Intl.NumberFormat(lang().startsWith('en') ? 'en' : 'id', {
       maximumSignificantDigits: 4, useGrouping: false,
     }).format(number);
-    const axisLabel = n => Math.abs(n) >= 1e5 || (n && Math.abs(n) < 1e-3) ? n.toExponential(1) : format(n);
-    let appliedTo, hasPlot = false;
+    const grid = root.SGGraphGrid;
+    const nativeTitle = panel.closest('[data-sg-graph-shell]')?.querySelector('[data-fit-native-title]');
+    const cleanCaption = (value, limit) => (value || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, limit);
+    const captions = () => ({
+      title: cleanCaption(field('title')?.value, 64),
+      x: cleanCaption(field('axis-x')?.value, 36),
+      y: cleanCaption(field('axis-y')?.value, 36),
+    });
+    let appliedTo, originalSettings, currentPlot, hasPlot = false;
+    function paintNativeTitle(title) {
+      if (!nativeTitle) return;
+      nativeTitle.textContent = title;
+      nativeTitle.hidden = !title;
+    }
+    function nativePresentation(calc, next, bounds) {
+      if (!originalSettings && calc.settings) {
+        originalSettings = {};
+        for (const key of ['xAxisLabel', 'yAxisLabel', 'xAxisStep', 'yAxisStep', 'showGrid']) {
+          if (calc.settings[key] !== undefined) originalSettings[key] = calc.settings[key];
+        }
+      }
+      const xStep = grid?.axis(bounds.left, bounds.right).step;
+      const yStep = grid?.axis(bounds.bottom, bounds.top).step;
+      calc.updateSettings?.({xAxisLabel: next.x, yAxisLabel: next.y, showGrid: true,
+        ...(xStep && yStep ? {xAxisStep: xStep, yAxisStep: yStep} : {})});
+      if (next.title) titles.set(calc, next.title); else titles.delete(calc);
+      paintNativeTitle(next.title);
+    }
     const POINT_ID = 'sg-fit-measurements', LINE_ID = 'sg-fit-model';
     const labels = {
       empty: () => tr('Masukkan setidaknya satu pasangan x dan y.', 'Enter at least one x and y pair.'),
@@ -40,7 +87,12 @@
     }
     function clear() {
       clearManaged(appliedTo);
-      appliedTo = null;
+      if (appliedTo) {
+        titles.delete(appliedTo);
+        try { if (originalSettings) appliedTo.updateSettings?.(originalSettings); } catch (_) { /* retired graph */ }
+      }
+      paintNativeTitle('');
+      appliedTo = originalSettings = currentPlot = null;
       hasPlot = false;
       local.hidden = legend.hidden = result.hidden = true;
       result.textContent = '';
@@ -111,6 +163,7 @@
             pointStyle: styles?.CROSS || 'CROSS', dragMode, points: true, lines: false},
         ]});
         calculator.setMathBounds?.(bounds);
+        try { nativePresentation(calculator, captions(), bounds); } catch (_) { /* portable grid still renders */ }
         appliedTo = calculator;
         return true;
       } catch (_) {
@@ -126,19 +179,37 @@
       return element;
     }
     function drawLocal(points, fit, bounds) {
-      const x = n => 43 + (n - bounds.left) / (bounds.right - bounds.left) * 355;
-      const y = n => 193 - (n - bounds.bottom) / (bounds.top - bounds.bottom) * 165;
+      const names = captions(), left = names.y ? 74 : 55, right = 403, top = names.title ? 30 : 16, bottom = 177;
+      const x = n => left + (n - bounds.left) / (bounds.right - bounds.left) * (right - left);
+      const y = n => bottom - (n - bounds.bottom) / (bounds.top - bounds.bottom) * (bottom - top);
+      const gx = grid?.axis(bounds.left, bounds.right) || {major:[],minor:[]};
+      const gy = grid?.axis(bounds.bottom, bounds.top) || {major:[],minor:[]};
       const form = n => n.toFixed(2);
       svg.replaceChildren();
-      svg.setAttribute('aria-label', tr('Grafik data x dan y. Titik ukur bertanda silang.', 'Plot of x and y data. Measured points have cross markers.'));
-      node('rect', {x: 43, y: 28, width: 355, height: 165, class: 'sg-fit-axis'});
-      if (bounds.left < 0 && bounds.right > 0) node('path', {class:'sg-fit-axis', d:'M' + x(0) + ' 28V193'});
-      if (bounds.bottom < 0 && bounds.top > 0) node('path', {class:'sg-fit-axis', d:'M43 ' + y(0) + 'H398'});
-      node('text', {x: 45, y: 20}, 'y');
-      node('text', {x: 400, y: 211}, 'x');
-      [[43, 210, bounds.left, 'start'], [398, 210, bounds.right, 'end'],
-        [40, 34, bounds.top, 'end'], [40, 192, bounds.bottom, 'end']]
-        .forEach(([px, py, val, align]) => node('text', {x:px, y:py, 'text-anchor':align}, axisLabel(val)));
+      local.hidden = false;
+      svg.setAttribute('aria-label', [names.title, names.x || 'x', names.y || 'y',
+        tr('Titik ukur bertanda silang.','Measured points have cross markers.')].filter(Boolean).join(' · '));
+      for (const level of ['minor','major']) {
+        const d = gx[level].map(v => 'M' + form(x(v)) + ' ' + top + 'V' + bottom)
+          .concat(gy[level].map(v => 'M' + left + ' ' + form(y(v)) + 'H' + right)).join('');
+        if (d) node('path', {class:'sg-fit-grid-' + level, d});
+      }
+      node('rect', {x:left, y:top, width:right-left, height:bottom-top, class:'sg-fit-axis'});
+      const tick = (px, py, text, align) => node('text', {x:px, y:py, 'text-anchor':align}, text);
+      const locale = lang().startsWith('en') ? 'en' : 'id';
+      grid?.tickLabels(gx.major, locale).forEach((text,i) => tick(x(gx.major[i]), bottom + 16, text, 'middle'));
+      grid?.tickLabels(gy.major, locale).forEach((text,i) => tick(left - 6, y(gy.major[i]) + 4, text, 'end'));
+      const caption = (text, attr, max) => {
+        const item = node('text', {'text-anchor':'middle', ...attr}, text);
+        if ((item.getComputedTextLength?.() || 0) > max) {
+          item.setAttribute('textLength', max);
+          item.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+        }
+      };
+      if (names.title) caption(names.title, {x:210,y:19,class:'sg-fit-chart-title'}, 380);
+      caption(names.x || 'x', {x:(left+right)/2,y:212,class:'sg-fit-axis-caption'}, right-left);
+      caption(names.y || 'y', {transform:'translate(15 ' + (top+bottom)/2 + ') rotate(-90)',
+        class:'sg-fit-axis-caption'}, bottom-top+15);
       if (fit) {
         const coordinates = Array.from({length: 65}, (_, i) => {
           const xx = fit.xmin + (fit.xmax - fit.xmin) * i / 64;
@@ -150,7 +221,6 @@
         const X = x(xx), Y = y(yy);
         return 'M' + form(X-4) + ' ' + form(Y-4) + 'l8 8M' + form(X-4) + ' ' + form(Y+4) + 'l8 -8';
       }).join('')});
-      local.hidden = false;
     }
     function snapshotLocal() {
       // The chart contains only generated geometry and axis numbers. Copy it
@@ -163,6 +233,9 @@
       for (const [key, value] of Object.entries({width:420, height:220, fill:'#fff'})) paper.setAttribute(key, value);
       const style = make('style');
       style.textContent = '.sg-fit-crosses{fill:none;stroke:#2563eb;stroke-width:2}' +
+        '.sg-fit-grid-major{fill:none;stroke:#75869b;stroke-width:.85}' +
+        '.sg-fit-grid-minor{fill:none;stroke:#8b9bb4;stroke-width:.45;opacity:.45}' +
+        '.sg-fit-chart-title{font-size:13px;font-weight:700}.sg-fit-axis-caption{font-weight:650}' +
         '.sg-fit-curve{fill:none;stroke:#b45309;stroke-width:2.2}' +
         '.sg-fit-axis{fill:none;stroke:#8b9bb4;stroke-width:1}' +
         'text{fill:#132540;font:11px sans-serif}';
@@ -176,6 +249,14 @@
         image.src = src;
       });
     }
+    for (const name of ['title','axis-x','axis-y']) field(name)?.addEventListener('input', () => {
+      if (!currentPlot) return;
+      const {points, fit, bounds} = currentPlot;
+      if (appliedTo) {
+        try { nativePresentation(appliedTo, captions(), bounds); } catch (_) { /* portable plot remains usable */ }
+      }
+      drawLocal(points, fit, bounds);
+    });
     field('insert-local')?.addEventListener('click', () => {
       if (!local.hidden && hasPlot && typeof insertSnapshot === 'function') insertSnapshot(snapshotLocal);
     });
@@ -260,7 +341,9 @@
       const fit = model.value === 'raw' ? null : math.fit(parsed.points, model.value);
       const success = fit && !fit.error ? fit : null;
       const bounds = padded(parsed.points, success);
-      if (!drawDesmos(parsed.points, success, bounds)) drawLocal(parsed.points, success, bounds);
+      currentPlot = {points:parsed.points, fit:success, bounds};
+      drawDesmos(parsed.points, success, bounds);
+      drawLocal(parsed.points, success, bounds);
       legend.hidden = false;
       field('legend-curve').hidden = !success;
       hasPlot = true;
@@ -272,5 +355,5 @@
     const observer = new MutationObserver(() => renumber());
     observer.observe(doc.documentElement, {attributeFilter:['lang']});
   };
-  root.SgGraphFitPanel = Object.freeze({install: run});
+  root.SgGraphFitPanel = Object.freeze({install: run, titleSnapshot});
 })(window);
