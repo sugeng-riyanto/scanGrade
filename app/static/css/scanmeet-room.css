@@ -284,3 +284,33 @@
 }
 .sm-room-video[data-floating="true"] .sm-room-window-bar h2 { font-size: .87rem; }
 .sm-room-video[data-floating="true"] .sm-room-focus-media video { max-height: 18rem; }
+
+/* This local preview is separate from, and never a descendant of, the clean material target. */
+.sm-presenter-entry[hidden], .sm-presenter-preview[hidden],
+.sm-presenter-media > [hidden] { display: none !important; }
+.sm-presenter-entry { margin-block: .75rem; }
+.sm-presenter-entry p, .sm-presenter-preview p { font-size: .85rem; margin: .35rem 0 0; }
+.sm-presenter-preview {
+  position: fixed; z-index: calc(var(--sg-layer-float, 70) + 1); inset: auto .5rem 1rem auto;
+  width: min(20rem, calc(100vw - 1rem)); max-height: calc(100dvh - 1rem); overflow: auto;
+  box-sizing: border-box; padding: .6rem; border: 1px solid #8294b1; border-radius: .875rem;
+  background: #14243a; color: #f5f8ff; box-shadow: 0 12px 36px #030f28a6;
+}
+.sm-presenter-preview header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.sm-presenter-preview h3 { margin: 0; font-weight: 750; font-size: .95rem; }
+.sm-presenter-preview button, .sm-presenter-entry button {
+  min-block-size: 44px; min-inline-size: 44px; border: 1px solid #7b90b0;
+  border-radius: .55rem; padding: .25rem .55rem;
+}
+.sm-presenter-preview button:focus-visible, .sm-presenter-entry button:focus-visible {
+  outline: 3px solid #60a5fa; outline-offset: 2px;
+}
+.sm-presenter-media { display: grid; place-items: center; margin-top: .35rem; aspect-ratio: 16 / 9; background: #050913; border-radius: .45rem; overflow: hidden; }
+.sm-presenter-media video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.sm-presenter-media p { text-align: center; padding-inline: .35rem; margin: 0; }
+.sm-presenter-status, .sm-presenter-tools { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; }
+.sm-presenter-status span { border: 1px solid #8294b1; border-radius: .4rem; padding: .15rem .35rem; font-size: .8rem; }
+.sm-presenter-status [data-state="active"] { color: #bbf7d0; border-color: #4ade80; }
+[data-sm-preview-move], [data-sm-preview-resize] { touch-action: none; }
+[data-sm-preview-move] { cursor: move; }
+[data-sm-preview-resize] { cursor: nwse-resize; }
