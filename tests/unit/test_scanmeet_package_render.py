@@ -35,7 +35,7 @@ def test_offers_render_all_prices_and_limits_from_one_catalog(app, monkeypatch):
     assert 'name="_csrf_token"' in html and 'maxlength="500"' in html
 
 
-def test_pupil_offer_has_no_package_request_form(app, monkeypatch):
+def test_catalog_without_request_authority_has_no_form(app, monkeypatch):
     monkeypatch.setitem(app.extensions, 'supabase', MemoryDB())
     with app.test_request_context('/scanmeet'):
         actor()
@@ -43,4 +43,4 @@ def test_pupil_offer_has_no_package_request_form(app, monkeypatch):
         html = render_template('scanmeet/offers.html', plans=scanmeet_packages.PLANS,
                                school=SCHOOL, license=None, pending=None, error='', can_request=False)
     assert 'data-request-form' not in html
-    assert 'Minta guru atau pengelola sekolah' in html
+    assert 'Pengajuan belum tersedia' in html
