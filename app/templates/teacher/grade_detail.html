@@ -1692,7 +1692,7 @@ class GradeResponseError extends Error {}
 async function readGradeResponse(response) {
     const fallback = {
         401: 'Sesi berakhir. Silakan masuk kembali.',
-        403: 'Akses ditolak atau sesi tidak valid.',
+        403: 'Koreksi ini tidak tersedia untuk sesi saat ini. Periksa akun atau hubungi admin sekolah.',
         409: 'Koreksi berubah. Salin perubahan Anda sebelum memuat ulang.',
         413: 'Permintaan terlalu besar untuk diproses.',
         429: 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.',
