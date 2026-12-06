@@ -1,13 +1,16 @@
 """Teacher's per-paper settings for the guided data-fit controls."""
 
-FIELDS = {"linear": "graph_fit_linear", "quadratic": "graph_fit_quadratic"}
+BASE_MODELS = ("linear", "quadratic")
+EXTENDED_MODELS = ("cubic", "exponential", "logarithmic", "power", "inverse")
+FIELDS = {model: f"graph_fit_{model}" for model in BASE_MODELS + EXTENDED_MODELS}
 FORM_MARKER = "graph_fit_present"
+EXTENDED_FORM_MARKER = "graph_fit_extended_present"
 LOCKED = "Siswa sudah mulai mengerjakan. Pengaturan fit grafik tidak dapat diubah."
 SAVE_FAILED = "Pengaturan fit grafik belum tersimpan. Muat ulang, lalu coba lagi."
 
 
 def effective(exam):
-    """Only the calculator's existing authorization can enable either button."""
+    """Only the calculator's existing authorization can enable guided fits."""
     allowed = exam.get("allow_calculator") is True
     return {model: allowed and exam.get(key) is True for model, key in FIELDS.items()}
 
@@ -18,7 +21,11 @@ def changed_fields(form, stored=None):
         return {}
     stored = stored or {}
     changes = {}
-    for key in FIELDS.values():
+    # A builder tab loaded before the extended controls existed must not
+    # clear choices a teacher saved from a newer page.
+    models = BASE_MODELS + (EXTENDED_MODELS if form.get(EXTENDED_FORM_MARKER) == "1" else ())
+    for model in models:
+        key = FIELDS[model]
         enabled = form.get(key) == "true"
         if enabled != (stored.get(key) is True):
             changes[key] = enabled
