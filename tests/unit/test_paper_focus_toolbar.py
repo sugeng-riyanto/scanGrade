@@ -37,6 +37,7 @@ const w = dom.window, d = w.document;
 const t = (_id, en) => en;
 w.exam = () => ({
     t, i: 0, antiCheat: {allow_calculator: false}, showMathTools: false,
+    pupilTools: {allow_graphing:false, allow_stem_annotation:true, allow_original_ink:false},
     annotationPanning: false, essayCanvasMode: {0:'pen'}, essayCanvasColor: {0:'#101010'},
     essayLineWidth: {0:1}, canvasHistory: {0:[]}, showRuler: {}, showTriangle: {},
     showProtractor: {}, showGraph: false, showCalculator: false,
@@ -59,7 +60,11 @@ const tick = () => new Promise(resolve => w.setTimeout(resolve, 30));
     assert.equal(more.getAttribute('aria-expanded'), 'true');
     assert.equal(shelf.querySelectorAll('[title="Open the graph"]').length, 0);
     state.antiCheat.allow_calculator = true; await tick();
+    assert.equal(shelf.querySelectorAll('[title="Open the graph"]').length, 0);
+    assert.equal(shelf.querySelectorAll('[title="Scientific calculator"]').length, 1);
+    state.pupilTools.allow_graphing = true; state.antiCheat.allow_calculator = false; await tick();
     assert.equal(shelf.querySelectorAll('[title="Open the graph"]').length, 1);
+    assert.equal(shelf.querySelectorAll('[title="Scientific calculator"]').length, 0);
     shelf.querySelector('[title="Straight line"]').click(); await tick();
     more.click(); await tick();
     assert.equal(shelf.style.display, 'none');
