@@ -653,6 +653,10 @@
     syncButtons();
   };
 
+  // Machine-readable, local-only states for support checks. Never include
+  // vendor errors, URLs, tickets, identities, or media data.
+  const connectionPhase = value => { root.dataset.smConnectionPhase = value; };
+
   const join = async () => {
     if (pending || room || leftPage) return;
     pending = true;
@@ -660,14 +664,19 @@
     window.dispatchEvent(new Event('scanmeet:release-preview'));
     put('Menghubungkan ke rapat…', 'Connecting to the meeting…');
     let candidate;
+    let step = 'sdk';
+    connectionPhase('loading-sdk');
     try {
       sdk = await loadSdk();
       if (leftPage) return;
       if (typeof sdk.isBrowserSupported === 'function' && !sdk.isBrowserSupported()) {
+        connectionPhase('unsupported');
         put('Browser ini belum mendukung panggilan ScanMeet. Coba buka tautan di browser lain yang sudah diperbarui.',
           'This browser cannot make ScanMeet calls. Open the meeting link in a different, up-to-date browser.');
         return;
       }
+      step = 'ticket';
+      connectionPhase('requesting-ticket');
       const response = await fetch(root.dataset.ticket, {
         credentials: 'same-origin', method: 'POST', cache: 'no-store', redirect: 'error',
         headers: {'X-CSRF-Token': lookup('call-csrf').value, 'Accept': 'application/json'},
@@ -711,37 +720,51 @@
         queueGallery(candidate);
         syncButtons();
       });
+      if (sdk.RoomEvent.SignalConnected) candidate.on(sdk.RoomEvent.SignalConnected, () => {
+        if (leftPage || room !== candidate || !pending || joined) return;
+        step = 'media';
+        connectionPhase('negotiating-media');
+      });
       candidate.on(sdk.RoomEvent.Reconnecting, () => {
         if (room !== candidate) return;
         previewReconnecting = true;
+        connectionPhase('reconnecting');
         syncPreview();
         put('Koneksi terputus. Menyambungkan ulang…', 'Connection lost. Reconnecting…');
       });
       candidate.on(sdk.RoomEvent.Reconnected, () => {
         if (room !== candidate) return;
         previewReconnecting = false;
+        connectionPhase('connected');
         refreshSubscriptions();
         put('Tersambung kembali.', 'Reconnected.');
       });
       candidate.on(sdk.RoomEvent.Disconnected, () => {
         if (room !== candidate) return;
+        if (joined && !leftPage) connectionPhase('disconnected');
         reset();
         if (!leftPage) put('Video terputus. Masuk lagi bila rapat masih berjalan.',
           'Video disconnected. Rejoin if the meeting is still open.');
       });
+      step = 'signal';
+      connectionPhase('signaling');
       await candidate.connect(grant.url, grant.token, {autoSubscribe:false});
       if (leftPage || room !== candidate) {
         await candidate.disconnect();
         return;
       }
       joined = true;
+      connectionPhase('connected');
       refreshSubscriptions();
       visible(true);
       put('Tersambung. Kamera dan mikrofon mati.', 'Connected. Camera and microphone are off.');
     } catch {
       if (candidate) await candidate.disconnect().catch(() => {});
       if (room === candidate || !room) reset();
-      if (!leftPage) put('Belum tersambung. Coba masuk lagi.', 'Unable to connect. Try joining again.');
+      if (!leftPage) {
+        connectionPhase('failed-' + step);
+        put('Belum tersambung. Coba masuk lagi.', 'Unable to connect. Try joining again.');
+      }
     } finally {
       pending = false;
       controls.join.disabled = false;

@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const {JSDOM} = require('jsdom');
 const src = fs.readFileSync('app/static/js/scanmeet-call.js','utf8');
 const turns = () => new Promise(done => setImmediate(done));
-async function run({webrtc, nativeShare, host, ua}) {
+async function run({webrtc, nativeShare, host, ua, failure}) {
   const dom = new JSDOM('<html lang="en"><div data-sm-call data-ticket="/scanmeet/rooms/fixture/ticket">'+
     '<button data-sm-join></button><button data-sm-leave hidden></button>'+
     '<button data-sm-call-camera hidden></button><button data-sm-call-mic hidden></button>'+
@@ -42,20 +42,35 @@ async function run({webrtc, nativeShare, host, ua}) {
           async setScreenShareEnabled(on){shares++;this.isScreenShareEnabled=on;}
         };
       }
-      on(){}
-      async connect(){connects++;}
+      handlers = new Map();
+      on(event, fn){this.handlers.set(event, fn);}
+      async connect(){
+        connects++;
+        assert.equal(at('call').dataset.smConnectionPhase,'signaling');
+        if (failure === 'signal') throw Error('opaque sensitive fixture');
+        this.handlers.get('SignalConnected')?.();
+        assert.equal(at('call').dataset.smConnectionPhase,'negotiating-media');
+        if (failure === 'media') throw Error('opaque sensitive fixture');
+      }
       async disconnect(){}
     }
   };
-  w.fetch=async()=>{tickets++;return {ok:true,json:async()=>({url:'wss://fixture.invalid',token:'synthetic'})}};
+  w.fetch=async()=>{tickets++;return {ok:failure !== 'ticket',json:async()=>({url:'wss://fixture.invalid',token:'synthetic'})}};
   w.eval(src); at('join').click(); await turns(); await turns();
-  if(!webrtc) {
+  if (failure) {
+    assert.equal(at('call').dataset.smConnectionPhase,'failed-'+failure);
+    assert.equal(at('leave').hidden,true);
+    assert.equal(at('join').disabled,false,'the participant can explicitly retry');
+    assert(!dom.serialize().includes('opaque sensitive fixture'));
+  } else if(!webrtc) {
+    assert.equal(at('call').dataset.smConnectionPhase,'unsupported');
     assert.equal(tickets,0); assert.equal(connects,0);
     assert.match(at('call-status').textContent,/up-to-date browser/);
     assert.equal(at('leave').hidden,true);
   } else {
     assert.equal(tickets,1); assert.equal(connects,1);
     assert.equal(at('leave').hidden,false);
+    assert.equal(at('call').dataset.smConnectionPhase,'connected');
     if(host){
       assert.equal(at('share').hidden,!nativeShare);
       assert.equal(at('share-unavailable').hidden,nativeShare);
@@ -72,6 +87,9 @@ async function run({webrtc, nativeShare, host, ua}) {
   await run({webrtc:true,nativeShare:false,host:true,ua:'Synthetic Mobile'});
   await run({webrtc:true,nativeShare:true,host:true,ua:'Synthetic Capability'});
   await run({webrtc:true,nativeShare:true,host:false,ua:'Synthetic Desktop Audience'});
+  for (const failure of ['ticket','signal','media']) {
+    await run({webrtc:true,nativeShare:false,host:true,ua:'Synthetic Failure',failure});
+  }
 })().catch(error=>{console.error(error);process.exitCode=1;});
 """
     subprocess.run([node,"-e",script],cwd=ROOT,check=True,timeout=45)

@@ -32,3 +32,19 @@ not a promise about system audio.
 
 A physical browser/device checklist is separate from local synthetic DOM,
 engine CI, TLS certificates, exact signed staging, and school activation.
+
+## Capture an ordinary join failure without leaking credentials
+
+Read the fixed `data-sm-connection-phase` value on the room's `[data-sm-call]`
+node, using a non-waiting selector. If the node disappeared, record that
+separately without adding a second assertion that masks the original error.
+Record only the phase (and build/time), never a ticket response body, a
+WebSocket URL, names or an SDK error payload.
+
+- `failed-sdk`, `unsupported`, and `failed-ticket` are before the media connection.
+- `failed-signal` is before the SDK acknowledges its signal connection; it
+  does not prove a particular DNS, TLS, or provider root cause.
+- `failed-media` is after that acknowledgement and before the app marks
+  media connected. Verify ICE/TURN separately.
+- `connected` proves neither mic/camera publication nor a received screen.
+  Client UI state is not signed release evidence.
