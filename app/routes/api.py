@@ -2480,6 +2480,8 @@ def _queue_one(*, submission, exam, question_index, answer_override=None,
 
     answers = _answers_of(exam.get("_answers"))
     entry = answers.get(str(question_index))
+    if suggestions.requires_visual_review(entry):
+        return None, "handwriting"
     text = answer_override if answer_override is not None else suggestions.answer_text_of(entry)
     if not clean_answer_text(text).strip():
         return None, "no_answer"
@@ -2552,6 +2554,8 @@ def ai_grade_essay():
         return jsonify({"error": "Soal ini tidak punya bobot poin"}), 400
     if reason == "no_answer":
         return jsonify({"error": "Tidak ada jawaban teks untuk dikoreksi"}), 400
+    if reason == "handwriting":
+        return jsonify({"error": "Jawaban memuat tulisan tangan. Periksa gambar di halaman koreksi; AI teks tidak melihatnya."}), 400
 
     if reason == "queued" and not _enqueue(row["id"]):
         _broker_down(row["id"])

@@ -143,3 +143,17 @@ def test_editor_inserts_without_deleting_selected_text_or_existing_breaks():
       api.insert(edit,'x²\nF=ma',true);
       assert.equal(edit.innerHTML,'ABC<br>x²<br>F=ma<br> DEF');
     """], cwd=root, check=True)
+
+
+def test_text_only_ai_will_not_queue_scoring_a_handwriting_placeholder(app):
+    from app.routes.api import _queue_one
+    from app.services.ai_grading_suggestion import requires_visual_review
+    answer = {"type": "essay", "text": "Teks dengan tulisan tangan",
+              "ink_inserts": {"0" * 32: "stored visual evidence"}}
+    exam = {"id": "e", "total_questions": 1, "question_types": {"0": "essay"},
+            "question_weights": {"0": 10}, "_answers": {"0": answer}}
+    assert not requires_visual_review({"text": "E=mc²"})
+    assert requires_visual_review(answer)
+    with app.test_request_context():
+        assert _queue_one(submission={"id": "fixture"}, exam=exam, question_index=0,
+                          answer_override="Partial text") == (None, "handwriting")
