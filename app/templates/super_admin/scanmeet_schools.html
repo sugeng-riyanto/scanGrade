@@ -40,7 +40,32 @@
         <p class="text-sm text-surface-500" x-text="t('Satu ruang aktif per sekolah. Aktivasi mengganti paket sebelumnya; perpanjangan menambah masa berlaku paket yang sama. Premium tidak membatasi jumlah sesi selama masa berlaku.','One active room per school. Activation replaces the previous plan; extension adds validity to the same plan. Premium has no session-count limit during its validity.')"></p><label class="flex items-start gap-3 p-4 border border-surface-200 rounded-xl"><input type="checkbox" name="payment_verified" value="true" class="mt-1 w-5 h-5"><span class="text-sm text-surface-600" x-text="t('Saya telah memverifikasi pembayaran untuk paket berbayar. Trial tidak memerlukan pembayaran.','I have verified payment for a paid plan. No payment is required for a trial.')"></span></label><div class="flex flex-wrap gap-3 items-center"><button type="submit" class="btn btn-primary min-h-[48px]"><i class="fas fa-check" aria-hidden="true"></i><span x-text="t('Simpan keputusan','Save decision')"></span></button><span class="text-sm text-surface-500" x-text="t('Tidak ada penagihan otomatis','No automatic charges')"></span></div><p class="text-sm font-semibold" role="status" aria-live="polite" data-form-result></p>
       </form>
     </div>
-  </section>{% endif %}
+  </section>
+  {% if pilot_configured %}
+  <section class="card p-6 space-y-3" aria-labelledby="ordinary-pilot-title">
+    <h2 id="ordinary-pilot-title" x-text="t('Pilot rapat privat','Private meeting pilot')"></h2>
+    <p x-text="t('Satu rapat hingga 45 menit untuk maksimal 8 peserta. Izin berlaku 24 jam. Tidak mengubah paket, tagihan, atau pengawasan ujian.','One meeting up to 45 minutes for up to 8 participants. Access lasts 24 hours. This does not change plans, billing, or Exam Live.')"></p>
+    <form method="post" data-scanmeet-form class="space-y-3" action="{{ url_for('super_admin.scanmeet_ordinary_pilot') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="npsn" value="{{ school.npsn }}">
+      <label class="flex items-center gap-3 min-h-[44px]"><input type="checkbox" name="confirm" value="yes" required>
+        <span x-text="t('Saya mengonfirmasi perubahan khusus NPSN ini.','I confirm this change for this school only.')"></span>
+      </label>
+      <div class="flex flex-wrap items-end gap-3">
+        <label><span x-text="t('Keputusan pilot','Pilot decision')"></span>
+          <select name="action" class="block min-h-[44px] rounded-xl border px-3" required>
+            <option value="">—</option>
+            <option value="grant" x-text="t('Izinkan pilot','Grant pilot access')"></option>
+            <option value="revoke" x-text="t('Cabut izin pilot','Revoke pilot access')"></option>
+          </select>
+        </label>
+        <button class="btn btn-primary min-h-[44px]" type="submit" x-text="t('Simpan keputusan pilot','Save pilot decision')"></button>
+      </div>
+      <p role="status" aria-live="polite" data-form-result></p>
+    </form>
+  </section>
+  {% endif %}
+  {% endif %}
   <dialog id="scanmeet-find-school" class="rounded-2xl p-0 w-full max-w-lg bg-white text-surface-800 border border-surface-200 shadow-xl"><form method="get" class="p-6 space-y-5"><div class="flex items-center justify-between gap-3"><h2 class="text-xl font-extrabold" x-text="t('Kelola akses sekolah','Manage school access')"></h2><button type="button" data-close-dialog class="tap-44 rounded-lg" :aria-label="t('Tutup','Close')"><i class="fas fa-xmark" aria-hidden="true"></i></button></div><div><label for="npsn" class="block font-bold text-sm mb-2" x-text="t('NPSN sekolah','School identifier')"></label><input id="npsn" name="npsn" pattern="[0-9]{8}" minlength="8" maxlength="8" inputmode="numeric" autocomplete="off" required placeholder="69893227" class="w-full min-h-[48px] rounded-xl border border-surface-200 bg-white px-4"><p class="text-sm text-surface-500 mt-2" x-text="t('Gunakan delapan digit NPSN sekolah yang sudah terdaftar.','Use the eight-digit identifier of a registered school.')"></p></div><button type="submit" class="btn btn-primary min-h-[48px] w-full" x-text="t('Temukan sekolah','Find school')"></button></form></dialog>
 </div>
 {% endblock %}

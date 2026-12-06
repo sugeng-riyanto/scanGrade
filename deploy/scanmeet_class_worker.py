@@ -13,6 +13,7 @@ from app import create_app
 from app.services.scanmeet_class_sfu import RoomProvider, confirmed
 from app.services import scanmeet_attendance as attendance
 from app.services import scanmeet_board as board
+from app.services import scanmeet_packages as packages
 from app.services import scanmeet_retention_worker as retention
 from app.services.live_policy import setting
 from app.services.scanmeet_class_worker import sweep
@@ -86,6 +87,7 @@ def main():
                 # enrolled, ended rooms. This does not open nor end SFU rooms.
                 warning("Media unavailable: " + type(exc).__name__)
                 provider = None
+            pilot_npsn = setting(app.config, "SCANMEET_ORDINARY_PILOT_NPSN")
             allow_open = provider is not None and class_rooms_enabled() and confirmed(app.config)
             cleanup = setting(app.config, "SCANMEET_ATTENDANCE_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
             cleanup_board = setting(app.config, "SCANMEET_BOARD_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
@@ -95,8 +97,12 @@ def main():
                 nonlocal next_retention, next_prune, next_prune_board
                 db = get_supabase()
                 try:
-                    result = (sweep(db, provider, allow_open=allow_open, on_error=warning)
-                              if provider is not None else {"seen": 0, "failed": 1})
+                    if provider is None:
+                        result = {"seen": 0, "failed": 1}
+                    else:
+                        scope = packages.pilot_scope(db, pilot_npsn)
+                        options = {"school_scope": scope} if scope is not None else {}
+                        result = sweep(db, provider, allow_open=allow_open, on_error=warning, **options)
                 except Exception as exc:
                     if retention_sweep is None:
                         raise

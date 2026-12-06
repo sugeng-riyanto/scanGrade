@@ -197,3 +197,27 @@ any distributed assets. The feature has no cloud segmentation or face ID.
 Before enabling: verify static MIME and policy, real camera, private preview,
 slow/unsupported browser behavior, remote received content, audio-only and
 camera-off behavior, and HTML/WebM/MP4 support on planned pilot devices.
+
+
+## Explicit single-school ordinary pilot
+
+After ordinary-media staging and approval only, set `SCANMEET_ORDINARY_PILOT_NPSN`
+to the approved eight-digit NPSN on **all** ordinary app workers and the
+dedicated reconciler. Leave it unset outside a single-school rollout. It never
+enables the global flag, and a nonempty invalid, unknown or duplicate identifier
+admits no school. Verify no other ordinary meeting is active before applying an
+exclusive scope; the reconciler drains rooms outside it. Do not set this on
+shared Exam Live services.
+
+Super Admin → ScanMeet schools → select that NPSN → Private meeting pilot.
+The action uses migration 098, requires confirmation and an active Super Admin,
+and writes an atomic audit record. It needs an existing enabled and unarchived
+trial/paid row; it does not create or renew a paid or Exam Live license. An
+existing active ordinary room or independently enrolled ordinary school is not
+converted into a pilot. The grant lasts up to 24 hours and permits one room with
+at most 8 participants and 45 minutes. It does not reset a consumed allowance.
+The pilot takes precedence over paid ordinary-room limits. Expiration or
+revocation stops new admission and does not fall back to paid access; keep the
+reconciler running until any open media has drained. The pre-existing shared
+room-cap concurrency guard remains in force, so an existing Exam Live room may
+prevent pilot start; do not end or change that exam to circumvent the guard.
