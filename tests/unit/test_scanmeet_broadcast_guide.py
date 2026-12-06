@@ -48,10 +48,13 @@ def test_official_guide_and_entry_points_for_each_role(app, monkeypatch, role, a
         assert 'href="#rekaman-lokal"' in html
         assert 'data-sm-youtube-settings' not in html
         assert 'name="stream_key"' not in html
-        assert 'href="/scanmeet/panduan/siaran"' in html
-        offer = client.get("/scanmeet")
-        assert offer.status_code == 200
-        assert offer.data.count(b'href="/scanmeet/panduan/siaran"') >= 2
+        assert 'href="/scanmeet/panduan"' in html
+        practical = client.get("/scanmeet/panduan")
+        assert practical.status_code == 200
+        assert b'data-scanmeet-practical-guide' in practical.data
+        assert b'href="/scanmeet/panduan/siaran"' in practical.data
+        if role not in {"super_admin", "admin_sekolah"}:
+            assert b'href="/scanmeet/packages"' not in practical.data
 
 
 def test_official_guide_requires_a_signed_in_active_account(app, monkeypatch):
