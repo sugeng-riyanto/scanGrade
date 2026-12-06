@@ -59,9 +59,6 @@ PAPER_PAGES: dict[str, str] = {
     "teacher/grade_detail.html":
         "the marking desk — the same canvases and toolbar, seen from the teacher's "
         "side, with the annotation boxes over the student's sheet",
-    "teacher/grade_question.html":
-        "marking one question at a time — it carries the same canvas convention "
-        "as the marking desk",
     "student/result_detail.html":
         "the pupil's marked paper — the sheets and both kinds of annotation box",
     "teacher/preview_exam.html":
@@ -247,11 +244,11 @@ def test_the_sweep_would_have_caught_what_it_removed():
 #: sweep above pass.
 TOKEN_READERS: tuple[tuple[str, str, str], ...] = (
     ("student/take_exam.html", ".exam-qcol", "var(--bg-card)"),
-    ("student/take_exam.html", ".math-tools-toggle", "var(--bg-card)"),
+    ("student/take_exam.html", ".draw-toolbar.paper-tool-shelf", "var(--bg-subtle)"),
     ("student/take_exam.html", ".draw-toolbar button", "var(--bg-card)"),
     ("student/take_exam.html", ".draw-toolbar button:hover", "var(--bg-hover)"),
     ("student/take_exam.html", ".opt-btn.selected", "var(--on-accent)"),
-    ("student/take_exam.html", ".math-tools-toggle.active", "var(--on-accent)"),
+    ("student/take_exam.html", ".draw-toolbar button.active", "var(--on-accent)"),
     ("student/take_exam.html", ".tool-ctrl-btn", "var(--on-chrome)"),
     ("student/take_exam.html", ".full-canvas-wrap", "var(--paper)"),
     ("student/take_exam.html", ".text-box textarea", "var(--paper)"),

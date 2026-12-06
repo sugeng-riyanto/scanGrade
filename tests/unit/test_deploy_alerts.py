@@ -467,6 +467,10 @@ def check(tmp_path, report, *, sends, now=NOW, **kwargs):
         sends.append((address, subject, html))
         return True
 
+    # Keep the tick's synthetic inputs independent of other tests' in-process
+    # auth retry counters or marker files. Explicit auth readings still exercise
+    # both clean and unhealthy authentication states.
+    kwargs.setdefault("auth", {})
     return alerts.check(report=report, now=now, send=sender,
                         state=tmp_path / "deploy_alerts.json", **kwargs), sent
 
@@ -501,6 +505,17 @@ class TestTheTick:
         assert outcome["outcome"] == alerts.OUTCOME_NOT_STALE
         assert sends == []
         assert not (tmp_path / "deploy_alerts.json").exists()
+
+    def test_clean_fixture_does_not_read_shared_auth_health(self, tmp_path, monkeypatch):
+        from app.utils import auth_health
+
+        noisy_auth = {"worker_retries": 20, "worker_exhausted": 1}
+        monkeypatch.setattr(auth_health, "state", lambda: noisy_auth)
+        sends = []
+        outcome, _ = check(tmp_path, report_of(), sends=sends,
+                           recipients_info={"emails": ["ops@x"], "source": "setting"})
+        assert outcome["outcome"] == alerts.OUTCOME_NOT_STALE
+        assert sends == []
 
     def test_a_channel_with_nowhere_to_go_is_its_own_outcome(self, tmp_path):
         sends = []

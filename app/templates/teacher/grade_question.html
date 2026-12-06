@@ -1,15 +1,28 @@
 {% set content_lang = 'id' %}
 {% extends "base.html" %}
 {% block title %}Koreksi Soal - ScanGrade{% endblock %}
+{% block body_class %}sg-grade-question{% endblock %}
 {% block page_title %}Koreksi per Soal{% endblock %}
 {% block head_extra %}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <style>
 .student-card { transition: all 0.2s; }
 .student-card:hover { transform: translateY(-1px); }
 .q-nav-btn { transition: all 0.15s; }
 .q-nav-btn:hover { transform: scale(1.05); }
 .q-nav-btn.active { box-shadow: 0 0 0 2px rgba(99,102,241,0.4); }
-@media (max-width:640px) { .student-canvas { display: none; } }
+@media (pointer: coarse) and (min-width: 641px) and (max-width: 1400px) {
+    .sg-grade-question .sg-content { padding-inline: 12px; }
+    .sg-grade-question .q-nav-btn,
+    .sg-grade-question .essay-score-preset,
+    .sg-grade-question .essay-score-input { min-width: 44px; min-height: 44px; }
+    .sg-grade-question .answer-body { max-height: 46vh; overflow-wrap: anywhere; }
+    .sg-grade-question .student-card:hover { transform: none; }
+}
+@media (pointer: coarse) and (min-width: 1024px) and (max-width: 1400px) {
+    .sg-grade-question .sg-app-sidebar { position: fixed; z-index: var(--sg-layer-drawer); }
+    .sg-grade-question .sg-app-sidebar.-translate-x-full { transform: translateX(-100%); }
+}
 </style>
 {% endblock %}
 {% block content %}
@@ -24,6 +37,14 @@
                 <h1 class="font-extrabold text-surface-800 text-sm sm:text-base truncate max-w-[200px] sm:max-w-md">{{ exam.title }}</h1>
                 <p class="text-[10px] text-surface-400">Koreksi per Soal — <span x-text="students.length"></span> siswa</p>
             </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="/teacher/exams/{{ exam_id }}/answer-keys" class="tap-44 inline-flex items-center gap-2 px-3 rounded-xl border border-surface-200 text-sm font-bold text-primary-700">
+                <i class="fas fa-list-check" aria-hidden="true"></i> Kunci &amp; Rubrik
+            </a>
+            <a href="/teacher/results?exam_id={{ exam_id }}" class="tap-44 inline-flex items-center gap-2 px-3 rounded-xl border border-surface-200 text-sm font-bold text-primary-700">
+                <i class="fas fa-chart-bar" aria-hidden="true"></i> Hasil
+            </a>
         </div>
         <div class="flex items-center gap-2">
             <span class="text-[10px] font-bold text-surface-500">Soal:</span>
@@ -46,12 +67,12 @@
     </div>
 
     <!-- Question info bar -->
-    <div class="bg-gradient-to-r from-primary-50 to-blue-50 rounded-xl border border-primary-200 p-3 mb-4 flex items-center justify-between">
-        <div class="flex items-center gap-2 text-xs font-bold text-primary-800">
+    <div class="bg-gradient-to-r from-primary-50 to-blue-50 rounded-xl border border-primary-200 p-3 mb-4 flex flex-wrap gap-3 items-center justify-between">
+        <div class="flex flex-wrap min-w-0 items-center gap-2 text-xs font-bold text-primary-800">
             <i class="fas fa-question-circle"></i>
             <span x-text="'Soal ' + (currentQ + 1)"></span>
             <span class="text-primary-400">|</span>
-            <span class="text-primary-600 font-medium" x-text="'Kunci: ' + (answerKey[currentQ] || '-')"></span>
+            <span class="text-primary-600 font-medium break-words">Kunci: <bdi x-text="answerKey[currentQ] || '-'"></bdi></span>
         </div>
         <div class="flex items-center gap-2">
             <button @click="gradeAllMCQ()" x-show="isMCQ" class="text-[10px] font-bold px-3 py-1.5 bg-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-200 transition">
@@ -139,7 +160,7 @@
                                            the teacher hunting for the next card. #}
                                         <template x-for="preset in [0, 20, 40, 60, 80, 100]" :key="preset">
                                             <button @click="pickScore(s, preset)"
-                                                    class="w-9 h-9 rounded-lg text-xs font-bold border transition-all active:scale-95"
+                                                    class="essay-score-preset w-9 h-9 rounded-lg text-xs font-bold border transition-all active:scale-95"
                                                     :class="s.scoreVal == preset
                                                         ? (preset >= 70 ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm' : preset > 0 ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-surface-500 text-white border-surface-500 shadow-sm')
                                                         : 'bg-white text-surface-500 border-surface-200 hover:border-primary-300'"
@@ -149,7 +170,7 @@
                                     <input type="number" x-model="s.scoreVal" @input="onScoreTyped(s)"
                                            @change="flushScore(s)" @keydown.enter.prevent="pickScore(s, s.scoreVal)"
                                            min="0" max="100" step="0.5" inputmode="decimal"
-                                           class="w-16 px-2 py-1.5 border-2 border-surface-200 rounded-lg text-sm font-bold text-center focus:border-primary-500"
+                                           class="essay-score-input w-16 px-2 py-1.5 border-2 border-surface-200 rounded-lg text-sm font-bold text-center focus:border-primary-500"
                                            :class="s.scoreVal >= 70 ? 'text-emerald-600 border-emerald-300' : s.scoreVal > 0 ? 'text-amber-600 border-amber-300' : ''">
                                     <span class="text-[10px] text-surface-400 font-medium">%</span>
                                     <span class="text-[10px] font-bold text-primary-600 whitespace-nowrap"
@@ -168,7 +189,7 @@
                             {# The answer is rendered as segments so a mark can be drawn
                                over a range of it. The words are still the pupil's: a
                                mark changes which span carries a class, never the text. #}
-                            <div class="answer-body text-base leading-relaxed text-surface-700 bg-blue-50/50 rounded-lg p-3 max-h-56 overflow-y-auto mb-3 whitespace-pre-wrap border border-blue-100 select-text"
+                            <div dir="auto" aria-label="Jawaban teks siswa" class="answer-body sg-language-text text-base leading-relaxed text-surface-700 bg-blue-50/50 rounded-lg p-3 max-h-56 overflow-y-auto mb-3 whitespace-pre-wrap border border-blue-100 select-text"
                                  :class="sel && sel.student === s.submission_id ? 'ring-2 ring-sky-300 border-sky-300' : ''"
                                  @mouseup="onAnswerSelect($event, s)"
                                  @keyup="onAnswerSelect($event, s)">
@@ -181,15 +202,12 @@
                                           x-text="seg.text"></span>
                                 </template>
                             </div>
-                            <!-- Canvas thumbnail -->
                             <div x-show="s.hasCanvas" class="mb-3">
-                                <div class="relative rounded-lg overflow-hidden border border-surface-200 bg-surface-50" style="max-height:280px">
-                                    <div class="student-canvas" x-html="s.canvasThumb"></div>
-                                </div>
-                                <button @click="s.showCanvas = !s.showCanvas" class="text-[10px] text-primary-600 hover:text-primary-700 mt-1.5 font-bold">
-                                    <i class="fas" :class="s.showCanvas ? 'fa-eye-slash' : 'fa-eye'"></i>
-                                    <span x-text="s.showCanvas ? ' Sembunyikan canvas' : ' Lihat canvas'"></span>
-                                </button>
+                                <a :href="'/teacher/grade/' + s.submission_id"
+                                   class="tap-44 inline-flex items-center gap-2 px-3 rounded-xl border border-surface-200 text-sm font-bold text-primary-700">
+                                    <i class="fas fa-pen-ruler" aria-hidden="true"></i>
+                                    Buka jawaban gambar &amp; anotasi
+                                </a>
                             </div>
                             {# The bank: comments this teacher already wrote, most-used
                                first, one click to apply. A stored deduction rides along
@@ -212,7 +230,7 @@
                                 </div>
                             </div>
                             <div class="flex items-center gap-2">
-                                <input type="text" x-ref="bankInput" x-model="bankDraft"
+                                <input type="text" dir="auto" data-sg-language-field x-ref="bankInput" x-model="bankDraft"
                                        @keydown.enter.prevent="saveBankComment()"
                                        placeholder="Komentar baru → simpan ke bank"
                                        class="flex-1 px-3 py-1.5 border border-surface-200 rounded-lg text-xs focus:border-primary-400 focus:ring-1 focus:ring-primary-200">
@@ -225,8 +243,8 @@
                             </div>
                             <!-- Feedback + AI -->
                             <div class="flex items-center gap-2">
-                                <input type="text" x-model="s.feedbackVal" @change="onCommentTyped(s)"
-                                       placeholder="Feedback..." class="flex-1 px-3 py-1.5 border border-surface-200 rounded-lg text-xs focus:border-primary-400 focus:ring-1 focus:ring-primary-200">
+                                <input type="text" dir="auto" data-sg-language-field data-sg-language-change x-model="s.feedbackVal" @change="onCommentTyped(s)"
+                                       aria-label="Umpan balik untuk siswa" placeholder="Umpan balik untuk siswa" class="flex-1 px-3 py-1.5 border border-surface-200 rounded-lg text-xs focus:border-primary-400 focus:ring-1 focus:ring-primary-200">
                                 <button @click="aiGradeEssay(s)" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold transition shrink-0 flex items-center gap-1"
                                         :class="s._aiLoading ? 'bg-violet-100 text-violet-500' : 'bg-violet-50 text-violet-700 hover:bg-violet-100'">
                                     <i class="fas" :class="s._aiLoading ? 'fa-spinner fa-spin' : 'fa-wand-magic-sparkles'"></i>
@@ -238,11 +256,11 @@
                                 <div class="flex items-start gap-2">
                                     <i class="fas fa-robot text-violet-500 mt-0.5 shrink-0"></i>
                                     <div class="flex-1 min-w-0">
-                                        <p class="text-[10px] text-surface-600" x-text="s.aiReasoning"></p>
+                                        <p dir="auto" class="sg-language-text text-[10px] text-surface-600" x-text="s.aiReasoning"></p>
                                         <div class="flex items-center gap-2 mt-1.5">
                                             <span x-show="s.aiConfidence !== undefined" class="text-[10px] font-bold"
                                                   :class="s.aiConfidence >= 0.7 ? 'text-emerald-600' : s.aiConfidence >= 0.4 ? 'text-amber-600' : 'text-red-500'"
-                                                  x-text="'Keyakinan: ' + Math.round((s.aiConfidence || 0) * 100) + '%'"/>
+                                                  x-text="'Keyakinan: ' + Math.round((s.aiConfidence || 0) * 100) + '%'"></span>
                                             <button x-show="s._aiPercent !== undefined" @click="applyEssayAi(s)"
                                                     class="text-[10px] font-bold text-emerald-600 hover:text-emerald-700 underline">Terapkan skor ini</button>
                                         </div>
@@ -272,7 +290,7 @@
                 </div>
 
                 <!-- Expandable: full canvas + detail -->
-                <div x-show="s.expanded" x-collapse class="border-t border-surface-200 p-4 bg-surface-50">
+                <div x-show="s.expanded" class="border-t border-surface-200 p-4 bg-surface-50">
                     <div class="flex gap-3 text-xs">
                         <a :href="'/teacher/grade/' + s.submission_id" class="text-primary-600 hover:text-primary-700 font-bold">Lihat halaman koreksi lengkap →</a>
                         <span class="text-surface-400">|</span>
@@ -310,7 +328,7 @@
         </template>
         <template x-if="picked">
             <div class="flex items-center gap-1 shrink-0">
-                <input type="text" x-ref="noteInput" x-model="noteDraft"
+                <input type="text" dir="auto" data-sg-language-field x-ref="noteInput" x-model="noteDraft"
                        @keydown.enter.prevent="saveNote()"
                        placeholder="Catatan..."
                        class="w-40 sm:w-56 px-2 py-1.5 rounded-lg bg-white/10 text-white placeholder:text-white/40 text-xs focus:bg-white/20 outline-none">
@@ -367,8 +385,8 @@ function autoCommentFor(pct, earned, max) {
 
 function graderApp() {
     return {
-        currentQ: 0, totalQuestions: {{ exam.total_questions }},
-        questionTypes: {{ (exam.question_types or {}) | tojson | safe }},
+        currentQ: {{ question_index|default(0)|tojson }}, totalQuestions: {{ exam.total_questions }},
+        objectiveQuestions: {{ objective_questions | default([]) | tojson }},
         answerKey: {{ (exam.answer_key or {}) | tojson | safe }},
         // What each question is worth, so a 0–100 box can say what it is worth in
         // this question's own points instead of leaving the teacher to guess.
@@ -381,7 +399,7 @@ function graderApp() {
         sel: null, picked: null, noteDraft: '',
 
         get displayedStudents() { return this.students; },
-        get isMCQ() { return this.questionTypes[this.currentQ] !== 'essay'; },
+        get isMCQ() { return this.objectiveQuestions[this.currentQ] ?? true; },
         get correctCount() {
             return this.students.filter(s => {
                 const k = this.answerKey[this.currentQ];
@@ -655,7 +673,7 @@ function graderApp() {
                 .then(r => r.json())
                 .then(d => {
                     this.students = (d.students || []).map(s => ({
-                        ...s, flagged: s.flagged || [], annotations: s.annotations || [], expanded: false, scoreVal: s.feedback?.score || '', feedbackVal: s.feedback?.feedback || '',
+                        ...s, flagged: s.flagged || [], annotations: s.annotations || [], expanded: false, scoreVal: s.feedback?.score ?? '', feedbackVal: s.feedback?.feedback || '',
                         // A stored comment is the teacher's own, so the score is not allowed to
                         // regenerate over it. Only an empty box may be filled from the mark.
                         _commentAuto: !((s.feedback?.feedback || '').trim()),
@@ -884,4 +902,7 @@ function graderApp() {
     };
 }
 </script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}

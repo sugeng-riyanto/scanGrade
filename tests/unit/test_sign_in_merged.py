@@ -285,82 +285,20 @@ def test_the_tab_a_reader_arrived_on_never_narrows_the_search(app, monkeypatch, 
         f"a {tab_role} account was routed by the tab instead of by its role")
 
 
-# ── 3b. the keyboard a group opens on, and the way out of it ────────────────
-
-INPUTMODE = re.compile(r':inputmode="([^"]*)"')
-
-
-def _inputmode_expression(app) -> str:
-    """The identifier field's `:inputmode`, read out of the render.
-
-    Read rather than written down here: the attribute is the contract, and a copy of
-    the expression in the test would keep passing while the page lost it.
-    """
-    html = app.test_client().get(LOGIN_URL + "?role=murid").get_data(as_text=True)
-    match = INPUTMODE.search(flatten(html))
-    assert match, "the identifier field no longer says which keyboard to open"
-    return match.group(1)
-
-
-def _evaluate(expression: str, role: str, email_mode: bool) -> str:
-    """The expression, run as the browser would run it.
-
-    Alpine evaluates it with `role` and `emailMode` in scope, so a reader of the code
-    cannot tell a branch that works from one that never fires — the same reason the
-    repo runs the exam page's JavaScript instead of grepping for it.
-    """
-    script = (
-        f"const expr = {json.dumps(expression)};\n"
-        "function value(role, emailMode) { return eval(expr); }\n"
-        f"console.log(JSON.stringify({{v: value({json.dumps(role)}, "
-        f"{'true' if email_mode else 'false'})}}));\n"
-    )
-    done = subprocess.run([NODE, "-e", script], capture_output=True, text=True,
-                          timeout=30)
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)["v"]
-
+# ── 3b. the mobile identifier keyboard ───────────────────────────────────
 
 @needs_node
-@pytest.mark.parametrize("role,email_mode,expected", [
-    ("murid", False, "numeric"),
-    ("murid", True, "text"),
-    ("guru", False, "text"),
-    ("staff", False, "text"),
-    ("admin", False, "email"),
+@pytest.mark.parametrize("role,expected", [
+    ("murid", "text"), ("guru", "text"), ("staff", "text"), ("admin", "email"),
 ])
-def test_the_keyboard_a_group_opens_on(app, role, email_mode, expected):
-    """A pupil's card carries a NISN, so their group opens on a digits keypad.
-
-    The admin and teacher groups keep the full keyboard, because an address and a
-    `NIP` both start with letters and a digits keypad would make them untypable.
-    """
-    assert _evaluate(_inputmode_expression(app), role, email_mode) == expected
-
-
-def test_the_digits_keypad_is_never_a_dead_end(app):
-    """Why the pupil group may be allowed a digits-only keyboard at all.
-
-    Every login card this app prints carries an **email** beside the NISN
-    (`login_cards.COLUMNS`), and `_identifier_email` reads an address first — so a
-    keypad with no letters would leave a pupil unable to type the credential on
-    their own card, which is the "the group you picked blocked you" failure this
-    merge exists to remove. The escape is a visible tap, not a hidden one, and it is
-    offered only while the keypad it escapes is up.
-    """
-    from app.services.login_cards import COLUMNS
-
-    assert "email" in [key for key, _label in COLUMNS], (
-        "the printed cards no longer carry an email, so the way out may be unnecessary "
-        "— but check why before deleting it: `_identifier_email` reads '@' first")
-
-    flat = flatten(app.test_client().get(LOGIN_URL + "?role=murid")
-                   .get_data(as_text=True))
-    assert "@click=\"emailMode = true\"" in flat, (
-        "the pupil group's digits keypad has no way out for a pupil whose card "
-        "carries an email")
-    assert "x-show=\"role === 'murid' && !emailMode\"" in flat, (
-        "the escape is offered to a reader whose keyboard already has letters")
+def test_the_keyboard_a_group_opens_on(app, role, expected):
+    html = app.test_client().get(LOGIN_URL + "?role=" + role).get_data(as_text=True)
+    match = re.search(r':inputmode="([^"]*)"', flatten(html))
+    assert match
+    script = f"const role = {json.dumps(role)}; console.log({match.group(1)});"
+    result = subprocess.run([NODE, "-e", script], capture_output=True, text=True,
+                            timeout=30, check=True)
+    assert result.stdout.strip() == expected
 
 
 # ── 4. one refusal, and it says nothing ─────────────────────────────────────
@@ -458,7 +396,7 @@ def test_every_url_that_accepts_a_password_keeps_the_per_ip_backstop(endpoint):
     """
     source = inspect.getsource(getattr(routes_auth, endpoint))
 
-    assert '_rate_limit("300 per minute")' in source, (
+    assert '_rate_limit("300 per minute", per_method=True)' in source, (
         f"{endpoint} lost the per-IP flood backstop")
 
 

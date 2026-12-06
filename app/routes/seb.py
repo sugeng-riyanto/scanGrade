@@ -29,16 +29,20 @@ from __future__ import annotations
 
 import io
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from flask import (Blueprint, abort, flash, g, jsonify, redirect,
-                   render_template, request, send_file, session, url_for)
+                   make_response, render_template, request, send_file, session, url_for)
 
-from app.services import (seb_access, seb_config_key, seb_crypto, seb_door_log,
+from app.services import (exam_management, seb_access, seb_config_key, seb_crypto, seb_door_log,
                           seb_service)
-from app.utils.auth import get_supabase, login_required
+from app.utils.auth import (admin_sekolah_required, get_supabase, login_required,
+                            subscription_write_required)
+from app.decorators.year_lock import open_year_required
+from app.services.audit_service import log_activity
 from app.utils.helpers import row_or_none
 from app.utils.logger import get_logger
+from app.utils.req_cache import school_classes
 
 seb_bp = Blueprint("seb", __name__)
 logger = get_logger("seb")
@@ -219,49 +223,59 @@ def panel(exam_id):
 
 @seb_bp.route("/teacher/exams/<exam_id>/seb/enable", methods=["POST"])
 @login_required
+@subscription_write_required
+@open_year_required("exam_id")
 def enable(exam_id):
-    """Turn ``require_seb`` on — but only with the confirmation the brief demands.
-
-    The checkbox is checked **here**, on the server. It is the difference between a
-    guard and a suggestion: the field a crafted POST simply omits is the one that
-    protects the pupils a wrong toggle would lock out of their own exam.
-    """
-    exam = _load_exam(exam_id)
-    if not _may_configure(exam):
-        abort(403)
-    if not (request.form.get(CONFIRM_FIELD) or "").strip():
-        flash("seb_confirm_required", "error")
-        return redirect(url_for("seb.panel", exam_id=exam_id))
-
-    supabase = _supabase()
-    issued = seb_service.issue(supabase, exam, start_url=_start_url(exam_id),
-                               actor_id=g.get("user_id"))
-    if not issued.get("ok"):
-        flash("seb_issue_failed", "error")
-        return redirect(url_for("seb.panel", exam_id=exam_id))
-    _write_exam(supabase, exam_id, {"require_seb": True,
-                                    "seb_config_key": issued["config_key"]})
-    logger.info("SEB enabled for exam %s by %s", exam_id, g.get("user_id"))
-    flash("seb_enabled", "success")
-    return redirect(url_for("seb.panel", exam_id=exam_id))
+    return _set_required(exam_id, True)
 
 
 @seb_bp.route("/teacher/exams/<exam_id>/seb/disable", methods=["POST"])
 @login_required
+@subscription_write_required
+@open_year_required("exam_id")
 def disable(exam_id):
-    """Turn it off. The credential row survives, so turning it back on is one click.
+    return _set_required(exam_id, False)
 
-    Nothing is deleted, and that is on purpose: the audit log references the paper,
-    and a school that switches SEB off for one sitting and back on for the next
-    should not have to re-issue (and therefore re-print) anything.
-    """
+
+def _set_required(exam_id, enabled):
     exam = _load_exam(exam_id)
     if not _may_configure(exam):
         abort(403)
-    _write_exam(_supabase(), exam_id, {"require_seb": False})
-    logger.info("SEB disabled for exam %s by %s", exam_id, g.get("user_id"))
-    flash("seb_disabled", "success")
-    return redirect(url_for("seb.panel", exam_id=exam_id))
+
+    def respond(error=None, status=400):
+        if request.accept_mimetypes.best == "application/json":
+            if error:
+                return jsonify(error=error), status
+            return jsonify(ok=True, require_seb=enabled)
+        message = error or ("seb_enabled" if enabled else "seb_disabled")
+        flash(message, "error" if error else "success")
+        return redirect(url_for("seb.panel", exam_id=exam_id))
+
+    if enabled and not (request.form.get(CONFIRM_FIELD) or "").strip():
+        return respond("seb_confirm_required")
+    if bool(exam.get("require_seb")) == enabled:
+        return respond()
+
+    supabase = _supabase()
+    if exam_management.has_sittings(supabase, exam_id):
+        return respond(exam_management.SITTING_LOCKED, 409)
+
+    payload = {"require_seb": enabled}
+    if enabled:
+        credential = seb_service.credentials_for(supabase, exam_id)
+        key = seb_service.current_key(exam, credential)
+        if not key:
+            issued = seb_service.issue(supabase, exam, start_url=_start_url(exam_id),
+                                       actor_id=g.get("user_id"))
+            if not issued.get("ok"):
+                return respond("seb_issue_failed", 503)
+            key = issued["config_key"]
+        payload["seb_config_key"] = key
+    if not _write_exam(supabase, exam_id, payload):
+        return respond("Pengaturan SEB gagal disimpan.", 409)
+    log_activity("update", "exam", exam_id, old_data={"require_seb": not enabled},
+                 new_data={"require_seb": enabled}, user_id=g.user_id)
+    return respond()
 
 
 @seb_bp.route("/teacher/exams/<exam_id>/seb/reissue", methods=["POST"])
@@ -300,9 +314,126 @@ def reveal_password(exam_id):
     except seb_crypto.SebCryptoError as exc:
         logger.warning("SEB password reveal failed for exam %s: %s", exam_id, exc)
         return jsonify({"ok": False, "reason": "unreadable"}), 409
-    return jsonify({"ok": True, "kind": kind, "password": password,
-                    "role": out.get("role"),
-                    "on_behalf_of": out.get("on_behalf_of")})
+    response = jsonify({"ok": True, "kind": kind, "password": password,
+                        "role": out.get("role"),
+                        "on_behalf_of": out.get("on_behalf_of")})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+WIB = timezone(timedelta(hours=7))
+
+
+@seb_bp.route("/admin-sekolah/seb-exit-codes", methods=["POST"])
+@admin_sekolah_required
+@_rate_limit("10 per minute")
+def daily_exit_codes():
+    school_id = g.get("user_school_id")
+    if not school_id or school_id == "None":
+        abort(403)
+    output = request.form.get("format")
+    try:
+        day = date.fromisoformat(request.form.get("date", ""))
+        start = datetime.combine(day, time.min, WIB)
+        end = start + timedelta(days=1)
+    except (ValueError, OverflowError):
+        abort(400)
+    if output not in {"xlsx", "whatsapp"}:
+        abort(400)
+
+    db = _supabase()
+    rows = []
+    offset = 0
+    while True:
+        query = (db.table("exams").select(f"{EXAM_COLUMNS}, subject")
+                 .eq("school_id", school_id).not_.is_("teacher_id", "null")
+                 .or_("is_template.is.null,is_template.eq.false")
+                 .gte("start_at", start.astimezone(timezone.utc).isoformat())
+                 .lt("start_at", end.astimezone(timezone.utc).isoformat()))
+        if output == "xlsx":
+            query = query.eq("require_seb", True).not_.is_("seb_config_key", "null")
+        exams = (query.order("start_at").order("id").range(offset, offset + 199)
+                 .execute().data or [])
+        for exam in exams:
+            scheduled = datetime.fromisoformat(exam["start_at"]).astimezone(WIB)
+            title = " ".join(exam["title"].split())
+            subject = " ".join((exam.get("subject") or "").split())
+            code = None
+            if exam["require_seb"] and exam.get("seb_config_key"):
+                if not _verdict(exam, seb_access.ACCESS_VIEW_PASSWORD).get("ok"):
+                    abort(403)
+                credential = seb_service.credentials_for(db, exam["id"])
+                if credential:
+                    try:
+                        code = seb_service.reveal(credential, "quit")
+                    except seb_crypto.SebCryptoError:
+                        pass
+            if output == "xlsx" and not code:
+                abort(409)
+            rows.append((scheduled.strftime("%H:%M"), subject, title, code, exam))
+        if len(exams) < 200:
+            break
+        offset += len(exams)
+
+    if output == "whatsapp":
+        school = row_or_none(db.table("schools").select("name")
+                             .eq("id", school_id).maybe_single().execute()) or {}
+        school_name = " ".join((school.get("name") or "Sekolah").split())
+        class_names = {str(row["id"]): row["name"] for row in school_classes(school_id)}
+        messages = {
+            "id": [f"*Jadwal Ujian {school_name} | {day:%d/%m/%Y} (WIB)*", "",
+                   "Halo Bapak/Ibu Pengawas! Semoga hari ini menyenangkan.",
+                   "Berikut jadwal ujian hari ini. Kode keluar SEB khusus pengawas.", ""],
+            "en": [f"*{school_name} Exam Schedule | {day:%d/%m/%Y} (WIB)*", "",
+                   "Hello, proctors! We hope you're having a wonderful day.",
+                   "Here's today's exam schedule. SEB exit codes are for proctors only.", ""],
+        }
+        for hour, subject, title, code, exam in rows:
+            label = f"{subject} — {title}" if subject and subject.casefold() != title.casefold() else title
+            classes = sorted({class_names[str(cid)] for cid in exam.get("class_ids") or []
+                              if str(cid) in class_names}, key=str.casefold)
+            class_label = ", ".join(classes)
+            if code:
+                status_id, status_en = f"kode SEB: `{code}`", f"SEB exit code: `{code}`"
+            elif exam["require_seb"]:
+                status_id, status_en = "kode SEB belum tersedia", "SEB exit code unavailable"
+            else:
+                status_id, status_en = "tanpa SEB", "no SEB required"
+            prefix = f"• {hour} WIB — {label}"
+            messages["id"].append(f"{prefix} — Kelas: {class_label or 'belum tercatat'} — {status_id}")
+            messages["en"].append(f"{prefix} — Class: {class_label or 'unlisted'} — {status_en}")
+        if not rows:
+            messages["id"].append("Tidak ada ujian terjadwal pada tanggal ini.")
+            messages["en"].append("No exams are scheduled for this date.")
+        messages["id"].extend(["", "Terima kasih atas pendampingannya. Semoga ujian berjalan lancar!"])
+        messages["en"].extend(["", "Thank you for supporting our students. Wishing everyone a smooth exam day!"])
+        response = jsonify(text="\n".join(messages["id"]), english_text="\n".join(messages["en"]))
+    else:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "Kode Keluar SEB"
+        sheet.append(["Tanggal", "Mulai (WIB)", "Ujian", "Kode Keluar SEB"])
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
+        for hour, _, title, code, _ in rows:
+            sheet.append([day.isoformat(), hour, title, code])
+            for cell in sheet[sheet.max_row]:
+                cell.data_type = "s"
+        for column, width in zip("ABCD", (14, 16, 52, 22)):
+            sheet.column_dimensions[column].width = width
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        buffer = io.BytesIO()
+        book.save(buffer)
+        buffer.seek(0)
+        response = send_file(buffer, as_attachment=True,
+                             download_name=f"kode-keluar-seb-{day.isoformat()}.xlsx",
+                             mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @seb_bp.route("/teacher/exams/<exam_id>/seb/file")
@@ -706,7 +837,9 @@ def test_verified():
     verified = seb_service.verify({"require_seb": True, "seb_config_key": key},
                                   request.url,
                                   request.headers.get(seb_config_key.CONFIG_KEY_HEADER))
-    return render_template("seb_verified.html", verified=verified)
+    response = make_response(render_template("seb_verified.html", verified=verified))
+    response.cache_control.no_store = True
+    return response
 
 
 __all__ = ["CONFIRM_FIELD", "EXAM_COLUMNS", "OFFICIAL_DOWNLOADS", "TEST_CONFIG_PATH",

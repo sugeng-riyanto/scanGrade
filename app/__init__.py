@@ -15,15 +15,6 @@ from app.config import get_config
 
 DEFAULT_TZ_OFFSET = 7
 
-# Session timeout by role (OWASP + UU PDP standard)
-SESSION_TIMEOUTS = {
-    "super_admin":    {"idle_minutes": 15,  "absolute_hours": 4},
-    "admin_sekolah":  {"idle_minutes": 30,  "absolute_hours": 8},
-    "guru":           {"idle_minutes": 60,  "absolute_hours": 12},
-    "murid":          {"idle_minutes": 120, "absolute_hours": 24},
-}
-DEFAULT_SESSION_TIMEOUT = {"idle_minutes": 30, "absolute_hours": 8}
-
 _lru_cache = {}
 _lru_cache_ttl = {}
 _lru_max = 256
@@ -917,7 +908,9 @@ def _register_blueprints(app):
     from app.routes.media import media_bp
     from app.routes.seb import seb_bp
     from app.routes.live import live_bp, live_ui_bp
+    from app.routes.scanmeet import scanmeet_bp
     from app.routes.live_webhook import live_webhook_bp
+    from app.routes.scanmeet_attendance import attendance_bp as scanmeet_attendance_bp
 
     app.register_blueprint(super_bp)
     app.register_blueprint(public_bp)
@@ -958,7 +951,9 @@ def _register_blueprints(app):
     # Dormant unless both SCANGRADE_LIVE_* feature flags are enabled.
     app.register_blueprint(live_bp)
     app.register_blueprint(live_ui_bp)
+    app.register_blueprint(scanmeet_bp)
     app.register_blueprint(live_webhook_bp)
+    app.register_blueprint(scanmeet_attendance_bp)
 
     # Whiteboard blueprints (registered but heavy imports deferred)
     try:
@@ -996,6 +991,8 @@ def _register_csrf_protection(app):
     def csrf_protect():
         if request.method not in ('POST', 'PUT', 'DELETE', 'PATCH'):
             return None
+        if request.endpoint == "public.demo_request":
+            request.max_content_length = 8192
         # Bearer token auth is CSRF-safe (requires preflight)
         auth = request.headers.get('Authorization', '')
         if auth.startswith('Bearer '):
@@ -1116,12 +1113,14 @@ def _register_request_logging(app):
         # read with the session (see app/utils/auth.py::_fetch_session) so every page
         # can seed itself from it before it paints. Empty for anonymous pages and for
         # a database that has not run migration 036 yet.
+        from app.services.school_navigation import for_request
         return {
             "tz_offset": g.get("tz_offset", DEFAULT_TZ_OFFSET),
             "ui_prefs": g.get("user_prefs") or {},
             # The schools a cross-school teacher may switch between, for the header
             # control. Empty (and free) for every other role — see `_header_switcher`.
             "school_switcher": _header_switcher(),
+            "school_nav_visible": for_request,
         }
 
     @app.after_request
@@ -1160,15 +1159,13 @@ def _register_request_logging(app):
                     traffic.note_session(visitor, school_id)
             except Exception:
                 app.logger.debug("traffic rollup note failed", exc_info=True)
-        # Set refreshed access_token cookie if token was refreshed. Through the
-        # shared helper so it carries Secure on HTTPS like the session cookie.
-        new_token = getattr(g, "_new_access_token", None)
-        if new_token:
+        # Do not renew cookies from a request rejected by the session timeout.
+        if g.get("user_id") and not g.get("session_expired"):
             from app.utils.auth import set_auth_cookie
-            set_auth_cookie(response, "access_token", new_token, max_age=86400)
-        # Update last_activity timestamp for session timeout tracking
-        if g.get("user_id"):
-            from app.utils.auth import set_auth_cookie
+            if g.get("_new_access_token"):
+                set_auth_cookie(response, "access_token", g._new_access_token, max_age=86400)
+            if g.get("_new_refresh_token"):
+                set_auth_cookie(response, "refresh_token", g._new_refresh_token, max_age=86400 * 7)
             set_auth_cookie(response, "last_activity", str(time.time()), max_age=86400)
         return response
 

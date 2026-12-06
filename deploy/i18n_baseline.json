@@ -1,6 +1,30 @@
 {
   "note": "floors: a page may not lose bilingual units, and its coverage may not fall. Written by deploy/i18n_coverage.py --write-baseline, one deliberate act at a time.",
   "pages": {
+    "hsk_practice.html": {
+      "pairs": 0,
+      "leftovers": 20,
+      "coverage": 0.0,
+      "frozen": false
+    },
+    "teacher/essay_review.html": {
+      "pairs": 85,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "shared/_seb_dashboard_codes.html": {
+      "pairs": 1,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "shared/_seb_exit_code.html": {
+      "pairs": 3,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
     "admin_sekolah/accounts.html": {
       "pairs": 19,
       "leftovers": 0,
@@ -12,6 +36,12 @@
       "leftovers": 15,
       "coverage": 6.2,
       "frozen": true
+    },
+    "admin_sekolah/_seb_daily_export.html": {
+      "pairs": 8,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
     },
     "admin_sekolah/dashboard.html": {
       "pairs": 29,
@@ -278,9 +308,15 @@
       "frozen": false
     },
     "base.html": {
-      "pairs": 185,
+      "pairs": 187,
       "leftovers": 0,
-      "coverage": 100,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "answer_key_shared.html": {
+      "pairs": 0,
+      "leftovers": 4,
+      "coverage": 0.0,
       "frozen": false
     },
     "compliance/privacy.html": {
@@ -452,9 +488,9 @@
       "frozen": false
     },
     "student/take_exam.html": {
-      "pairs": 378,
+      "pairs": 526,
       "leftovers": 0,
-      "coverage": 100,
+      "coverage": 100.0,
       "frozen": false
     },
     "student/whiteboard_canvas.html": {
@@ -566,9 +602,9 @@
       "frozen": false
     },
     "super_admin/scanmeet_schools.html": {
-      "pairs": 18,
+      "pairs": 70,
       "leftovers": 0,
-      "coverage": 100,
+      "coverage": 100.0,
       "frozen": false
     },
     "super_admin/schools.html": {
@@ -663,8 +699,8 @@
     },
     "teacher/answer_keys.html": {
       "pairs": 0,
-      "leftovers": 30,
-      "coverage": 0,
+      "leftovers": 34,
+      "coverage": 0.0,
       "frozen": false
     },
     "teacher/classes.html": {
@@ -680,9 +716,9 @@
       "frozen": false
     },
     "teacher/exam_form.html": {
-      "pairs": 329,
+      "pairs": 347,
       "leftovers": 0,
-      "coverage": 100,
+      "coverage": 100.0,
       "frozen": false
     },
     "teacher/exam_preview.html": {
@@ -692,9 +728,9 @@
       "frozen": false
     },
     "teacher/exams.html": {
-      "pairs": 30,
-      "leftovers": 5,
-      "coverage": 85.7,
+      "pairs": 46,
+      "leftovers": 0,
+      "coverage": 100.0,
       "frozen": true
     },
     "teacher/grade_detail.html": {
@@ -881,6 +917,138 @@
       "pairs": 6,
       "leftovers": 0,
       "coverage": 100,
+      "frozen": false
+    },
+    "scanmeet/offers.html": {
+      "pairs": 43,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "shared/_admin_invigilation_tabs.html": {
+      "pairs": 3,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "shared/_exam_date_heading.html": {
+      "pairs": 4,
+      "leftovers": 3,
+      "coverage": 57.1,
+      "frozen": false
+    },
+    "shared/_pdf_page_reader.html": {
+      "pairs": 8,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "shared/_school_dashboard_links.html": {
+      "pairs": 0,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "student/class_subjects.html": {
+      "pairs": 2,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "super_admin/school_navigation.html": {
+      "pairs": 0,
+      "leftovers": 5,
+      "coverage": 0.0,
+      "frozen": false
+    },
+    "auth/includes/password_toggle.html": {
+      "pairs": 2,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "teacher/answer_key_workbook_preview.html": {
+      "pairs": 0,
+      "leftovers": 7,
+      "coverage": 0.0,
+      "frozen": false
+    },
+    "student/_stem_ink.html": {
+      "pairs": 21,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "student/_essay_keyboard.html": {
+      "pairs": 17,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "student/_essay_equation_fields.html": {
+      "pairs": 18,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/room.html": {
+      "pairs": 50,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/rooms.html": {
+      "pairs": 18,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/_room_collaboration.html": {
+      "pairs": 13,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/attendance.html": {
+      "pairs": 15,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/_room_whiteboard.html": {
+      "pairs": 31,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/whiteboard_result.html": {
+      "pairs": 4,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/_camera_background.html": {
+      "pairs": 18,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/_youtube_settings.html": {
+      "pairs": 22,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/broadcast_guide.html": {
+      "pairs": 26,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/archives.html": {
+      "pairs": 8,
+      "leftovers": 0,
+      "coverage": 100.0,
       "frozen": false
     }
   }

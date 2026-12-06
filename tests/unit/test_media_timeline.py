@@ -232,7 +232,7 @@ class TestTheTimelineDetail:
         from app.services import attempt_timeline
         row = {"kind": "media_play", "question_index": 1, "meta": {},
                "server_at": "2026-10-04T08:05:00Z"}
-        assert attempt_timeline.entry(row)["at"] == "08:05"
+        assert attempt_timeline.entry(row)["at"] == "15:05"
 
 
 # ── the door the page reports a pause through ───────────────────────────────

@@ -79,6 +79,7 @@
                                 <i class="fas fa-key"></i>
                                 <span x-text="t('Kata sandi SEB','SEB password')"></span>
                             </a>
+                            {% with seb_exam_id=s.exam_id %}{% include "shared/_seb_exit_code.html" %}{% endwith %}
                             {% elif s.require_seb %}
                             <span data-seb-closed
                                   class="block mt-1 text-[11px] text-surface-400"
@@ -113,7 +114,7 @@
     <div class="card overflow-hidden">
         <div class="px-5 py-4 border-b border-surface-100">
             <h2 class="font-extrabold text-surface-800" x-text="t('Jadwal ruangan saya','My room duties')"></h2>
-            <p class="text-xs text-surface-500 mt-1" x-text="t('Penugasan ruangan dari matriks pengawas: tanggal, sesi, dan ruangan tempat Anda berdiri. Jadwal di atas adalah pelaksanaan per kelas; ini adalah penugasan per ruangan.','Room assignments from the invigilator matrix: the date, session and room you stand in. The schedule above is per class; this is per room.')"></p>
+            <p class="text-xs text-surface-500 mt-1" x-text="t('Jadwal hari ini dan berikutnya tampil lebih dulu. Jam sesi menggunakan WIB.','Today’s and upcoming duties appear first. Session times are in WIB.')"></p>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-sm min-w-[520px]" data-matrix-duties>
@@ -128,9 +129,32 @@
                 <tbody>
                     {% for d in matrix_duties %}
                     <tr class="border-t border-surface-100" data-matrix-duty="{{ d.id }}">
-                        <td class="px-4 py-2.5 text-surface-600">{{ d.exam_date }}</td>
-                        <td class="px-4 py-2.5 text-surface-700 font-medium">{{ d.period_name or '—' }}</td>
-                        <td class="px-4 py-2.5 text-surface-600">{{ d.room_name or '—' }}</td>
+                        <td class="px-4 py-2.5 text-surface-600">
+                            <time datetime="{{ d.exam_date }}">{{ d.exam_date }}</time>
+                            {% if today_wib and d.exam_date|string == today_wib %}
+                            <span class="block text-xs font-bold text-primary-700" x-text="t('Hari ini','Today')"></span>
+                            {% elif today_wib and d.exam_date|string < today_wib %}
+                            <span class="block text-xs" x-text="t('Riwayat','Past duty')"></span>
+                            {% elif today_wib %}
+                            <span class="block text-xs" x-text="t('Mendatang','Upcoming')"></span>
+                            {% endif %}
+                        </td>
+                        <td class="px-4 py-2.5 text-surface-700">
+                            <div class="font-medium">{{ d.period_name or '—' }}</div>
+                            {% if d.starts_at and d.ends_at %}
+                            <div class="text-xs">{{ d.starts_at }}–{{ d.ends_at }} WIB</div>
+                            {% elif d.starts_at %}
+                            <div class="text-xs"><span x-text="t('Mulai','Starts')"></span> {{ d.starts_at }} WIB</div>
+                            {% elif d.ends_at %}
+                            <div class="text-xs"><span x-text="t('Selesai','Ends')"></span> {{ d.ends_at }} WIB</div>
+                            {% else %}
+                            <div class="text-xs" x-text="t('Jam belum ditentukan','Time not set')"></div>
+                            {% endif %}
+                        </td>
+                        <td class="px-4 py-2.5 text-surface-700 font-bold">
+                            {{ d.room_name or '—' }}
+                            {% if d.notes %}<div class="text-xs font-normal">{{ d.notes }}</div>{% endif %}
+                        </td>
                         <td class="px-4 py-2.5">
                             {% if d.source == 'excel_upload' %}
                             <span class="text-xs font-bold text-primary-700" x-text="t('Unggahan','Upload')"></span>
@@ -217,7 +241,7 @@
     <div class="card overflow-hidden">
         <div class="px-5 py-4 border-b border-surface-100">
             <h2 class="font-extrabold text-surface-800" x-text="t('Jejak sesi murid','Pupil session timeline')"></h2>
-            <p class="text-xs text-surface-500 mt-1" x-text="t('Urutan kejadian tiap murid untuk ujian yang Anda awasi atau miliki: kapan ujian dimulai, kapan koneksi terputus dan berapa lama, kapan dikunci dan dibuka kembali. Halaman ini hanya membaca.','The order of events for each pupil in an exam you invigilate or own: when the sitting started, when the connection dropped and for how long, when it was locked and resumed. This page only reads.')"></p>
+            <p class="text-xs text-surface-500 mt-1" x-text="t('Jam kejadian menggunakan WIB. Jeda koneksi dicatat saat murid tersambung kembali.','Event times are in WIB. Connection gaps are logged when the pupil reconnects.')"></p>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-sm min-w-[560px]" data-timelines>
@@ -235,9 +259,14 @@
                             <ol class="space-y-0.5">
                                 {% for ev in tl.entries %}
                                 <li class="text-xs text-surface-600">
-                                    <span class="font-mono text-surface-400">{{ ev.at }}</span>
-                                    <span class="text-surface-700">{{ ev.label }}</span>
-                                    {% if ev.detail %}<span class="text-surface-400">({{ ev.detail }})</span>{% endif %}
+                                    <span class="font-mono text-surface-400">{{ ev.at }}{% if ev.at != '?' %} WIB{% endif %}</span>
+                                    <span class="text-surface-700" x-text="t({{ ev.label_pair.id|tojson|forceescape }}, {{ ev.label_pair.en|tojson|forceescape }})"></span>
+                                    {% if ev.detail %}
+                                    <span class="text-surface-600" x-text="t({{ ev.detail_pair.id|tojson|forceescape }}, {{ ev.detail_pair.en|tojson|forceescape }})"></span>
+                                    {% endif %}
+                                    {% if ev.last_signal_at and ev.last_signal_at != '?' %}
+                                    <span class="text-surface-600">· <span x-text="t('Sinyal terakhir','Last signal')"></span> {{ ev.last_signal_at }} WIB</span>
+                                    {% endif %}
                                 </li>
                                 {% endfor %}
                             </ol>

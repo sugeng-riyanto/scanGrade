@@ -48,11 +48,11 @@ def _stamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def sitting_rows(supabase, exam_id, student_id):
+def sitting_rows(supabase, exam_id, student_id, *, include_answers=False):
     """Every row this student has for this exam — at most one, by the constraint."""
     return (
         supabase.table("submissions")
-        .select(ROW_COLUMNS)
+        .select(f"{ROW_COLUMNS},answers" if include_answers else ROW_COLUMNS)
         .eq("exam_id", exam_id)
         .eq("student_id", student_id)
         .execute()
@@ -80,7 +80,7 @@ def sitting_target(rows):
     return None
 
 
-def open_sitting(supabase, exam_id, student_id):
+def open_sitting(supabase, exam_id, student_id, *, include_answers=False):
     """Return ``(row, opened)`` for the sitting this student has on this exam.
 
     ``opened`` is True when this call created the row or reopened a voided one.
@@ -89,7 +89,7 @@ def open_sitting(supabase, exam_id, student_id):
     in a live status is returned untouched: whether the exam may be taken again is
     the route's judgement, not this function's.
     """
-    rows = sitting_rows(supabase, exam_id, student_id)
+    rows = sitting_rows(supabase, exam_id, student_id, include_answers=include_answers)
     row = rows[0] if rows else None
     if row is None:
         created = (
@@ -111,7 +111,7 @@ def open_sitting(supabase, exam_id, student_id):
             _record_started(supabase, created[0].get("id"))
             return created[0], True
         # The API answered without a representation; the row exists either way.
-        rows = sitting_rows(supabase, exam_id, student_id)
+        rows = sitting_rows(supabase, exam_id, student_id, include_answers=include_answers)
         if rows:
             _record_started(supabase, rows[0].get("id"))
         return (rows[0] if rows else {}), True
@@ -179,7 +179,11 @@ def _record_summary(supabase, row, exam_id, student_id, submission):
         )
 
 
-def finish_sitting(supabase, exam_id, student_id, submission, rows=None, closing=False):
+_NO_EXPECTED_REVISION = object()
+
+
+def finish_sitting(supabase, exam_id, student_id, submission, rows=None, closing=False,
+                   *, expected_revision=_NO_EXPECTED_REVISION):
     """Write a finished attempt into this (student, exam)'s row.
 
     Returns the id written to, or ``"already_submitted"`` when a live attempt owns
@@ -200,6 +204,20 @@ def finish_sitting(supabase, exam_id, student_id, submission, rows=None, closing
     same mark scheme, no second PATCH-vs-POST decision.
     """
     rows = sitting_rows(supabase, exam_id, student_id) if rows is None else rows
+    if closing and expected_revision is not _NO_EXPECTED_REVISION:
+        row = next((item for item in rows if item.get("status") in ("draft", LOCKED_STATUS)), None)
+        if row is None:
+            return "already_submitted"
+        query = (supabase.table("submissions").update(submission)
+                 .eq("id", row["id"]).eq("status", row["status"]))
+        if expected_revision is None:
+            query = query.is_("answers->>_rev", "null")
+        else:
+            query = query.eq("answers->>_rev", str(expected_revision))
+        if not query.execute().data:
+            return None
+        _record_summary(supabase, row, exam_id, student_id, submission)
+        return row["id"]
     target = sitting_target(rows)
     if target is not None:
         supabase.table("submissions").update(submission).eq("id", target["id"]).execute()

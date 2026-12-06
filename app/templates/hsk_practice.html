@@ -1,0 +1,97 @@
+{% set content_lang = 'id' %}
+{% extends "base.html" %}
+{% block title %}Latihan Mandarin · ScanGrade{% endblock %}
+{% block page_title %}Latihan Mandarin{% endblock %}
+{% block body_class %}sg-hsk-page{% endblock %}
+{% block head_extra %}{{ super() }}
+<link rel="stylesheet" href="{{ asset_v('css/hsk-practice.css') }}">
+{% endblock %}
+{% macro practice() %}
+<article data-hsk-practice>
+
+    <header>
+        <a href="/">ScanGrade</a>
+        <p class="eyebrow">Aksara Mandarin sederhana · <span lang="zh-Hans">简体中文</span></p>
+        <h1>Latihan Mandarin</h1>
+        <p>Pilih Pra-HSK atau HSK 1–5. Baca Pinyin, kenali aksara, lalu coba menuliskannya sendiri.</p>
+    </header>
+    <noscript>Aktifkan JavaScript agar latihan dapat berjalan di perangkat ini.</noscript>
+    <section aria-labelledby="hsk-level-title">
+        <h2 id="hsk-level-title">Pilih level</h2>
+        <div class="filters">
+            <label for="hsk-level">Level
+                <select id="hsk-level">
+                    <option value="0">Pra-HSK (HSK 0)</option>
+                    <option value="1">HSK 1</option>
+                    <option value="2">HSK 2</option>
+                    <option value="3">HSK 3</option>
+                    <option value="4">HSK 4</option>
+                    <option value="5">HSK 5</option>
+                </select>
+            </label>
+            <button id="hsk-practice" type="button" class="primary">Mulai latihan</button>
+        </div>
+        <p class="hint">Pra-HSK bukan level resmi. Ini contoh latihan ScanGrade, bukan daftar lengkap atau simulasi ujian resmi HSK.</p>
+        <form id="hsk-exercise" hidden>
+            <h3>Tulis dalam aksara sederhana</h3>
+            <p id="hsk-prompt"></p>
+            <label for="hsk-answer">Jawaban
+                <input id="hsk-answer" lang="zh-Hans" type="text" maxlength="64" autocomplete="off" spellcheck="false">
+            </label>
+            <details>
+                <summary>Gunakan tombol Pinyin</summary>
+                <p class="hint">Masukkan satu suku kata, pilih aksara, lalu ulangi. Bisa juga langsung memakai keyboard Mandarin perangkat.</p>
+                <label for="hsk-syllable">Suku kata (contoh: ni)
+                    <input id="hsk-syllable" lang="zh-Latn" type="text" maxlength="12" autocomplete="off" autocapitalize="none" spellcheck="false">
+                </label>
+                <p id="hsk-key-count" class="hint" role="status"></p>
+                <div id="hsk-candidates" role="group" aria-label="Pilihan aksara"></div>
+                <div class="actions">
+                    <button id="hsk-key-prev" type="button" hidden>Sebelumnya</button>
+                    <button id="hsk-key-more" type="button" hidden>Berikutnya</button>
+                </div>
+            </details>
+            <div class="actions">
+                <button type="submit" class="primary">Periksa jawaban</button>
+                <button id="hsk-reveal" type="button">Lihat aksara</button>
+            </div>
+            <p id="hsk-feedback" role="status"></p>
+        </form>
+    </section>
+    <section aria-labelledby="hsk-reference-title">
+        <details id="hsk-reference">
+            <summary id="hsk-reference-title">Daftar latihan dan pencarian</summary>
+            <label for="hsk-query">Cari aksara, Pinyin, atau arti
+                <input id="hsk-query" type="search" maxlength="100" placeholder="Contoh: nǐ atau halo">
+            </label>
+            <p id="hsk-results" role="status"></p>
+            <ul id="hsk-list"></ul>
+            <div class="actions">
+                <button id="hsk-prev" type="button">Sebelumnya</button>
+                <button id="hsk-more" type="button">Berikutnya</button>
+            </div>
+        </details>
+    </section>
+    <section aria-labelledby="hsk-file-title">
+        <details>
+            <summary id="hsk-file-title">Pakai daftar sekolah (TSV)</summary>
+            <p>File dibaca di perangkat, tidak diunggah. Kolom dipisahkan dengan Tab: <code>level</code>, <code>hanzi</code>, <code>pinyin</code>, <code>meaning</code>. Pilih level 0–5. Maksimal 1 MB atau 5.000 entri.</p>
+            <p><a href="{{ url_for('static', filename='examples/hsk-practice.tsv') }}" download>Unduh contoh TSV</a></p>
+            <label for="hsk-file">Pilih daftar sekolah
+                <input id="hsk-file" type="file" accept=".tsv,.txt,text/tab-separated-values,text/plain">
+            </label>
+            <button id="hsk-reset" type="button">Pakai daftar contoh lagi</button>
+            <p id="hsk-file-status" role="status"></p>
+        </details>
+    </section>
+    <footer><a href="https://www.chinesetest.cn/HSK?lang=en">Silabus resmi HSK 3.0</a> · Latihan ini terpisah dari mode ujian ScanGrade.</footer>
+</article>
+{% endmacro %}
+{% block content %}{{ practice() }}{% endblock %}
+{% block content_noauth %}
+<main>{{ practice() }}</main>
+{% endblock %}
+{% block scripts %}{{ super() }}
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/hsk-practice.js') }}"></script>
+{% endblock %}

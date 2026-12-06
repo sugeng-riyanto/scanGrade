@@ -7,7 +7,7 @@ import uuid
 import time
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, g, render_template, redirect, send_file, current_app
-from app.utils.auth import login_required, get_supabase
+from app.utils.auth import login_required, get_supabase, subscription_write_required
 from app.utils.helpers import row_or_none
 from app.utils.exam_access import (
     exam_sitting_allowed, managed_exam, can_manage_exam,
@@ -231,57 +231,41 @@ def _release_lock(handle, key):
     except Exception:
         pass
 
-def _check_rate_limit(row, server_now, min_interval=5):
-    """May this sync write now? Answered by the row's own last write time.
-
-    This guard has kept state in two wrong places already. It was a dict in the
-    worker's memory — invisible with one process, wrong with the three gevent
-    workers this box runs, where each counted its own clock so the same student
-    could sync three times as often as the limit says. It then became a Redis claim
-    (`rate_limiter.claim`, one atomic ``SET NX EX``) with a per-process dict behind
-    it as the fallback — still two mechanisms for one number, and the fallback was
-    the same defect off the happy path.
-
-    It keeps no state at all now, because it is derived from the only thing that
-    already knows when this paper was last written: ``submissions.updated_at``, read
-    by the very query this endpoint makes anyway to merge into ``answers``. The row
-    lives in the shared database, so every worker reads one number by construction:
-    there is no table to forget and no cache to be unreachable. It also stops a
-    write rather than the read — the write is the part that amplifies, since each
-    one rewrites the JSONB column.
-
-    It **fails open**, in every direction: no row, no stamp, a stamp this code
-    cannot read, or a stamp ahead of this process's clock all mean "allow". A
-    fair-use guard that a cache outage, a schema drift or a clock skew could turn
-    into a refused save would be worse than the writes it exists to trim, and the
-    one clock it compares to is this request's own.
-    """
-    stamp = exam_window.parse_dt((row or {}).get("updated_at"))
-    if stamp is None:
-        return True
-    age = server_now - int(stamp.timestamp())
-    # A stamp in the future is skew, not evidence; only a *past* write inside the
-    # window is what this guard refuses.
-    return not (0 <= age < min_interval)
-
-
-#: Where a sitting's own order lives, inside `answers`. Reserved exactly as
-#: `_device_info`, `_flags` and `_timestamps` are: a paper is marked by question
-#: index, so a key that is not one is ignored everywhere the answers are read.
+# Internal answer metadata. Neither key represents a question or a pupil edit.
 DRAFT_REV_KEY = "_rev"
+DRAFT_SAVED_AT_KEY = "_draft_saved_at"
 
 
-def _stored_revision(row) -> int:
-    """The order the stored answers carry, or 0 when they carry none."""
+def _stored_draft_answers(row) -> dict:
     answers = (row or {}).get("answers")
     if isinstance(answers, str):
         try:
             answers = json.loads(answers)
         except (json.JSONDecodeError, TypeError):
-            answers = None
+            return {}
+    return answers if isinstance(answers, dict) else {}
+
+
+def _check_rate_limit(row, server_now, min_interval=5):
+    """Only successful answer writes restart this per-sitting limit.
+
+    Heartbeats and other status updates also move submissions.updated_at.
+    Instead use a server-only stamp stored atomically with the answers, in the
+    row all workers already read. No new query or schema change. An old draft
+    without this metadata gets one unthrottled write and is stamped from then on.
+    """
+    stamp = exam_window.parse_dt(_stored_draft_answers(row).get(DRAFT_SAVED_AT_KEY))
+    if stamp is None:
+        return True
+    age = server_now - int(stamp.timestamp())
+    return not (0 <= age < min_interval)
+
+
+def _stored_revision(row) -> int:
+    """The order the stored answers carry, or 0 when they carry none."""
     try:
-        return int((answers or {}).get(DRAFT_REV_KEY) or 0)
-    except (TypeError, ValueError, AttributeError):
+        return int(_stored_draft_answers(row).get(DRAFT_REV_KEY) or 0)
+    except (TypeError, ValueError):
         return 0
 
 
@@ -339,7 +323,24 @@ def _violation_outcome(supabase, exam, row, charged, penalty_info) -> dict:
 
     if not row:
         return {"locked": False}
-    if rc.decide(exam, row, charged) != rc.LOCK:
+    decision = rc.decide(exam, row, charged)
+    reason = None
+    if penalty_info.get("auto_submit"):
+        reason = "max_violations"
+    elif decision == rc.LOCK and rc.allowance_spent(exam, row):
+        reason = "resume_limit"
+    if reason and row.get("status") in ("draft", "locked_pending_resume"):
+        from app.services import deadline_service
+
+        exam_id = row["exam_id"]
+        scoring = row_or_none(
+            supabase.table("exams").select(deadline_service.EXAM_COLUMNS)
+            .eq("id", exam_id).maybe_single().execute()
+        )
+        if scoring and deadline_service.finalize_for_retraction(supabase, row, {**scoring, **exam}, reason):
+            return {"locked": False, "auto_submit": False, "redirect": "/student/results?retraction=required"}
+        return {"locked": False, "auto_submit": False}
+    if decision != rc.LOCK:
         return {"locked": False}
     if not rc.lock(supabase, row, exam, violations=charged).get("ok"):
         return {"locked": False}
@@ -435,7 +436,7 @@ def log_violation():
             # is the ladder's total, not another increment.
             try:
                 sub = supabase.table("submissions").select(
-                    "id,status,started_at,resume_limit,resume_count_used,answers"
+                    "id,exam_id,student_id,status,started_at,resume_limit,resume_count_used,answers"
                 ).eq("exam_id", exam_id).eq("student_id", g.user_id).order(
                     "created_at", desc=True).limit(1).execute()
                 if sub.data:
@@ -1162,13 +1163,13 @@ def _get_exam_cached(exam_id, supabase):
 def student_sync_draft():
     """Sync student draft — lightweight MCQ/text every 20s, canvas every 60s."""
     data = request.get_json(silent=True)
-    if not data:
-        return jsonify({"saved": True, "at": int(time.time())})
+    if not isinstance(data, dict):
+        return jsonify({"saved": False, "error": "invalid_draft"}), 400
     exam_id = data.get("exam_id")
     answers = data.get("answers", {})
     is_light = data.get("light", True)
-    if not exam_id:
-        return jsonify({"saved": True, "at": int(time.time())})
+    if not exam_id or not isinstance(answers, dict):
+        return jsonify({"saved": False, "error": "invalid_draft"}), 400
     # The throttle is decided further down, from the row this sync writes — the row
     # read it needs is one the merge below was going to make anyway. See
     # `_check_rate_limit`.
@@ -1194,11 +1195,11 @@ def student_sync_draft():
         allowed, _why = exam_sitting_allowed(_sb, _exam_check or {}, exam_id, g.user_id)
         if not allowed:
             current_app.logger.warning("sync-draft denied: exam %s user %s", exam_id, g.user_id)
-            return jsonify({"saved": True, "at": int(time.time()), "denied": True})
+            return jsonify({"saved": False, "at": int(time.time()), "denied": True})
     lock_key = f"sync:{g.user_id}:{exam_id}"
     rlock = _redis_lock(lock_key)
     if not rlock:
-        return jsonify({"saved": True, "at": int(time.time()), "busy": True})
+        return jsonify({"saved": False, "at": int(time.time()), "busy": True})
     server_now = int(time.time())
     # The stamp this sync writes into the row, from the same instant the next
     # request will be judged against — one clock, not two.
@@ -1209,6 +1210,7 @@ def student_sync_draft():
     stored_rev = None
     try:
         from app.utils.auth import get_supabase
+        from app.services.exam_graph_answers import preserve_page_graphs, sanitize_graph_answers
         supabase = get_supabase()
         # Use cached exam fetch — avoids duplicate queries when many students sync simultaneously
         exam_data = _get_exam_cached(exam_id, supabase)
@@ -1239,14 +1241,14 @@ def student_sync_draft():
             current_app.logger.info(
                 "sync-draft dropped %d out-of-shape answer(s) for exam %s user %s: %s",
                 len(_dropped), exam_id, g.user_id, _dropped[:5])
-        existing = supabase.table("submissions").select("id,status,answers,started_at,updated_at").eq("exam_id", exam_id).eq("student_id", g.user_id).limit(1).execute().data
+        existing = supabase.table("submissions").select("id,status,answers,started_at").eq("exam_id", exam_id).eq("student_id", g.user_id).limit(1).execute().data
         if existing:
             sub = existing[0]
             if sub.get("status") in ("submitted", "graded", "published"):
                 current_app.logger.warning("sync-draft blocked: submission %s already %s", sub["id"], sub.get("status"))
-                return jsonify({"saved": True, "at": int(time.time()), "note": "already_submitted"})
+                return jsonify({"saved": False, "at": int(time.time()), "note": "already_submitted"})
             if not _check_rate_limit(sub, server_now, min_interval=10 if not is_light else 3):
-                return jsonify({"saved": True, "at": server_now, "throttled": True})
+                return jsonify({"saved": False, "at": server_now, "throttled": True})
             # ── The deadline, before anything is written ─────────────────────────
             # The server's clock decides, counted from the *stored* start and the
             # exam's own window — never from what the client claims. Past the
@@ -1281,11 +1283,13 @@ def student_sync_draft():
                                 # the merged map so preserved canvases are saved.
                                 v["pages"] = in_pages
                                 for pk, pdata in ex_pages.items():
-                                    if isinstance(pdata, dict) and "canvas" in pdata:
+                                    if isinstance(pdata, dict) and ("canvas" in pdata or "graph_objects" in pdata):
                                         if pk not in in_pages:
                                             in_pages[pk] = {}
-                                        if "canvas" not in in_pages[pk]:
-                                            in_pages[pk]["canvas"] = pdata["canvas"]
+                                        if isinstance(in_pages[pk], dict):
+                                            if "canvas" not in in_pages[pk] and "canvas" in pdata:
+                                                in_pages[pk]["canvas"] = pdata["canvas"]
+                                            preserve_page_graphs(in_pages[pk], pdata)
                             # Preserve paragraphs from existing if incoming doesn't have them
                             if "paragraphs" not in v and "paragraphs" in merged[k]:
                                 v["paragraphs"] = merged[k]["paragraphs"]
@@ -1306,15 +1310,13 @@ def student_sync_draft():
                                 answers[qk]["pages"][str(pk)]["canvas"] = canvasUrl
                     except Exception:
                         pass
-            # `updated_at` is written here as well as by the database's own trigger
-            # (`supabase/schema.sql`), so the stamp the next sync is judged by keeps
-            # moving even on a box where that trigger is missing. Where it exists it
-            # wins, with the database's `NOW()` — which only makes it more truthful.
             # The order this write leaves behind. The next sync must carry it (or
             # a later one), so an older payload replayed afterwards is refused.
+            answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"))
             stored_rev = _next_revision(sub, incoming_rev)
             if isinstance(answers, dict):
                 answers[DRAFT_REV_KEY] = stored_rev
+                answers[DRAFT_SAVED_AT_KEY] = server_iso
             # No returned row is consumed. In particular, do not download the
             # merged PNG canvases again in the database's write response.
             supabase.table("submissions").update({
@@ -1365,6 +1367,7 @@ def student_sync_draft():
             # reconciliation on later syncs — never the origin.
             started_at_dt = server_iso
             stored_rev = 1
+            answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"))
             if isinstance(answers, dict):
                 answers["_device_info"] = {
                     "user_agent": request.headers.get("User-Agent", ""),
@@ -1372,6 +1375,7 @@ def student_sync_draft():
                     "recorded_at": int(time.time()),
                 }
                 answers[DRAFT_REV_KEY] = stored_rev
+                answers[DRAFT_SAVED_AT_KEY] = server_iso
             supabase.table("submissions").insert({
                 "exam_id": exam_id,
                 "student_id": g.user_id,
@@ -1392,6 +1396,8 @@ def student_sync_draft():
                 server_time_left = _left
     except Exception as e:
         current_app.logger.warning("sync-draft failed for exam %s user %s: %s", exam_id, g.user_id, str(e))
+        return jsonify({"saved": False, "at": server_now, "retryable": True,
+                        "error": "draft_write_failed"}), 503
     finally:
         _release_lock(rlock, lock_key)
     resp = {"saved": True, "at": server_now}
@@ -1403,35 +1409,76 @@ def student_sync_draft():
 
 
 @api_bp.route("/grade/auto-save/<submission_id>", methods=["POST"])
-@login_required
+@subscription_write_required
 @open_year_required("submission_id")
 def grade_auto_save(submission_id):
     """Auto-save teacher's in-progress grading."""
     data = request.get_json()
-    if not data:
-        return jsonify({"error": "No data"}), 400
+    if not isinstance(data, dict) or not isinstance(data.get("teacher_feedback"), dict):
+        return jsonify({"error": "Data koreksi tidak valid."}), 400
     supabase = get_supabase()
     # Verify ownership: submission must belong to an exam the user owns or is in their school
     role = g.get("user_role")
     if role not in ("guru", "admin_sekolah", "super_admin"):
         return jsonify({"error": "Forbidden"}), 403
-    sub_data = supabase.table("submissions").select("id, exam_id").eq("id", submission_id).single().execute().data
+    sub_data = row_or_none(supabase.table("submissions")
+                           .select("id, exam_id, answers, teacher_feedback, status, is_published, penalty, student_id")
+                           .eq("id", submission_id).maybe_single().execute())
     if not sub_data:
         return jsonify({"error": "Submission tidak ditemukan"}), 404
     exam = supabase.table("exams").select("teacher_id, school_id").eq("id", sub_data["exam_id"]).single().execute().data
     if not exam:
         return jsonify({"error": "Exam tidak ditemukan"}), 404
-    if role == "guru" and exam.get("teacher_id") != g.user_id:
+    if not can_manage_exam(g.user_id, role, g.get("user_school_id"), exam):
         return jsonify({"error": "Forbidden"}), 403
-    if role == "admin_sekolah" and str(exam.get("school_id")) != str(g.get("user_school_id")):
-        return jsonify({"error": "Forbidden"}), 403
-    # Save teacher_feedback draft into submission
-    feedback = data.get("teacher_feedback", {})
-    supabase.table("submissions") \
-        .update({"teacher_feedback": feedback}) \
-        .eq("id", submission_id) \
-        .execute()
-    return jsonify({"saved": True, "at": int(time.time())})
+    from app.services import essay_exchange, exam_scoring, grading_assist
+    from app.utils.kv_cache import cache_delete
+
+    prior = sub_data.get("teacher_feedback")
+    revision = data.get("revision")
+    if sub_data.get("is_published") or sub_data["status"] not in ("submitted", "graded", "auto_graded"):
+        return jsonify(error="Simpan otomatis hanya tersedia sebelum hasil diterbitkan."), 409
+    if revision is not None and revision != essay_exchange.grading_revision(prior):
+        return jsonify(error="Koreksi berubah di tab lain. Periksa sebelum memuat ulang."), 409
+    feedback = essay_exchange.preserve_teacher_metadata(sub_data, data["teacher_feedback"])
+    if revision is not None:
+        scores = feedback.get("scores")
+        if not isinstance(scores, dict) or any(
+            type(mark) not in (float, int) or not 0 <= mark <= 100 for mark in scores.values()
+        ):
+            return jsonify(error="Nilai harus antara 0 dan 100 persen."), 422
+        loaded = exam_scoring.load_parts(supabase, sub_data["exam_id"])
+        if not loaded:
+            return jsonify(error="Skema nilai tidak tersedia; draf belum disimpan."), 503
+        _, parts = loaded
+        final, objective = exam_scoring.rescore({**sub_data, "teacher_feedback": feedback}, parts=parts)
+        changes = {"teacher_feedback": feedback, "final_score": final, "score": objective}
+    else:
+        # A tab from before this release still sends the old draft-only payload.
+        changes = {"teacher_feedback": feedback}
+    update = (supabase.table("submissions").update(changes)
+              .eq("id", submission_id).eq("status", sub_data["status"]))
+    update = (update.is_("penalty", "null") if sub_data.get("penalty") is None
+              else update.eq("penalty", sub_data["penalty"]))
+    update = (update.is_("is_published", "null") if sub_data.get("is_published") is None
+              else update.eq("is_published", sub_data["is_published"]))
+    update = (update.is_("teacher_feedback", "null") if prior is None
+              else update.eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
+    if not update.execute().data:
+        return jsonify(error="Koreksi berubah di tab lain. Periksa sebelum memuat ulang."), 409
+    if revision is not None:
+        if sub_data.get("student_id"):
+            cache_delete(f"dash:{sub_data['student_id']}")
+        old_scores = essay_exchange.mapping(essay_exchange.mapping(prior).get("scores"))
+        new_scores = feedback.get("scores", {})
+        for key in old_scores.keys() | new_scores.keys():
+            if old_scores.get(key) != new_scores.get(key):
+                try:
+                    grading_assist.record_score_change(
+                        supabase, submission_id, key, g.user_id, old_scores.get(key), new_scores.get(key))
+                except Exception:
+                    logger.exception("Could not audit autosaved grade")
+    return jsonify(saved=True, at=int(time.time()), revision=essay_exchange.grading_revision(feedback))
 
 
 @api_bp.route("/grade/batch", methods=["POST"])
@@ -2684,24 +2731,89 @@ def ai_suggestion_batch(batch_id):
 # PENGUMUMAN (Broadcast Notifications)
 # ═══════════════════════════════════════════════════════════
 
+def _announcement_recipient(announcement):
+    """Match the current user's role and audience scope."""
+    if announcement["target_role"] != g.get("user_role"):
+        return False
+    school_id = announcement.get("school_id")
+    if school_id is None:
+        if announcement.get("sender_role") != "super_admin":
+            return False
+    elif school_id != g.get("user_school_id"):
+        return False
+    class_id = announcement.get("class_id")
+    if class_id and class_id != g.get("user_class_id"):
+        return False
+    specific = announcement.get("specific_recipients")
+    return specific is None or g.user_id in specific
+
+
+def _announcement_manager(announcement):
+    return announcement["sender_id"] == g.user_id or g.get("user_role") == "super_admin"
+
+
+def _announcement_active(announcement):
+    expires = announcement.get("expires_at")
+    if announcement.get("is_archived"):
+        return False
+    if not expires:
+        return True
+    deadline = datetime.fromisoformat(expires)
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    return deadline > datetime.now(timezone.utc)
+
+
+def _announcement_pages(query):
+    page_size = 200
+    offset = 0
+    while True:
+        rows = query.limit(page_size).offset(offset).execute().data or []
+        yield from rows
+        if len(rows) < page_size:
+            return
+        offset += page_size
+
+
+def _announcement_inbox(supabase, columns, *, include_managed=False):
+    query = supabase.table("pengumuman").select(columns).is_("is_archived", "false")
+    role = g.get("user_role")
+    if include_managed and role == "super_admin":
+        return query
+    school_id = g.get("user_school_id")
+    global_scope = "and(school_id.is.null,sender_role.eq.super_admin)"
+    scope = f"or(school_id.eq.{school_id},{global_scope})" if school_id else global_scope
+    if include_managed:
+        return query.or_(f"and(target_role.eq.{role},{scope}),sender_id.eq.{g.user_id}")
+    return query.eq("target_role", role).or_(scope)
+
+
+def _announcement_read_ids(supabase):
+    query = supabase.table("pengumuman_read").select("pengumuman_id").eq("reader_id", g.user_id)
+    return {row["pengumuman_id"] for row in _announcement_pages(query.order("pengumuman_id"))}
+
+
+_ANNOUNCEMENT_SCOPE = "id,sender_id,sender_role,target_role,school_id,class_id,specific_recipients,is_archived,expires_at"
+
+
 @api_bp.route("/pengumuman/unread-count", methods=["GET"])
 @login_required
 def api_pengumuman_unread_count():
-    """Get unread pengumuman count for current user."""
+    """Count unread announcements addressed to this user."""
     supabase = get_supabase()
     try:
-        result = supabase.rpc("get_unread_pengumuman_count", {"user_id": g.user_id}).execute()
-        return jsonify({"unread_count": result.data or 0})
+        read_ids = _announcement_read_ids(supabase)
+        query = _announcement_inbox(supabase, _ANNOUNCEMENT_SCOPE).order("id")
+        unread = sum(
+            announcement["id"] not in read_ids
+            and _announcement_active(announcement)
+            and _announcement_recipient(announcement)
+            for announcement in _announcement_pages(query)
+        )
+        return jsonify({"unread_count": unread})
     except Exception:
-        try:
-            res = supabase.table("pengumuman_read").select("pengumuman_id", count="exact").eq("reader_id", g.user_id).execute()
-            read_ids = set(r["pengumuman_id"] for r in (res.data or []))
-            role = g.get("user_role")
-            all_p = supabase.table("pengumuman").select("id").eq("target_role", role).is_("is_archived", "false").execute().data or []
-            unread = sum(1 for p in all_p if p["id"] not in read_ids)
-            return jsonify({"unread_count": unread})
-        except Exception:
-            return jsonify({"unread_count": 0})
+        current_app.logger.exception("Could not count unread announcements")
+        return jsonify({"error": "Could not load announcements"}), 503
 
 
 @api_bp.route("/pengumuman", methods=["POST"])
@@ -2735,9 +2847,7 @@ def api_create_pengumuman():
         return jsonify({"error": f"Anda tidak bisa mengirim pengumuman ke {target_role}"}), 403
     if role in ("admin_sekolah", "guru"):
         school_id = g.get("user_school_id")
-        # Without a school this row would be written with school_id NULL, which no
-        # reader's school filter matches -- silently invisible rather than a leak.
-        # Say so instead of pretending it was sent.
+        # Global delivery is reserved for Super Admin.
         if not school_id:
             return jsonify({"error": "Akun Anda belum terhubung ke sekolah, pengumuman tidak bisa dikirim"}), 400
 
@@ -2779,74 +2889,38 @@ def api_create_pengumuman():
 def api_list_pengumuman():
     """List pengumuman for current user."""
     supabase = get_supabase()
-    role = g.get("user_role")
-    uid = g.user_id
-    limit = min(int(request.args.get("limit", 20)), 100)
-    offset = int(request.args.get("offset", 0))
+    limit = max(1, min(request.args.get("limit", 20, type=int), 100))
+    offset = max(0, request.args.get("offset", 0, type=int))
     unread_only = request.args.get("unread_only", "false") == "true"
 
+    if request.args.get("archived") == "true":
+        query = (supabase.table("pengumuman").select("*").eq("sender_id", g.user_id)
+                 .eq("is_archived", True).order("created_at", desc=True).order("id"))
+        rows = query.offset(offset).limit(limit).execute().data or []
+        return jsonify([{**row, "is_read": True} for row in rows])
+
     try:
-        school_id = g.get("user_school_id")
-
-        # Super admin sees ALL pengumuman; others see targeted at their role OR sent by them
-        if role == "super_admin":
-            query = supabase.table("pengumuman").select("*").is_("is_archived", "false")
-        else:
-            query = supabase.table("pengumuman").select("*").is_("is_archived", "false").or_("target_role.eq." + role + ",sender_id.eq." + uid)
-
-        # School scope filter (skip for super_admin).
-        #
-        # This used to probe the column and fall back to `.eq("school_id", 1)`,
-        # the single value a legacy INT column accepted. Two ways that leaked
-        # across tenants: the fallback matched *every* school's announcement, and
-        # it also misfired on a correct empty result (`if not probe` is True when
-        # a school simply has no announcements yet). Migration 024 retyped the
-        # column to uuid, so the scope is applied directly and unconditionally.
-        if school_id and role != "super_admin":
-            query = query.eq("school_id", school_id)
-
-        data = query.order("created_at", desc=True).limit(limit).offset(offset).execute().data or []
-    except Exception as e:
-        # Swallowing this silently made a transient database error look exactly
-        # like "this school has no announcements" -- and it hid a real one while
-        # this very fix was being verified. Still fails soft (announcements are
-        # not worth a 500), but no longer invisibly.
-        # Read the school from `g`, not the local: the exception may have been
-        # raised before `school_id` was assigned, and this handler must not be
-        # the thing that turns a soft failure into a 500.
-        current_app.logger.warning("pengumuman list failed for school=%s: %s",
-                                   g.get("user_school_id"), e)
-        data = []
-
-    read_ids = set()
-    try:
-        pr = supabase.table("pengumuman_read").select("pengumuman_id").eq("reader_id", uid).execute().data or []
-        read_ids = set(r["pengumuman_id"] for r in pr)
+        read_ids = _announcement_read_ids(supabase)
+        query = _announcement_inbox(supabase, "*", include_managed=not unread_only)
+        result = []
+        for announcement in _announcement_pages(query.order("created_at", desc=True).order("id")):
+            addressed = _announcement_active(announcement) and _announcement_recipient(announcement)
+            unread = addressed and announcement["id"] not in read_ids
+            if unread_only:
+                if not unread:
+                    continue
+            elif not addressed and not _announcement_manager(announcement):
+                continue
+            if offset:
+                offset -= 1
+                continue
+            result.append({**announcement, "is_read": not unread})
+            if len(result) == limit:
+                break
+        return jsonify(result)
     except Exception:
-        pass
-
-    # Filter by specific_recipients if column exists & populated
-    try:
-        data = [p for p in data if p.get("specific_recipients") is None or uid in p["specific_recipients"]]
-    except Exception:
-        pass
-
-    result = []
-    for p in data:
-        if unread_only and p["id"] in read_ids:
-            continue
-        try:
-            rc = supabase.table("pengumuman_read").select("id", count="exact").eq("pengumuman_id", p["id"]).execute()
-            read_by_count = rc.count or 0
-        except Exception:
-            read_by_count = 0
-        result.append({
-            **p,
-            "is_read": p["id"] in read_ids,
-            "read_by_count": read_by_count,
-        })
-
-    return jsonify(result)
+        current_app.logger.exception("Could not load announcements")
+        return jsonify({"error": "Could not load announcements"}), 503
 
 
 @api_bp.route("/pengumuman/classes", methods=["GET"])
@@ -2896,25 +2970,16 @@ def api_get_pengumuman(pengumuman_id):
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
     try:
-        p = supabase.table("pengumuman").select("*").eq("id", pengumuman_id).single().execute().data
-        if not p:
+        p = row_or_none(supabase.table("pengumuman").select("*").eq("id", pengumuman_id).maybe_single().execute())
+        if not p or p.get("is_archived"):
             return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
-        # Check access
-        role = g.get("user_role")
-        if p["target_role"] != role and p["sender_id"] != g.user_id and role != "super_admin":
+        addressed = _announcement_active(p) and _announcement_recipient(p)
+        if not addressed and not _announcement_manager(p):
             return jsonify({"error": "Tidak berhak mengakses"}), 403
-        readers = supabase.table("pengumuman_read").select("reader_id, read_at").eq("pengumuman_id", pengumuman_id).execute().data or []
-        reader_ids = [r["reader_id"] for r in readers]
-        enriched = []
-        if reader_ids:
-            profs = supabase.table("profiles").select("id, full_name").in_("id", reader_ids).execute().data or []
-            prof_map = {pr["id"]: pr["full_name"] for pr in profs}
-            for r in readers:
-                enriched.append({"id": r["reader_id"], "full_name": prof_map.get(r["reader_id"], r["reader_id"][:8]), "read_at": r["read_at"]})
-        is_read = any(r["reader_id"] == g.user_id for r in readers)
-        return jsonify({**p, "is_read": is_read, "read_by_count": len(enriched), "readers": enriched})
-    except Exception as e:
-        return jsonify({"error": str(e)[:100]}), 500
+        return jsonify({**p, "is_read": not addressed or pengumuman_id in _announcement_read_ids(supabase)})
+    except Exception:
+        current_app.logger.exception("Could not load announcement")
+        return jsonify({"error": "Could not load announcement"}), 503
 
 
 @api_bp.route("/pengumuman/<uuid:pengumuman_id>/read-status", methods=["GET"])
@@ -2924,39 +2989,26 @@ def api_pengumuman_read_status(pengumuman_id):
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
     try:
-        p = supabase.table("pengumuman").select("*").eq("id", pengumuman_id).single().execute().data
-        if not p:
+        p = row_or_none(supabase.table("pengumuman").select(_ANNOUNCEMENT_SCOPE)
+                        .eq("id", pengumuman_id).maybe_single().execute())
+        if not p or p.get("is_archived"):
             return jsonify({"error": "Not found"}), 404
-        if p["sender_id"] != g.user_id and g.get("user_role") != "super_admin":
+        if not _announcement_manager(p):
             return jsonify({"error": "Forbidden"}), 403
 
-        # Get all readers
-        reads = supabase.table("pengumuman_read").select("reader_id, read_at").eq("pengumuman_id", pengumuman_id).execute().data or []
-        read_ids = set(r["reader_id"] for r in reads)
+        read_query = supabase.table("pengumuman_read").select("reader_id, read_at").eq("pengumuman_id", pengumuman_id)
+        reads = _announcement_pages(read_query.order("reader_id"))
 
-        # Get target recipients: either all profiles matching target_role (within school)
-        # or specific_recipients if set
-        target_role = p.get("target_role")
-        school_id = p.get("school_id")
+        target_query = supabase.table("profiles").select("id, full_name").eq("role", p["target_role"])
+        if p.get("school_id"):
+            target_query = target_query.eq("school_id", p["school_id"])
+        elif p.get("sender_role") != "super_admin":
+            return jsonify({"error": "Announcement has no valid school scope"}), 422
+        if p.get("class_id"):
+            target_query = target_query.eq("class_id", p["class_id"])
         specific = p.get("specific_recipients")
-        if specific and isinstance(specific, list) and len(specific) > 0:
-            target_query = supabase.table("profiles").select("id, full_name").in_("id", specific)
-        else:
-            target_query = supabase.table("profiles").select("id, full_name").eq("role", target_role)
-            if school_id:
-                # Was a try/except falling back to the legacy `school_id = 1`, which
-                # would list every school's users as this announcement's audience.
-                # The column is uuid since migration 024, so scope it directly.
-                target_query = target_query.eq("school_id", school_id)
-        all_targets = target_query.execute().data or []
-
-        seen = set()
-        enriched_targets = []
-        for t in all_targets:
-            if t["id"] in seen:
-                continue
-            seen.add(t["id"])
-            enriched_targets.append(t)
+        targets = _announcement_pages(target_query.order("full_name").order("id"))
+        enriched_targets = [target for target in targets if specific is None or target["id"] in specific]
 
         read_users = []
         unread_users = []
@@ -2991,12 +3043,11 @@ def api_update_pengumuman(pengumuman_id):
     """Edit pengumuman (title, content, expires_at)."""
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
-    role = g.get("user_role")
     try:
         p = supabase.table("pengumuman").select("id, sender_id").eq("id", pengumuman_id).single().execute().data
         if not p:
             return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
-        if p["sender_id"] != g.user_id and role != "super_admin":
+        if p["sender_id"] != g.user_id:
             return jsonify({"error": "Tidak berhak mengedit"}), 403
         data = {k: request.json[k] for k in ("title", "content", "expires_at") if k in request.json}
         if not data:
@@ -3013,18 +3064,29 @@ def api_delete_pengumuman(pengumuman_id):
     """Soft-delete pengumuman."""
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
-    role = g.get("user_role")
     try:
         p = supabase.table("pengumuman").select("id, sender_id").eq("id", pengumuman_id).single().execute().data
         if not p:
             return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
-        if p["sender_id"] != g.user_id and role != "super_admin":
+        if p["sender_id"] != g.user_id:
             return jsonify({"error": "Tidak berhak menghapus"}), 403
         supabase.table("pengumuman").update({"is_archived": True}).eq("id", pengumuman_id).execute()
-        supabase.table("pengumuman_read").delete().eq("pengumuman_id", pengumuman_id).execute()
         return jsonify({"success": True}), 200
     except Exception as e:
         return jsonify({"error": str(e)[:100]}), 500
+
+
+@api_bp.route("/pengumuman/<uuid:pengumuman_id>/restore", methods=["POST"])
+@login_required
+def api_restore_pengumuman(pengumuman_id):
+    restored = (
+        get_supabase().table("pengumuman").update({"is_archived": False})
+        .eq("id", str(pengumuman_id)).eq("sender_id", g.user_id).eq("is_archived", True)
+        .execute().data
+    )
+    if not restored:
+        return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
+    return jsonify({"success": True})
 
 
 @api_bp.route("/pengumuman/<uuid:pengumuman_id>/mark-read", methods=["POST"])
@@ -3034,21 +3096,20 @@ def api_mark_read_pengumuman(pengumuman_id):
     supabase = get_supabase()
     pengumuman_id = str(pengumuman_id)
     try:
-        supabase.table("pengumuman_read").insert({
+        p = row_or_none(supabase.table("pengumuman").select(_ANNOUNCEMENT_SCOPE)
+                        .eq("id", pengumuman_id).maybe_single().execute())
+        if not p or not _announcement_active(p):
+            return jsonify({"error": "Pengumuman tidak ditemukan"}), 404
+        if not _announcement_recipient(p):
+            return jsonify({"error": "Tidak berhak mengakses"}), 403
+        supabase.table("pengumuman_read").upsert({
             "pengumuman_id": pengumuman_id,
             "reader_id": g.user_id,
-        }, on_conflict=["pengumuman_id", "reader_id"], ignore_duplicates=True).execute()
+        }, on_conflict="pengumuman_id,reader_id", ignore_duplicates=True).execute()
         return jsonify({"success": True})
     except Exception:
-        try:
-            existing = supabase.table("pengumuman_read").select("id").eq("pengumuman_id", pengumuman_id).eq("reader_id", g.user_id).execute().data
-            if not existing:
-                supabase.table("pengumuman_read").insert({
-                    "pengumuman_id": pengumuman_id, "reader_id": g.user_id
-                }).execute()
-            return jsonify({"success": True})
-        except Exception as e:
-            return jsonify({"error": str(e)[:100]}), 500
+        current_app.logger.exception("Could not record announcement read")
+        return jsonify({"error": "Could not record announcement read"}), 503
 
 
 # ═══════════════════════════════════════════════════════════
@@ -3313,6 +3374,9 @@ def api_list_pesan(percakapan_id):
             pd = supabase.table("profiles").select("id, full_name").in_("id", list(sender_ids)).execute().data or []
             profs = {p["id"]: p["full_name"] for p in pd}
         for m in msgs:
+            if m.get("is_deleted"):
+                m["content"] = ""
+                m["media_urls"] = []
             m["sender_name"] = profs.get(m["sender_id"], m["sender_id"][:8])
         return jsonify({"pesan": msgs})
     except Exception as e:
@@ -3368,18 +3432,30 @@ def api_delete_pesan(pesan_id):
     supabase = get_supabase()
     pesan_id = str(pesan_id)
     uid = g.user_id
-    role = g.get("user_role")
     try:
         m = supabase.table("pesan").select("id, sender_id").eq("id", pesan_id).single().execute().data
         if not m:
             return jsonify({"error": "Pesan tidak ditemukan"}), 404
-        if m["sender_id"] != uid and role != "super_admin":
+        if m["sender_id"] != uid:
             return jsonify({"error": "Tidak berhak menghapus"}), 403
         now = datetime.now(timezone.utc).isoformat()
         supabase.table("pesan").update({"is_deleted": True, "deleted_at": now}).eq("id", pesan_id).execute()
         return jsonify({"success": True}), 200
     except Exception as e:
         return jsonify({"error": str(e)[:100]}), 500
+
+
+@api_bp.route("/pesan/<uuid:pesan_id>/restore", methods=["POST"])
+@login_required
+def api_restore_pesan(pesan_id):
+    restored = (
+        get_supabase().table("pesan").update({"is_deleted": False, "deleted_at": None})
+        .eq("id", str(pesan_id)).eq("sender_id", g.user_id).eq("is_deleted", True)
+        .execute().data
+    )
+    if not restored:
+        return jsonify({"error": "Pesan tidak ditemukan"}), 404
+    return jsonify({"success": True})
 
 
 # ═══════════════════════════════════════════════════════════

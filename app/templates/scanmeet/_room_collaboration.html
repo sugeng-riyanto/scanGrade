@@ -1,0 +1,43 @@
+<aside class="sm-room-side card" data-sm-collab
+  data-feed="{{ url_for('scanmeet.rooms.activity', room_id=room.id) }}"
+  data-message="{{ url_for('scanmeet.rooms.send_room_message', room_id=room.id) }}"
+  data-upload="{{ url_for('scanmeet.rooms.upload_room_file', room_id=room.id) }}"
+  data-max-bytes="{{ upload_limit }}">
+  <input type="hidden" data-sm-collab-csrf value="{{ csrf_token() }}">
+  <header class="sm-room-side-header">
+    <h2 x-text="t('Ruang kolaborasi','Room collaboration')"></h2>
+    <p x-text="t('Khusus peserta yang diterima. Chat dan file dihapus saat rapat berakhir.','Admitted participants only. Chat and files are cleared when the meeting ends.')"></p>
+  </header>
+  <details class="sm-room-pane" data-sm-chat id="sm-chat-panel">
+    <summary><span x-text="t('Chat rapat','Meeting chat')"></span></summary>
+    <div class="sm-room-pane-body">
+      <p data-sm-empty-chat x-text="t('Belum ada pesan.','No messages yet.')"></p>
+      <ol class="sm-room-chat-list" data-sm-message-list role="log" aria-live="polite" aria-relevant="additions"></ol>
+      <form data-sm-chat-form>
+        <label><span x-text="t('Tulis pesan','Write a message')"></span>
+          <textarea rows="2" maxlength="1200" required data-sm-chat-text dir="auto"></textarea>
+        </label>
+        <button type="submit" class="sm-room-action" x-text="t('Kirim pesan','Send message')"></button>
+      </form>
+    </div>
+  </details>
+  <details class="sm-room-pane" data-sm-files id="sm-files-panel">
+    <summary><span x-text="t('File rapat','Meeting files')"></span></summary>
+    <div class="sm-room-pane-body">
+      <p data-sm-empty-files x-text="t('Belum ada file.','No shared files yet.')"></p>
+      <ul class="sm-room-file-list" data-sm-file-list></ul>
+      {% if role in ['host','cohost'] %}
+      <form data-sm-file-form>
+        <label><span x-text="t('Pilih PDF, PNG, atau JPG','Choose PDF, PNG, or JPG')"></span>
+          <input type="file" required data-sm-file accept=".pdf,.png,.jpg,.jpeg">
+        </label>
+        <p x-text="t('Maks. 4 MB per file. Bagikan hanya materi yang tepercaya.','Up to 4 MB per file. Share only trusted materials.')"></p>
+        <button type="submit" class="sm-room-action" x-text="t('Unggah file','Upload file')"></button>
+      </form>
+      {% else %}
+      <p x-text="t('Host dan co-host dapat mengunggah materi.','Hosts and co-hosts can upload materials.')"></p>
+      {% endif %}
+    </div>
+  </details>
+  <p class="sm-room-feedback" role="status" data-sm-collab-status></p>
+</aside>

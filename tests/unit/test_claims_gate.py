@@ -387,79 +387,11 @@ class TestTheQuietProbeRendersAPage:
 # ── 5. the deploy and the installer have to actually use it ──────────────────
 
 class TestTheDeployUsesIt:
-    def test_the_deploy_invokes_the_gate(self):
+    def test_deploy_requires_signed_capacity_instead_of_launching_a_load_test(self):
         body = DEPLOY.read_text(encoding="utf-8")
-        assert "deploy/claims_gate.py" in body, (
-            "scangrade-deploy.sh no longer runs the claims gate — the landing page's "
-            "numbers would go back to being unverifiable."
-        )
-
-    def test_it_runs_after_the_reload(self):
-        """Measuring before the reload would measure the release being replaced.
-
-        The anchor is the reload *call* on its own line, not `reload_app` followed
-        by a particular next line: the forward path reloads gunicorn and then does
-        other things (restarting the Celery worker, sleeping), and pinning the
-        exact next line made this test fail on a change that left the ordering it
-        protects untouched. It also has to be the call and not the definition —
-        `reload_app() {` sits above the claims gate, so a bare `index()` would
-        pass even with the call deleted.
-        """
-        body = DEPLOY.read_text(encoding="utf-8")
-        reload_call = body.index("\nreload_app\n")
-        assert reload_call < body.index("deploy/claims_gate.py"), (
-            "the claims gate runs before the app is reloaded, so it would measure the "
-            "previous release and pass a new one it never looked at."
-        )
-
-    def test_a_cannot_measure_is_never_a_rollback(self):
-        """Exit 2 is "the box was in the way", and it still keeps the release.
-
-        The slice ends at the `4)` arm on purpose: the two answers are adjacent in
-        the case statement and mean opposite things, which is the whole point of
-        splitting them. See `test_not_armed_does_roll_back` for the other half.
-        """
-        body = DEPLOY.read_text(encoding="utf-8")
-        block = body[body.index("CLAIMS_CONF=\"/etc/scangrade-claims.conf\""):]
-        block = block[:block.index("\nif [ \"$HEALTHY\" = \"1\" ]")]
-        cannot = block[block.index("    2)"):block.index("    4)")]
-        assert "HEALTHY=0" not in cannot, (
-            "a gate that could not measure is treated as a failed release. An absent "
-            "measurement is not evidence of a bad release, and this would roll back "
-            "good code whenever the roster or the network was missing."
-        )
-
-    def test_not_armed_does_roll_back(self):
-        """Exit 4 is the different answer: this release was never measured.
-
-        It used to be exit 2 — the same arm as the busy box above — and the effect
-        was that a box with no roster deployed every commit while re-measuring
-        nothing, with one journal line as the only trace.
-        """
-        body = DEPLOY.read_text(encoding="utf-8")
-        block = body[body.index("CLAIMS_CONF=\"/etc/scangrade-claims.conf\""):]
-        block = block[:block.index("\nif [ \"$HEALTHY\" = \"1\" ]")]
-        not_armed = block[block.index("    4)"):block.index("    *)")]
-        assert "HEALTHY=0" in not_armed, (
-            "a release that could not be measured at all is kept, so an unarmed box "
-            "ships code the claims gate never looked at"
-        )
-        assert "not armed" in not_armed.lower()
-
-    def test_a_confirmed_divergence_goes_through_the_shared_rollback(self):
-        body = DEPLOY.read_text(encoding="utf-8")
-        block = body[body.index("CLAIMS_CONF=\"/etc/scangrade-claims.conf\""):]
-        block = block[:block.index("\nif [ \"$HEALTHY\" = \"1\" ]")]
-        diverged = block[block.index("    *)"):]
-        assert "HEALTHY=0" in diverged, (
-            "the claims gate does not use the shared rollback path. Resetting the "
-            "checkout without reloading leaves the rejected release serving and the "
-            "next tick failing the same way forever."
-        )
-        assert "CLAIMS_ENFORCE" in diverged, (
-            "the claims gate rolls back unconditionally — there is no way to keep a "
-            "release while the published numbers are being corrected."
-        )
+        assert "deploy/claims_gate.py" not in body
+        assert "PREFLIGHT_GATE=isolated_evidence_refused" in body
+        assert body.index("PREFLIGHT_GATE=isolated_evidence_refused") < body.index("merge --ff-only --quiet")
 
 
 class TestCheckMode:

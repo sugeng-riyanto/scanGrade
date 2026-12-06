@@ -223,8 +223,15 @@ class TestTheGraph:
     def test_the_keypad_has_the_cambridge_functions(self):
         text = page_text()
         for key in ("sin", "cos", "tan", "asin", "acos", "atan", "log", "ln",
-                    "nCr", "nPr", "sqrt", "cbrt", "abs"):
+                    "sqrt", "cbrt", "abs"):
             assert "calcSciFunc('%s')" % key in text, key
+        for key in ("nPr", "nCr"):
+            assert "calcPermutation('%s')" % key in text
+        assert "startFloatingDrag('calc', $event)" in text
+        panel = text.split("<!-- Scientific calculator:", 1)[1].split("<!-- Graphing calculator.", 1)[0]
+        assert "antiCheat.allow_calculator" in panel
+        assert "casio" not in panel.lower()
+        assert "<mfrac>" in panel and "calcToggleFraction()" in panel
         for literal in ("calcInsert('10^')", "calcInsert('e^')", "calcInsert('^2')",
                         "calcInsert('!')", "calcInsert('%')", "calcConstant('ans')"):
             assert literal in text, literal
@@ -286,6 +293,21 @@ class TestTheCalculatorEvaluates:
                                       "√(16)", "∛(27)", "10^2", "e^0", "50%", "3^2"])
         assert values == pytest.approx([2, 1, 120, 10, 20, 4, 3, 100, 1, 0.5, 9])
 
+    def test_scientific_numbers_and_domains(self, api):
+        assert self.run_cases(api, ["1e-7×5", "1.2.3", "tan(90)", "999999999!"]) == [5e-7, None, None, None]
+
+    def test_fraction_is_exact_not_decimal_guess(self):
+        source = method_source(page_text(), "calcRational")
+        script = "const calc={" + source + "}; console.log(JSON.stringify([calc.calcRational('1/3+1/6'),calc.calcRational('0.1÷0.3'),calc.calcRational('sqrt(3)/2'),calc.calcRational('1/0')]));"
+        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=10, check=True)
+        assert json.loads(proc.stdout) == [["1", "2"], ["1", "3"], None, None]
+
+    def test_surd_is_exact_and_rationalizes_the_denominator(self):
+        source = method_source(page_text(), "calcExactSurd")
+        script = "const c={" + source + "}; console.log(JSON.stringify([c.calcExactSurd('2sqrt(3)/3+6/(3sqrt(3))'),c.calcExactSurd('sqrt(12)'),c.calcExactSurd('sqrt(3)+sqrt(2)')]));"
+        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=10, check=True)
+        assert json.loads(proc.stdout) == [["4","3","3"],["2","1","3"],None]
+
     def test_ans_is_the_last_answer(self, api):
         text = page_text()
         script = (
@@ -312,3 +334,127 @@ class TestTheCalculatorEvaluates:
         assert values[2] == pytest.approx(5)
         assert values[3] is None
         assert values[4] is None
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_graph_placement_marks_canvas_dirty_and_waits_for_server_ack():
+    methods = ",\n".join(method_source(page_text(), name) for name in (
+        "graphObjects", "graphPaperActive", "graphHistory", "commitGraph", "selectGraph",
+        "placeGraphAnswer", "graphAnswerStatus",
+    ))
+    script = """
+    const assert = require('node:assert/strict');
+    Object.defineProperty(globalThis, 'navigator', {value: {onLine: true}});
+    const calls = [];
+    const canvas = {width: 800, height: 1000};
+    globalThis.window = {SGGraphObjects: {
+        MAX_PER_PAGE: 3, MAX_PER_ATTEMPT: 8,
+        rect(o) { return {...o, x: Math.min(o.x, 1 - o.w), y: Math.min(o.y, 1 - o.h)}; },
+        flatten(ink, objects) {
+            assert.equal(ink, canvas);
+            assert.equal(objects[0].x + objects[0].w, 1);
+            assert.equal(objects[0].y + objects[0].h, 1);
+            return 'data:image/png;base64,graph';
+        },
+        record(history, before) { history.undo.push(before); return true; },
+    }};
+    const paper = {
+        currentQ: 0, isEssayCurrent: true, page: 2, graphLayers: {}, graphComposite: {},
+        graphHistories: {}, canvasRestoring: {}, canvasDirty: {}, hasDrawn: {}, answered: {},
+        textBoxes: {}, answersText: {}, canvasDraw: {0: {el: canvas}}, _draftRetryTimer: null,
+        pendingGraph: {question: 0, page: 2, source: {width: 600, height: 400, src: 'jpeg'}},
+        markDirty() { this.dirty = true; }, _saveCurrentPage() {},
+        setSyncLabel() {}, saveToLocal() { calls.push('local'); }, syncToServer() { calls.push('server'); },
+    """ + methods + """
+    };
+    assert.equal(paper.placeGraphAnswer(1, {x: 790, y: 990}, canvas), false);
+    assert.equal(paper.placeGraphAnswer(0, {x: 790, y: 990}, canvas), true);
+    assert.equal(paper.canvasDirty[0][1], true);
+    assert.equal(paper.graphComposite[0][1], 'data:image/png;base64,graph');
+    assert.equal(paper.graphHistories[0][1].undo.length, 1);
+    assert.deepEqual(calls, ['local', 'server']);
+    assert.equal(paper.graphAnswerStatus(0), 'pending');
+    paper.dirty = false;
+    paper.syncStatus = 'synced';
+    assert.equal(paper.graphAnswerStatus(0), 'saved');
+    """
+    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_deferred_graph_and_mcq_retry_without_claiming_a_save():
+    page = page_text()
+    assert "this._retryDeferredDraft(data)" in method_source(page, "syncToServer")
+    assert "this._retryDeferredDraft(d)" in method_source(page, "syncCanvasToServer")
+    methods = ",\n".join(method_source(page, name) for name in (
+        "_retryDeferredDraft", "draftAccepted", "graphObjects", "graphAnswerStatus",
+    ))
+    script = """
+    const assert = require('node:assert/strict');
+    const connection = {onLine: true};
+    Object.defineProperty(globalThis, 'navigator', {value: connection});
+    const timers = [];
+    globalThis.setTimeout = (fn, delay) => {
+        assert.ok(delay >= 4100 && delay <= 5300);
+        timers.push(fn);
+        return timers.length;
+    };
+    const reply = {saved: false, throttled: true};
+    const paper = {
+        page: 2, dirty: true, syncStatus: 'saving', _draftRetryTimer: null, _draftRetryCount: 0,
+        graphLayers: {0: {1: [{id: 'g'}]}}, canvasDirty: {0: {1: true}}, writes: 0,
+        syncToServer() { this.writes++; },
+    """ + methods + """
+    };
+    assert.equal(paper.draftAccepted({ok: true}, reply), false);
+    paper._retryDeferredDraft({saved: true, rev: 1});
+    assert.equal(timers.length, 0);
+    paper._retryDeferredDraft(reply);
+    paper._retryDeferredDraft(reply);
+    assert.equal(timers.length, 1);
+    assert.equal(paper.graphAnswerStatus(0), 'pending');
+    timers.shift()();
+    assert.equal(paper.writes, 1);
+    paper._retryDeferredDraft(reply);
+    timers.shift()();
+    assert.equal(paper.writes, 2);
+    paper._retryDeferredDraft(reply);
+    assert.equal(timers.length, 0);
+    paper._draftRetryCount = 0;
+    paper.dirty = false;
+    paper._retryDeferredDraft(reply);
+    paper.canvasDirty = {};
+    timers.shift()();
+    assert.equal(paper.writes, 2);
+    paper.canvasDirty = {0: {1: true}};
+    paper._retryDeferredDraft(reply);
+    connection.onLine = false;
+    timers.shift()();
+    assert.equal(paper.writes, 2);
+    connection.onLine = true;
+    paper._retryDeferredDraft(reply);
+    paper.locked = true;
+    timers.shift()();
+    assert.equal(paper.writes, 2);
+    paper.locked = false;
+    // A normal MCQ has no inserted graph and no dirty canvas whatsoever.
+    paper.graphLayers = {};
+    paper.dirty = true;
+    paper.canvasDirty = {};
+    paper._retryDeferredDraft({saved: false, busy: true});
+    assert.equal(timers.length, 1);
+    timers.shift()();
+    assert.equal(paper.writes, 3);
+    """
+    result = subprocess.run(["node", "-e", script], capture_output=True, encoding="utf-8", timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node.js not installed")
+def test_editable_graph_canvas_object_lifecycle():
+    if subprocess.run(["node", "-e", "require.resolve('jsdom')"], cwd=ROOT, capture_output=True).returncode:
+        pytest.skip("requires npm ci (jsdom)")
+    result = subprocess.run(["node", "tests/js/exam-graph-objects.cjs"], cwd=ROOT,
+                            capture_output=True, encoding="utf-8", timeout=15)
+    assert result.returncode == 0, result.stderr

@@ -368,6 +368,41 @@ def school_create():
     return redirect(f"/super-admin/schools?generated_password={password}")
 
 
+@super_bp.route("/schools/<school_id>/navigation", methods=["GET", "POST"])
+@_sa_required
+def school_navigation_settings(school_id):
+    from app.services import school_navigation
+    supabase = get_supabase()
+    school = row_or_none(supabase.table("schools").select("id,name,npsn")
+                         .eq("id", school_id).maybe_single().execute())
+    if not school:
+        abort(404)
+    classes = (supabase.table("classes").select("id,name")
+               .eq("school_id", school_id).order("name").execute().data) or []
+    if request.method == "POST":
+        settings = {}
+        for feature, (_, _, _, roles) in school_navigation.FEATURES.items():
+            for role in roles:
+                settings.setdefault(role, {})[feature] = {
+                    surface: request.form.get(f"{role}.{feature}.{surface}") == "1"
+                    for surface in ("sidebar", "dashboard")
+                }
+        if request.form.get("class_scope") == "selected":
+            allowed = {str(row["id"]) for row in classes}
+            selected = set(request.form.getlist("subject_classes"))
+            if not selected <= allowed:
+                abort(400)
+            settings["subject_classes"] = sorted(selected)
+        supabase.table("school_navigation_visibility").upsert({"school_id": school_id, "settings": settings}).execute()
+        school_navigation.invalidate_school(school_id)
+        log_activity("update", "school_navigation", school_id, new_data=settings)
+        flash("Tampilan menu sekolah berhasil disimpan.", "success")
+        return redirect(request.path)
+    return render_template("super_admin/school_navigation.html", school=school,
+                           classes=classes, settings=school_navigation.policy(supabase, school_id),
+                           features=school_navigation.FEATURES, roles=school_navigation.ROLES)
+
+
 @super_bp.route("/schools/<school_id>/edit", methods=["POST"])
 @_sa_required
 def school_edit(school_id):
@@ -2630,6 +2665,17 @@ def email_settings_test():
     return redirect("/super-admin/email-settings")
 
 
+@super_bp.route("/scanmeet-requests/<request_id>/reject", methods=["POST"])
+@_sa_required
+def scanmeet_reject_request(request_id):
+    from app.routes.scanmeet import reject_request
+    try:
+        result, code = reject_request(get_supabase(), request_id, g.user_id)
+        return jsonify(result), code
+    except Exception:
+        return jsonify({"error": "Pengajuan belum dapat diperbarui."}), 503
+
+
 @super_bp.route("/scanmeet-schools", methods=["GET", "POST"])
 @_sa_required
 def scanmeet_school_licenses():
@@ -2640,7 +2686,14 @@ def scanmeet_school_licenses():
 
     db = get_supabase()
     npsn = (request.values.get("npsn") or "").strip()
-    if not re.fullmatch(r"\\d{8}", npsn):
+    from app.services import scanmeet_admin
+    if request.method == "GET":
+        return scanmeet_admin.dashboard(db, request.args, render_template)
+    incoming = (request.get_json(silent=True) if request.is_json else request.form) or {}
+    if incoming.get("action"):
+        result, code = scanmeet_admin.mutate(db, incoming, g.user_id, current_app.config, log_activity)
+        return jsonify(result), code
+    if not re.fullmatch(r"[0-9]{8}", npsn):
         if request.method == "POST":
             return jsonify({"error": "NPSN must contain exactly eight digits"}), 400
         return render_template("super_admin/scanmeet_schools.html", npsn=npsn, school=None, license=None)

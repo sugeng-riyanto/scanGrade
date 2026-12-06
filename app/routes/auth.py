@@ -1,8 +1,10 @@
 from datetime import datetime, timezone
 import logging
 import os
+import re
 import threading
 import time
+from uuid import uuid4
 from flask import Blueprint, request, jsonify, g, session, render_template, redirect, url_for, make_response, current_app, flash
 from app.utils.auth import (login_required, get_supabase, get_auth_client, get_auth_admin,
                             find_auth_user_by_email, invalidate_session, set_auth_cookie,
@@ -20,11 +22,11 @@ from app.utils.auth_messages import auth_error, rate_limit_error
 logger = logging.getLogger(__name__)
 
 # Safe rate-limit decorator — no-op if Flask-Limiter not available or LOAD_TEST mode
-def _rate_limit(n):
+def _rate_limit(n, *, per_method=False):
     import os
     if os.environ.get("LOAD_TEST") == "true":
         return lambda f: f
-    return limiter.limit(n) if limiter else (lambda f: f)
+    return limiter.limit(n, per_method=per_method) if limiter else (lambda f: f)
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -161,6 +163,7 @@ def register():
     try:
         # Build payload with only columns we know exist
         req_data = {
+            "id": str(uuid4()),
             "school_name": school_name,
             "npsn": npsn,
             "requester_name": position,
@@ -200,6 +203,14 @@ def register():
         _send_email(email, mail["subject"], mail["html"], html=True, text=mail["text"])
     except Exception as e:
         logger.warning("Registration acknowledgement to %s not sent: %s", email, e)
+
+    try:
+        from app.services.notification_service import notify_new_registration
+
+        review_path = url_for("admin.registration_request_detail", request_id=req_data["id"])
+        notify_new_registration(school_name=school_name, npsn=npsn, review_path=review_path)
+    except Exception:
+        logger.exception("Could not notify super admins about registration %s", req_data["id"])
 
     return render_template("auth/register_success.html", email=email)
 
@@ -309,20 +320,26 @@ _next_slot = [0.0]
 # (3 workers x 8/s = 24/s), which is the very stampede this exists to prevent.
 # GET and SET are atomic inside the script, so two workers can never claim the
 # same slot; the key expires on its own so a stale slot can't stall a restart.
+class _LoginQueueFull(Exception):
+    status = 429
+
+
 _PACE_LUA = """
 local key = KEYS[1]
 local now = tonumber(ARGV[1])
 local interval = tonumber(ARGV[2])
 local ttl = tonumber(ARGV[3])
+local max_delay = tonumber(ARGV[4])
 local slot = tonumber(redis.call('GET', key))
 if not slot or slot < now then slot = now end
+if slot - now > max_delay then return '-1' end
 redis.call('SET', key, slot + interval, 'EX', ttl)
 return tostring(slot)
 """
 _PACE_REDIS_KEY = "rl:login:pace"
 
 
-def _pace_signin_redis(interval):
+def _pace_signin_redis(interval, max_delay):
     """Reserve the next sign-in slot in Redis and wait for it.
 
     Returns False if Redis is unusable, so the caller can fall back to local
@@ -335,26 +352,35 @@ def _pace_signin_redis(interval):
         if conn is None:
             return False
         slot = float(conn.eval(_PACE_LUA, 1, _PACE_REDIS_KEY,
-                               time.time(), interval, 120))
+                               time.time(), interval, max(120, int(max_delay) + 2), max_delay))
     except Exception as e:
         logger.debug("Redis login pacing unavailable (%s) — pacing locally", e)
         return False
+    if slot < 0:
+        raise _LoginQueueFull("login rate limit queue is full")
     delay = slot - time.time()
     if delay > 0:
         time.sleep(delay)
     return True
 
 
-def _pace_signin():
+def _pace_signin(deadline=None):
     """Claim the next outbound sign-in slot, keeping us under the ceiling."""
     if _LOGIN_SIGNIN_RATE <= 0:
         return
     interval = 1.0 / _LOGIN_SIGNIN_RATE
-    if _pace_signin_redis(interval):
+    if deadline is None:
+        deadline = time.monotonic() + _LOGIN_WAIT_BUDGET
+    if _pace_signin_redis(interval, max(0, deadline - time.monotonic())):
         return
+    # Preserve the aggregate target if Redis is unavailable.
+    workers = max(1, int(os.environ.get("GUNICORN_WORKERS", "1")))
+    interval *= workers
     with _pace_lock:
         now = time.monotonic()
         slot = max(now, _next_slot[0])
+        if slot > max(now, deadline):
+            raise _LoginQueueFull("login rate limit queue is full")
         _next_slot[0] = slot + interval
     delay = slot - time.monotonic()
     if delay > 0:
@@ -400,12 +426,14 @@ def _sign_in_with_retry(supabase_auth, email, password):
 
     deadline = time.monotonic() + _LOGIN_WAIT_BUDGET
     while True:
-        _pace_signin()
+        _pace_signin(deadline)
         try:
             return supabase_auth.auth.sign_in_with_password(
                 {"email": email, "password": password})
         except Exception as e:
-            if not _is_transient_auth_error(e):
+            # A timed-out request may still be working upstream. Only retry an
+            # explicit rate-limit refusal, which tells us no sign-in was accepted.
+            if getattr(e, "status", None) != 429 or not _is_transient_auth_error(e):
                 raise
             if time.monotonic() >= deadline:
                 raise
@@ -592,6 +620,12 @@ def _sign_in():
 
         # Their own home, through the one mapping that owns that question.
         redirect_url = dashboard_for(role)
+        review = request.form.get("next", "")
+        if role == "super_admin" and re.fullmatch(
+            r"/admin/registration-requests/[0-9a-f-]{36}(?:\?decision=(?:approve|reject))?",
+            review,
+        ):
+            redirect_url = review
         resp = make_response(redirect(redirect_url))
         # A flash left over from a session that has just ended describes a state
         # the user is no longer in. The login page is where it belongs, and it is
@@ -631,7 +665,7 @@ def _sign_in():
 # backstop and not the brute-force defence — that is the per-ACCOUNT counter below,
 # because a school shares one NAT'd address and a per-IP attempt limit throttled
 # whole classes.
-@_rate_limit("300 per minute")
+@_rate_limit("300 per minute", per_method=True)
 def sign_in():
     """The sign-in page, and the only place a password is checked."""
     if request.method == "GET":
@@ -642,7 +676,7 @@ def sign_in():
 # ─── LOGIN (the admin door, now an alias) ────────────
 
 @auth_bp.route("/login", methods=["GET", "POST"])
-@_rate_limit("300 per minute")
+@_rate_limit("300 per minute", per_method=True)
 def login():
     """The admin door, kept answering for the links and cards that still name it.
 
@@ -661,7 +695,7 @@ def login():
 # This door used to carry no per-IP limit at all, so a script could POST it as fast
 # as the network allowed while only the per-account counter — which needs a correct
 # identifier to key on — stood in the way. It has the same backstop as the other.
-@_rate_limit("300 per minute")
+@_rate_limit("300 per minute", per_method=True)
 def login_user():
     """The teacher/student door, kept answering — see `login`."""
     if request.method == "POST":

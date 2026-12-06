@@ -49,6 +49,17 @@ def unlock_sitting(supabase, school_id, exam_id, student_id, actor_id) -> dict:
     if row is None:
         return {"ok": False, "reason": rc.NOT_LOCKED}
 
+    if row.get("status") == rc.LOCKED and rc.locking_enabled(exam) and rc.allowance_spent(exam, row):
+        from app.utils.helpers import row_or_none
+
+        scoring = row_or_none(
+            supabase.table("exams").select(deadline_service.EXAM_COLUMNS)
+            .eq("id", exam_id).maybe_single().execute()
+        )
+        if scoring and deadline_service.finalize_for_retraction(supabase, row, {**scoring, **exam}, "resume_limit"):
+            return {"ok": False, "action": "finalize", "reason": "submission_finalized"}
+        return {"ok": False, "reason": "write_failed"}
+
     out = rc.manual_unlock(supabase, row, exam)
     if out.get("action") == rc.FINALIZE:
         try:

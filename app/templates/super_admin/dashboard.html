@@ -3,6 +3,18 @@
 {% block page_title %}Dashboard Super Admin{% endblock %}
 {% block content %}
 <div class="space-y-6">
+    {% if pending_requests > 0 %}
+    <div class="flex items-center gap-3 p-4 bg-amber-50 rounded-xl border border-amber-200 mb-4">
+        <div class="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center">
+            <i class="fas fa-clock text-amber-600"></i>
+        </div>
+        <div>
+            <p class="text-sm font-bold text-amber-800" x-text="t('{{ pending_requests }} registrasi menunggu','{{ pending_requests }} registration(s) waiting')"></p>
+            <p class="text-xs font-medium text-amber-600" x-text="t('Perlu persetujuan Super Admin','Needs Super Admin approval')"></p>
+        </div>
+        <a href="{{ url_for('admin.registration_requests', status='pending') }}" class="ml-auto px-4 py-2 bg-amber-600 text-white rounded-xl text-xs font-bold hover:bg-amber-700 transition" x-text="t('Proses','Review')"></a>
+    </div>
+    {% endif %}
     <!-- Stats -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
         <div class="bg-gradient-to-br from-purple-50 to-purple-100/30 rounded-2xl p-4 border border-purple-200/50 shadow-sm">
@@ -364,26 +376,14 @@
                 <a href="/admin/registration-requests" class="text-xs font-bold text-purple-600 hover:text-purple-700"><span x-text="t('Lihat Semua','View All')"></span> →</a>
             </div>
             <div class="p-5">
-                {% if pending_requests > 0 %}
-                <div class="flex items-center gap-3 p-4 bg-amber-50 rounded-xl border border-amber-200 mb-4">
-                    <div class="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center">
-                        <i class="fas fa-clock text-amber-600"></i>
-                    </div>
-                    <div>
-                        <p class="text-sm font-bold text-amber-800" x-text="t('{{ pending_requests }} registrasi menunggu','{{ pending_requests }} registration(s) waiting')"></p>
-                        <p class="text-xs font-medium text-amber-600" x-text="t('Perlu persetujuan Super Admin','Needs Super Admin approval')"></p>
-                    </div>
-                    <a href="/admin/registration-requests" class="ml-auto px-4 py-2 bg-amber-600 text-white rounded-xl text-xs font-bold hover:bg-amber-700 transition" x-text="t('Proses','Review')"></a>
-                </div>
-                {% endif %}
                 <div class="space-y-2">
                     {% for r in requests[:5] %}
                     <div class="flex items-center justify-between p-3 rounded-xl {% if r.status == 'pending' %}bg-amber-50{% elif r.status == 'approved' %}bg-emerald-50{% else %}bg-red-50{% endif %}">
                         <div>
-                            <p class="text-sm font-bold text-slate-800"><span x-text="r.school_name"></span></p>
-                            <p class="text-xs text-slate-500"><span x-text="r.requester_email"></span> · <span x-text="r.created_at[:10]"></span></p>
+                            <p class="text-sm font-bold text-slate-800"><a href="{{ url_for('admin.registration_request_detail', request_id=r.id) }}">{{ r.school_name }}</a></p>
+                            <p class="text-xs text-slate-500">{{ r.requester_email }} · {{ (r.created_at or "")[:10] }}</p>
                         </div>
-                        <span class="badge text-xs {% if r.status == 'pending' %}bg-amber-200 text-amber-800{% elif r.status == 'approved' %}bg-emerald-200 text-emerald-800{% else %}bg-red-200 text-red-800{% endif %}"><span x-text="r.status"></span></span>
+                        <span class="badge text-xs {% if r.status == 'pending' %}bg-amber-200 text-amber-800{% elif r.status == 'approved' %}bg-emerald-200 text-emerald-800{% else %}bg-red-200 text-red-800{% endif %}">{{ r.status }}</span>
                     </div>
                     {% else %}
                     <p class="text-sm text-slate-400 text-center py-4" x-text="t('Tidak ada registrasi','No registrations')"></p>

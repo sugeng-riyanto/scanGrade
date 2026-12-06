@@ -4,7 +4,7 @@ import re
 import secrets
 import string
 import time
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone, date, timedelta
 from urllib.parse import urlencode
 from app.decorators.year_lock import open_year_required
 
@@ -13,7 +13,7 @@ from openpyxl import load_workbook, Workbook
 from app.utils.auth import (admin_sekolah_required, get_supabase,
                             subscription_write_required, list_all_auth_users,
                             login_door_for)
-from app.utils import failure
+from app.utils import exam_window, failure
 from app.utils.cache import cache_get, cache_set
 from app.utils.helpers import row_or_none
 from app.decorators.security import require_school_access
@@ -444,6 +444,29 @@ def _year_in_school(supabase, year_id, sid) -> bool:
 
 # ─── DASHBOARD ───────────────────────────────────────
 
+def _recent_seb_exams(supabase, school_id, now):
+    cutoff = now - timedelta(days=1)
+    query = (supabase.table("exams").select("id,title,end_at,start_at,duration_minutes")
+             .eq("school_id", school_id).eq("require_seb", True)
+             .not_.is_("seb_config_key", "null")
+             .or_("end_at.is.null,end_at.gt." + cutoff.isoformat())
+             .order("created_at", desc=True).order("id"))
+    visible = []
+    offset = 0
+    while len(visible) < 20:
+        rows = query.range(offset, offset + 99).execute().data or []
+        for exam in rows:
+            end = exam_window.parse_dt(exam.get("end_at"))
+            if end is None:
+                end = exam_window.deadline(exam, exam.get("start_at"))
+            if end is None or end > cutoff:
+                visible.append(exam)
+        if len(rows) < 100:
+            break
+        offset += len(rows)
+    return visible[:20]
+
+
 @admin_sekolah_bp.route("/dashboard")
 @admin_sekolah_required
 def dashboard():
@@ -463,12 +486,14 @@ def dashboard():
 
     ctx = {
         "school": school,
+        "seb_export_date": datetime.now(timezone(timedelta(hours=7))).date().isoformat(),
         "student_count": students.count or 0,
         "teacher_count": teachers.count or 0,
         "class_count": classes.count or 0,
         "subject_count": len(supabase.table("subjects").select("id", count="exact").eq("school_id", sid).execute().data or []),
         "active_year": active_year,
         "setup_done": bool(active_year and (classes.count or 0) > 0),
+        "seb_exams": _recent_seb_exams(supabase, sid, datetime.now(timezone.utc)),
     }
     return render_template("admin_sekolah/dashboard.html", **ctx)
 
@@ -867,6 +892,12 @@ def _import_students(ws, sid, supabase, results):
                 nisn = cols[0]; nama = cols[1]; kelas = cols[2] if len(cols) > 2 else ""; email = cols[4] if len(cols) > 4 else ""; hp = ""
 
             if not nisn or not nama:
+                missing_fields = [label for label, value in (
+                    ("NISN", nisn), ("Nama Lengkap", nama)
+                ) if not value]
+                results["errors"].append(
+                    f"Baris {row_idx} (Murid): {', '.join(missing_fields)} wajib diisi."
+                )
                 continue
 
             # Resolve class_id
@@ -4078,6 +4109,14 @@ Dicetak: {paid_at} &mdash; Terima kasih telah menggunakan ScanGrade.
     return resp
 
 
+@admin_sekolah_bp.route("/retractions")
+@admin_sekolah_required
+def retraction_requests():
+    from app.routes.teacher import retraction_requests as render_queue
+
+    return render_queue()
+
+
 @admin_sekolah_bp.route("/comms")
 @admin_sekolah_required
 def admin_comms():
@@ -4293,6 +4332,15 @@ def invigilation_page():
         codes=codes,
         timelines=timelines,
     )
+
+
+@admin_sekolah_bp.route("/invigilation/exams")
+@admin_sekolah_required
+def invigilation_exams():
+    from app.routes.teacher import exam_list_context
+    if not _school_id():
+        return redirect(login_door_for(g.get("user_role"), request.path))
+    return render_template("teacher/exams.html", **exam_list_context(school_admin=True))
 
 
 @admin_sekolah_bp.route("/invigilation/save", methods=["POST"])

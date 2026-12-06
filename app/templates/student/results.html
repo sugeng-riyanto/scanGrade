@@ -7,6 +7,11 @@
 {% block title %}ScanGrade{% endblock %}
 {% block page_title %}<span x-text="t('Hasil Ujian','Exam Results')"></span>{% endblock %}
 {% block content %}
+{% if request.args.get('retraction') == 'required' %}
+<p role="status" class="mb-4 rounded-xl bg-surface-100 p-4 text-sm font-medium text-surface-800"
+   x-text="t('Jawaban tersimpan telah dikumpulkan otomatis karena batas ujian tercapai. Pilih Ajukan Penarikan pada hasil ujian ini. Anda dapat mengerjakan kembali setelah permintaan disetujui dan ujian masih tersedia.','Your saved answers were submitted automatically because an exam limit was reached. Request a retraction on the result below. You can retake the exam after approval if it is still available.')"></p>
+{% endif %}
+
 <div class="space-y-6" x-data="resultsApp()" x-effect="document.title = t('Hasil Ujian','Exam Results') + ' - ScanGrade'">
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

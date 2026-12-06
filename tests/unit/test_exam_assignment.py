@@ -25,6 +25,7 @@ other school's exam as a leak the app does not have.
 """
 import inspect
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -83,6 +84,10 @@ class FakeQuery:
         self._filters.append((column, value))
         return self
 
+    def filter(self, column, operator, value):
+        assert operator in {"eq", "is"}
+        return self.eq(column, None if operator == "is" and value == "null" else value)
+
     def in_(self, column, values):
         self._filters.append((column, list(values)))
         return self
@@ -135,6 +140,13 @@ def _base_tables():
         "classes": [{"id": CLASS_A, "name": "X-A", "school_id": SCHOOL},
                     {"id": CLASS_B, "name": "X-B", "school_id": SCHOOL}],
     }
+
+
+@pytest.fixture(autouse=True)
+def fresh_card_cache(monkeypatch):
+    from app.utils import kv_cache
+    monkeypatch.setattr(kv_cache, "_local", {})
+    monkeypatch.setattr(kv_cache, "_redis", lambda: None)
 
 
 def _render(app, monkeypatch, route_func, pupil, supa=None, path="/student/exams"):
@@ -226,6 +238,31 @@ class TestTheExamList:
                     supa, exam, exam["id"], pupil["id"])
                 assert allowed, (pupil["full_name"], exam["title"], reason)
 
+    def test_dates_include_only_the_pupils_published_schedule(self, app, monkeypatch):
+        now = datetime.now(timezone.utc)
+        paper = EXAMS[0]
+        tables = _base_tables()
+        tables["exams"] = [
+            dict(paper, id="oldest", start_at=(now - timedelta(days=5)).isoformat(),
+                 end_at=(now - timedelta(days=4)).isoformat()),
+            dict(paper, id="upcoming", start_at=(now + timedelta(days=2)).isoformat()),
+            dict(paper, id="yesterday", start_at=(now - timedelta(days=1)).isoformat()),
+            dict(paper, id="today", start_at=now.isoformat()),
+            dict(paper, id="unpublished", is_published=False,
+                 start_at=(now + timedelta(days=1)).isoformat()),
+            dict(paper, id="other-class", class_ids=[CLASS_B],
+                 start_at=(now + timedelta(days=1)).isoformat()),
+        ]
+        context = _render(app, monkeypatch, studentmod.exam_list, PROFILES[0],
+                          supa=FakeSupabase(tables))
+        assert [(exam["id"], exam["date_group"], exam["sg_window_state"])
+                for exam in context["exams"]] == [
+                    ("today", "today", "open"),
+                    ("upcoming", "upcoming", "before"),
+                    ("yesterday", "previous", "open"),
+                    ("oldest", "previous", "closed"),
+                ]
+
     def test_json_string_class_ids_still_match(self, app, monkeypatch):
         """`exam-b` stores its classes as a JSON string; X-B must still see it."""
         ctx = _render(app, monkeypatch, studentmod.exam_list, PROFILES[1])
@@ -246,20 +283,21 @@ class TestTheStudentDashboard:
                           path="/student/dashboard")
             assert "Tanpa kelas" not in _titles(ctx["available_exams"])
 
-    def test_the_student_pages_select_the_column_they_filter_on(self):
-        """The same trap as the list, pinned statically for both pages.
+    def test_dashboard_and_exam_list_share_the_school_cards(self, app, monkeypatch):
+        supa = FakeSupabase(_base_tables())
 
-        `class_ids` has to be in the column list of every query whose result is
-        filtered by it. Reading it off a row that never carried it is silent:
-        `.get()` returns None, and None means "unassigned" — which is how a
-        filter becomes a no-op.
-        """
-        for func in (studentmod.dashboard, studentmod.exam_list):
-            queries = [line for line in inspect.getsource(func).splitlines()
-                       if 'table("exams").select(' in line]
-            assert queries, f"{func.__name__} reads exams"
-            for line in queries:
-                assert "class_ids" in line, line.strip()
+        dashboard = _render(app, monkeypatch, studentmod.dashboard, PROFILES[0],
+                            supa=supa, path="/student/dashboard")
+        listing = _render(app, monkeypatch, studentmod.exam_list, PROFILES[1], supa=supa)
+
+        assert _titles(dashboard["available_exams"]) == ["Untuk X-A"]
+        assert _titles(listing["exams"]) == ["Untuk X-B"]
+        assert len(supa.selects["exams"]) == 1
+        assert "class_ids" in supa.selects["exams"][0]
+        cached = studentmod._published_exam_cards(supa, SCHOOL)
+        assert all("sg_window_state" not in card and "sg_in_progress" not in card
+                   for card in cached)
+        assert _titles(studentmod._published_exam_cards(supa, "school-B")) == ["Sekolah lain"]
 
 
 # ── the teacher has to be able to see the void ───────────────────
@@ -312,8 +350,12 @@ class TestTheTeacherWarning:
         captured = {}
         monkeypatch.setattr(teachermod, "render_template",
                             lambda name, **kw: captured.update(kw) or "")
+        tables = _base_tables()
+        other_exam = dict(EXAMS[0], id="exam-other-school", school_id="other-school",
+                          title="Ujian sekolah lain")
+        tables["exams"] = [*tables["exams"], other_exam]
         app.extensions["supabase"] = FakeSupabase({
-            **_base_tables(), "profiles": [], "submissions": [],
+            **tables, "profiles": [], "submissions": [],
         })
 
         with app.test_request_context("/teacher/dashboard"):
@@ -327,6 +369,7 @@ class TestTheTeacherWarning:
             g.tz_offset = 0
             teachermod.dashboard.__wrapped__()
 
+        assert all(exam["school_id"] == SCHOOL for exam in captured["exams"])
         assert "exams_unassigned" in captured, "the template has no list to warn about"
         assert [e["title"] for e in captured["exams_unassigned"]] == ["Tanpa kelas"]
 

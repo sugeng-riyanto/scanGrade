@@ -82,6 +82,8 @@ MACHINE = frozenset({
     # LiveKit video events and temporary requests are JSON readbacks for the
     # pilot console, not standalone navigation destinations.
     "events", "hand-raises",
+    # ScanMeet room activity is an authenticated JSON poll for chat and files.
+    "activity",
     "api", "ai", "class", "me", "count", "read-status", "unread-count",
     # `/teacher/api/exam-roster` answers the class roster as JSON for the exam
     # builder's Target Classes panel: a readback, never a page of its own.
@@ -145,6 +147,8 @@ MACHINE = frozenset({
 #: `/r/<token>` reader publishes PDFs and spreadsheets the same way.
 ARTIFACT = frozenset({
     "csv", "pdf", "xlsx", "image", "export", "export-data", "bubble-sheet",
+    # ScanMeet room files are authenticated downloads, not navigation pages.
+    "files",
     "template", "public", "r",
     # `/admin-sekolah/emails/template` hands over the spreadsheet a school fills
     # in to attach account emails. `template` is already an artifact; `emails` is
@@ -164,6 +168,8 @@ ARTIFACT = frozenset({
     # an `<audio>`/`<video>` element: there is no document, so there is no chrome
     # and no trail. The crumb is the exam page that asked for it.
     "media",
+    # The essay review photo route streams an original image, not a page.
+    "photos",
     # `/admin-sekolah/download-template/<kind>` hands over the spreadsheets a
     # school fills in: `murid` and `guru` are role words and dropped above by
     # `PREFIXES`, while `pejabat` (officials) and `semua` (every sheet in one
@@ -229,6 +235,8 @@ NO_CHROME = frozenset({
     # read by somebody who has no account yet: a pupil, or a parent, arriving from a
     # link in a WhatsApp group. There is no crumb to name and nobody to show it to.
     "panduan", "berhasil",
+    # Shared answer-key reports are standalone documents without navigation.
+    "shared", "answer-key",
 })
 
 #: (why, which segments). The prose is the guard's documentation *and* the reason a
@@ -363,6 +371,10 @@ def trail(path: str | None, role: str | None = None,
             continue
         pages.append({"kind": "page", "key": segment, "path": walk,
                       "href": None, "current": False})
+
+    if role == "admin_sekolah" and walk == "/admin-sekolah/invigilation/exams":
+        pages = [{"kind": "page", "key": "exams", "path": walk,
+                  "href": None, "current": False}]
 
     if area:
         crumbs.append({

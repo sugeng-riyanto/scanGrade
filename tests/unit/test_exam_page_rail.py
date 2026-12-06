@@ -295,21 +295,6 @@ def test_the_paper_sits_beside_the_column_not_under_it():
 
 # ── the phone ────────────────────────────────────────────────────────────────
 #
-# A student sits the exam on a phone. Measured at a real 320px viewport, the page
-# spent its width and height on chrome instead of on the answer: the toolbar
-# wrapped to 205px of an 800px screen, the collapsed column charged 42px of a
-# 320px screen for a button nobody had pressed, and the fifth option of every
-# multiple-choice question was pushed onto a line of its own. Each of those is
-# a few numbers in a stylesheet, which is exactly what a later edit will not miss.
-
-# The option row's own content width on a 320px screen, measured after the
-# changes below. Five 44px targets plus four gaps have to fit inside it.
-ROW_WIDTH_AT_320 = 244
-
-# Where the paper's left edge lands on a phone: 16px of page padding plus 16px
-# of paper padding. A floating control inside that gutter covers no paper.
-PAPER_GUTTER_AT_320 = 35
-
 
 def _phone_stylesheet():
     """The page's `@media (max-width: 640px)` rules — where a phone's layout
@@ -339,42 +324,21 @@ def _pixels(declarations, prop):
     return float(m.group(1)) if m else None
 
 
-def test_five_options_fit_on_one_line_on_the_narrowest_phone():
-    """Five options at the 44px floor need 244px of row; at the wide-screen gap
-    of 8px they need 252 and the fifth wraps — so a five-option question read as
-    two answers instead of one, on every question."""
+def test_phone_choices_stack_as_full_width_touch_targets():
     template = EXAM_PAGE.read_text(encoding="utf-8")
-    assert 'class="opt-row flex flex-wrap gap-2"' in template, (
-        "the option row lost the hook the phone stylesheet targets")
-
-    css = _phone_stylesheet()
-    gap = _pixels(_declarations(css, ".opt-row"), "gap")
-    floor = _pixels(_declarations(css, ".opt-btn"), "min-width")
-    assert gap is not None and floor is not None, "the phone no longer tightens the option row"
-    assert floor >= 44, "an option bubble is below the 44px floor a thumb hits"
-    assert 5 * floor + 4 * gap <= ROW_WIDTH_AT_320, (
-        f"five options need {5 * floor + 4 * gap}px but the row is {ROW_WIDTH_AT_320}px wide "
-        f"at 320px, so the fifth one wraps onto its own line")
-    assert _pixels(_declarations(css, ".opt-btn"), "min-height") >= 44
+    assert 'class="opt-row flex flex-wrap gap-2"' in template
+    row = _declarations(template, ".exam-stage .opt-row")
+    assert "flex-direction: column" in row
+    assert "flex-basis: 100%" in row
+    assert "width: 100%" in _declarations(template, ".exam-stage .opt-row .opt-btn")
+    assert _pixels(_declarations(_phone_stylesheet(), ".opt-btn"), "min-height") >= 44
 
 
-def test_the_collapsed_column_costs_the_paper_no_width():
-    """The strip's only job is to bring the column back, and it was a flex item:
-    it charged a phone 30px plus the 12px gap whether or not the student ever
-    opened the column. Out of the flow it costs nothing, and it lives in the
-    gutter the page's own padding leaves, so it covers no paper either."""
-    css = _phone_stylesheet()
-    strip = _declarations(css, ".exam-qstrip")
-    assert strip, "the collapsed column is back in the flow on a phone"
-    assert "position: fixed" in strip, (
-        "the strip still takes layout width, which is the paper's width")
-
-    left = _pixels(strip, "left")
-    width = _pixels(strip, "width")
-    assert left is not None and width is not None
-    assert left + width <= PAPER_GUTTER_AT_320, (
-        f"the floating strip reaches {left + width}px, past the paper's edge at "
-        f"{PAPER_GUTTER_AT_320}px — it now covers the answer it floats over")
+def test_the_mobile_drawer_uses_the_toolbar_toggle_without_covering_the_paper():
+    template = EXAM_PAGE.read_text(encoding="utf-8")
+    assert "display: none" in _declarations(template, ".exam-qstrip")
+    assert "exam-column-toggle tap-44" in template
+    assert "display: none" in _declarations(template, ".exam-column-toggle .exam-column-label")
 
 
 def test_the_drawing_toolbar_is_one_row_on_a_phone():
@@ -598,11 +562,19 @@ def test_the_bigger_touch_targets_do_not_buy_their_size_with_rows():
     of the screen, where the same tools at 25px fitted in two. Raising a target
     is not a reason to charge the paper more room: on touch the row is swiped.
     """
-    for condition, body in _touch_blocks():
-        assert _declaration(body, ".draw-toolbar", "flex-wrap") == "nowrap !important", (
+    blocks = _touch_blocks()
+    shared = next(body for condition, body in blocks
+                  if condition.strip() == "(pointer: coarse) and (min-width: 641px)")
+    for condition, body in blocks:
+        wrap = _declaration(body, ".draw-toolbar", "flex-wrap")
+        if wrap is None:
+            wrap = _declaration(shared, ".draw-toolbar", "flex-wrap")
+        assert wrap == "nowrap !important", (
             f"the touch toolbar wraps again under `{condition}`, so the 44px tools "
             "stack into rows instead of scrolling")
-        assert (_declaration(body, ".draw-toolbar", "overflow-x") or "").startswith("auto"), (
+        overflow = (_declaration(body, ".draw-toolbar", "overflow-x")
+                    or _declaration(shared, ".draw-toolbar", "overflow-x"))
+        assert (overflow or "").startswith("auto"), (
             f"the touch toolbar stopped scrolling under `{condition}`, so a tool "
             "can be pushed off the row with no way to reach it")
 

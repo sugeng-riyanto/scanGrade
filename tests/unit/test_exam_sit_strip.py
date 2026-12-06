@@ -201,20 +201,20 @@ def _volume(percent, volume=0.5, muted=False, *, toggle=True):
 
 CONNECTION = """
 const calls = [];
+const scheduled = [];
+globalThis.setTimeout = (fn, delay) => {{ scheduled.push(delay); fn(); }};
 const obj = {{
   syncStatus: '', isOnline: {online}, canvasDirty: {{}},
   dirty: false, pendingSync: false,
   setSyncLabel() {{}},
   saveToLocal() {{}},
   _ev() {{}},
-  syncToServer() {{}},
-  syncCanvasToServer() {{}},
-  $nextTick(fn) {{ if (fn) fn(); }},
+  periodicSync() {{}},
   beep(n, f) {{ calls.push([n, f]); }},
 {method},
 }};
 obj.{name}();
-console.log(JSON.stringify({{ online: obj.isOnline, calls }}));
+console.log(JSON.stringify({{ online: obj.isOnline, calls, scheduled }}));
 """
 
 
@@ -411,6 +411,7 @@ def test_losing_and_regaining_the_connection_is_audible():
     back = _connection("onGoOnline", online=False)
     assert back["online"] is True, "the online indicator does not follow"
     assert back["calls"] == [[2, 660]]
+    assert len(back["scheduled"]) == 1 and 0 <= back["scheduled"][0] <= 4000
 
 
 def test_the_indicator_is_read_from_state_not_from_the_browser_each_render():
@@ -639,9 +640,9 @@ def _blocker_layers() -> list[str]:
     blocker and the away-blur are the two the strip has to outrank.
     """
     found = [name for show, name in _panels()
-             if "fullscreenBlocked" in show or "awayBlurred" in show]
-    assert len(found) >= 2, (
-        "the two blocking panels are not recognisable any more, so this test would "
+             if "paperBlocked" in show]
+    assert found, (
+        "the paper-blocking overlay is not recognisable any more, so this test would "
         "be comparing against nothing")
     return found
 
@@ -848,9 +849,9 @@ def test_the_blocking_panels_leave_the_language_to_the_strip():
     one choice, and each one needed a comment to explain why it was there — the
     strip is now the one place the language lives while the paper is blocked."""
     blockers = [(show, block) for show, block in _panel_blocks()
-                if "fullscreenBlocked" in show or "awayBlurred" in show]
-    assert len(blockers) >= 2, (
-        "the two blocking panels are not recognisable any more, so this test would "
+                if "paperBlocked" in show]
+    assert blockers, (
+        "the paper-blocking overlay is not recognisable any more, so this test would "
         "be checking nothing")
     for show, block in blockers:
         assert "setLang(lang === 'id' ? 'en' : 'id')" not in block, (
@@ -986,48 +987,50 @@ def test_the_blockers_cover_the_exam_bar_these_controls_normally_live_in():
     the whole page, the honest answer would be to drop the workaround rather than
     keep a second copy of every control."""
     assert _blocker_layers(), "a blocker no longer covers the page"
-    assert all("!submitted" in show for show, _ in _panels()
-               if "fullscreenBlocked" in show or "awayBlurred" in show), (
-        "a blocker stopped standing down once the paper is submitted")
+    assert any(show == "paperBlocked && !locked" for show, _ in _panels()), (
+        "the overlay must follow the blocking state and yield to the lock screen")
 
 
 BLOCKED_STATE = """
 const obj = {{
   submitted: {submitted},
-  fullscreenBlocked: {blocked},
   awayBlurred: {away},
+  maximizeRequired: {maximize_required},
+  examMaximized: {maximized},
 {getter},
 }};
 console.log(JSON.stringify({{ blocked: obj.paperBlocked }}));
 """
 
 
-def _paper_blocked(*, submitted=False, blocked=False, away=False):
+def _paper_blocked(*, submitted=False, away=False, maximize_required=False, maximized=False):
     assert "        get paperBlocked()" in source(EXAM_PAGE), (
         "the page has no `paperBlocked`, so no markup can ask whether the paper "
         "is standing behind a panel")
     return _node(BLOCKED_STATE.format(
         submitted=str(bool(submitted)).lower(),
-        blocked=str(bool(blocked)).lower(),
         away=str(bool(away)).lower(),
+        maximize_required=str(maximize_required).lower(),
+        maximized=str(maximized).lower(),
         getter=_method("get paperBlocked"),
     ))["blocked"]
 
 
 @needs_node
 def test_either_panel_blocks_and_submitting_stops_blocking():
-    assert _paper_blocked(blocked=True) is True, "the fullscreen blocker does not pin the strip"
     assert _paper_blocked(away=True) is True, (
         "the away-blur is the same blocked paper and the strip stays reachable there too")
-    assert _paper_blocked() is False, "an answerable paper lifts the strip"
-    assert _paper_blocked(submitted=True, blocked=True) is False, (
+    assert _paper_blocked() is False, "the paper is available with no active blocker"
+    assert _paper_blocked(maximize_required=True) is True
+    assert _paper_blocked(maximize_required=True, maximized=True) is False
+    assert _paper_blocked(submitted=True, maximize_required=True) is False
+    assert _paper_blocked(submitted=True, away=True) is False, (
         "a submitted paper keeps a lifted strip over the result")
 
 
 LIFTED_STATE = """
 const obj = {{
   submitted: {submitted},
-  fullscreenBlocked: {blocked},
   awayBlurred: {away},
   showExamAgreement: {agreement},
 {blocked_getter},
@@ -1038,7 +1041,7 @@ console.log(JSON.stringify({{ lifted: obj.stripLifted, foremost: obj.stripForemo
 """
 
 
-def _strip_lifted(*, submitted=False, blocked=False, away=False, agreement=False):
+def _strip_lifted(*, submitted=False, away=False, agreement=False):
     for name in ("get stripLifted()", "get stripForemost()"):
         assert "        " + name in source(EXAM_PAGE), f"the page has no `{name}`"
     # `stripLifted` is `paperBlocked || stripForemost`, so the object needs the
@@ -1046,7 +1049,6 @@ def _strip_lifted(*, submitted=False, blocked=False, away=False, agreement=False
     # blocker would appear to lift nothing at all.
     return _node(LIFTED_STATE.format(
         submitted=str(bool(submitted)).lower(),
-        blocked=str(bool(blocked)).lower(),
         away=str(bool(away)).lower(),
         agreement=str(bool(agreement)).lower(),
         blocked_getter=_method("get paperBlocked"),
@@ -1064,5 +1066,5 @@ def test_the_agreement_lifts_the_strip_at_its_own_layer():
         "an answerable paper lifts the strip")
     assert _strip_lifted(submitted=True, agreement=True) == {"lifted": False, "foremost": False}, (
         "a submitted paper keeps a lifted strip over the result")
-    assert _strip_lifted(blocked=True) == {"lifted": True, "foremost": False}, (
+    assert _strip_lifted(away=True) == {"lifted": True, "foremost": False}, (
         "a blocker lifts the strip at its own layer, not at the agreement's")

@@ -1,0 +1,59 @@
+<div class="sg-equation-fields space-y-2 p-1" dir="ltr"
+     x-data="{ kind: 'plain', first: '', second: '', get needsSecond() {
+         return ['fraction', 'power', 'subscript', 'sum', 'integral', 'vector'].includes(this.kind);
+     }, get notation() {
+         const a = this.first.trim(), b = this.second.trim();
+         if (!a || (this.needsSecond && !b)) return '';
+         if (this.kind === 'fraction') return '(' + a + ') / (' + b + ')';
+         if (this.kind === 'power') return '(' + a + ')^(' + b + ')';
+         if (this.kind === 'subscript') return '(' + a + ')_(' + b + ')';
+         if (this.kind === 'sum') return '∑[' + b + '] (' + a + ')';
+         if (this.kind === 'integral') return '∫[' + b + '] (' + a + ')';
+         if (this.kind === 'vector') return '⟨' + a + ', ' + b + '⟩';
+         if (this.kind === 'root') return '√(' + a + ')';
+         return a;
+     } }">
+    <label class="block text-sm font-semibold">
+        <span x-text="t('Bentuk rumus','Equation form')"></span>
+        <select x-model="kind" class="w-full rounded-lg border border-surface-300 px-2 py-1 text-sm">
+            <option value="plain" x-text="t('Notasi bebas','Free notation')"></option>
+            <option value="fraction" x-text="t('Pecahan','Fraction')"></option>
+            <option value="power" x-text="t('Pangkat','Power')"></option>
+            <option value="subscript" x-text="t('Subskrip','Subscript')"></option>
+            <option value="sum" x-text="t('Penjumlahan sigma','Sigma sum')"></option>
+            <option value="integral" x-text="t('Integral','Integral')"></option>
+            <option value="vector" x-text="t('Vektor dua komponen','Two-component vector')"></option>
+            <option value="root" x-text="t('Akar kuadrat','Square root')"></option>
+        </select>
+    </label>
+    <label class="block text-sm">
+        <span x-text="kind === 'fraction' ? t('Pembilang','Numerator') : kind === 'power' ? t('Basis','Base') : t('Ekspresi','Expression')"></span>
+        <input x-model="first" maxlength="160" autocomplete="off" placeholder="x + 1">
+    </label>
+    <label class="block text-sm" x-show="needsSecond">
+        <span x-text="kind === 'fraction' ? t('Penyebut','Denominator') : kind === 'power' ? t('Eksponen','Exponent') : kind === 'subscript' ? t('Indeks','Index') : kind === 'vector' ? t('Komponen kedua','Second component') : t('Batas, mis. 0 → 1','Limits, e.g. 0 → 1')"></span>
+        <input x-model="second" maxlength="160" autocomplete="off" placeholder="2">
+    </label>
+    <math display="block" x-show="kind === 'fraction' && notation">
+        <mfrac><mtext x-text="first"></mtext><mtext x-text="second"></mtext></mfrac>
+    </math>
+    <math display="block" x-show="kind === 'power' && notation">
+        <msup><mtext x-text="first"></mtext><mtext x-text="second"></mtext></msup>
+    </math>
+    <math display="block" x-show="kind === 'root' && notation">
+        <msqrt><mtext x-text="first"></mtext></msqrt>
+    </math>
+    <math display="block" x-show="kind === 'subscript' && notation">
+        <msub><mtext x-text="first"></mtext><mtext x-text="second"></mtext></msub>
+    </math>
+    <math display="block" x-show="(kind === 'sum' || kind === 'integral') && notation">
+        <munder><mo x-text="kind === 'sum' ? '∑' : '∫'"></mo><mtext x-text="second"></mtext></munder>
+        <mtext x-text="first"></mtext>
+    </math>
+    <math display="block" x-show="kind === 'vector' && notation">
+        <mo>⟨</mo><mtext x-text="first"></mtext><mo>,</mo><mtext x-text="second"></mtext><mo>⟩</mo>
+    </math>
+    <button type="button" class="tap-44 px-2 font-semibold" :disabled="!notation"
+            @click="insertSymbol(i, formatNotation(notation)); first = ''; second = ''; $el.closest('details').open = false"
+            x-text="t('Sisipkan rumus','Insert equation')"></button>
+</div>

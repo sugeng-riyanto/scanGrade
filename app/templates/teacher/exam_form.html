@@ -1,4 +1,32 @@
 {% extends "base.html" %}
+{% from "shared/_pdf_page_reader.html" import page_reader %}
+{% macro schedule_controls() %}
+<div data-schedule-controls hidden class="exam-schedule-controls">
+    <label>
+        <span x-text="t('Tanggal','Date')"></span>
+        <input type="date">
+    </label>
+    <div class="exam-schedule-time">
+        <label>
+            <span x-text="t('Jam','Hour')"></span>
+            <select>
+                {% for hour in range(1, 13) %}<option value="{{ hour }}">{{ '%02d' | format(hour) }}</option>{% endfor %}
+            </select>
+        </label>
+        <label>
+            <span x-text="t('Menit','Minute')"></span>
+            <select>
+                {% for minute in range(60) %}<option>{{ '%02d' | format(minute) }}</option>{% endfor %}
+            </select>
+        </label>
+        <label>
+            <span>AM / PM</span>
+            <select><option>AM</option><option>PM</option></select>
+        </label>
+    </div>
+    <button type="button" x-text="t('Kosongkan jadwal','Clear schedule')"></button>
+</div>
+{% endmacro %}
 {# The route always sends `builder_defaults`, but a page that reads it must not
    depend on that to render: a missing value falls back to an empty mapping, and
    the duration below then falls back to the app's own default hour rather than
@@ -69,7 +97,7 @@
                 </div>
             </div>
             <div class="flex flex-wrap gap-2">
-                <a href="{{ url_for('teacher.preview_exam', exam_id=exam.id) }}"
+                <a href="{{ url_for('teacher.exam_preview', exam_id=exam.id) }}"
                    class="h-10 px-3 rounded-xl bg-primary-600 text-white hover:bg-primary-700 text-xs font-extrabold inline-flex items-center gap-1.5 transition">
                     <i class="fas fa-eye"></i><span x-text="t('Pratinjau','Preview')"></span>
                 </a>
@@ -165,7 +193,7 @@
                     {code:'zh-Hant', label:'繁', name:'繁體中文', bg:'bg-blue-100', text:'text-blue-700'},
                     {code:'ar', label:'ع', name:'العربية', bg:'bg-amber-100', text:'text-amber-700'},
                 ],
-                examTitle: '{{ exam.title if exam else '' }}',
+                examTitle: {{ ((exam.title or '') if exam else '') | tojson | forceescape }},
                 hasClasses: {{ 'true' if (exam and exam.class_ids) or (not exam and builder_defaults.class_ids) else 'false' }},
                 pdfUrl: '{{ exam.pdf_url if exam else '' }}',
                 qCount: 0,
@@ -173,7 +201,7 @@
                 // see are shown; everything else lives behind this and stays
                 // fully editable. Nothing was removed — a collapsed control is
                 // still a control, and un-checking it always works.
-                advanced: false,
+                advanced: {{ 'false' if exam else 'true' }},
                 // The 'otomatis' badge is true while the value still came from
                 // the server default, and clears the moment the teacher touches
                 // it. (Single quotes, deliberately: this attribute is delimited
@@ -299,7 +327,7 @@
                         </div>
                         <p class="text-sm font-bold text-surface-600"><span x-text="t('Seret PDF ke sini atau','Drag a PDF here or')"></span> <span class="text-primary-600 underline underline-offset-2" x-text="t('klik untuk upload','click to upload')"></span></p>
                         <p class="text-[10px] text-surface-400 mt-1" x-text="t('PDF soal ujian — maksimal 20MB','Exam PDF — 20MB maximum')"></p>
-                        <input type="file" name="pdf" accept=".pdf" x-ref="pdfInput" @change="uploadPDF($event.target.files[0])" class="hidden">
+                        <input type="file" accept=".pdf" x-ref="pdfInput" @change="uploadPDF($event.target.files[0])" class="hidden">
                     </div>
                 </div>
 
@@ -336,13 +364,13 @@
                 </div>
 
                 <!-- Success state -->
-                <div x-show="!loading && pdfUrl" class="mt-4 space-y-3">
+                <div x-show="!loading && pdfReceipt" class="mt-4 space-y-3">
                     <div class="flex items-center gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200">
                         <div class="w-9 h-9 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
                             <i class="fas fa-check text-emerald-600 text-sm"></i>
                         </div>
                         <div class="flex-1 min-w-0">
-                            <p class="text-sm font-extrabold text-emerald-800" x-text="t('PDF berhasil diunggah','PDF uploaded')"></p>
+                            <p class="text-sm font-extrabold text-emerald-800" x-text="t('Pratinjau PDF siap','PDF preview ready')"></p>
                             <p class="text-[10px] text-emerald-600 truncate" x-text="pdfUrl ? pdfUrl.split('/').pop() : ''"></p>
                         </div>
                         <div class="flex gap-1.5 shrink-0">
@@ -352,6 +380,23 @@
                                   x-text="(mcqCount + essayCount) + ' ' + t('soal','questions')"></span>
                         </div>
                     </div>
+
+                    <details class="rounded-xl border border-surface-200 p-2">
+                        <summary class="tap-44 px-2 py-2 cursor-pointer text-sm font-bold"
+                                 x-text="t('Lihat halaman PDF','View PDF pages') + ' · ' + previewPages.length"></summary>
+                        <div class="flex flex-wrap items-center gap-2 p-2">
+                            <button type="button" class="tap-44 px-3 border rounded-xl" :disabled="previewPage <= 1"
+                                    @click="previewPage--" x-text="t('Sebelumnya','Previous')"></button>
+                            <span class="text-xs tabular-nums" x-text="previewPage + ' / ' + previewPages.length"></span>
+                            <button type="button" class="tap-44 px-3 border rounded-xl" :disabled="previewPage >= previewPages.length"
+                                    @click="previewPage++" x-text="t('Berikutnya','Next')"></button>
+                            {{ page_reader("previewPages", "previewPage", "selectPreviewPage") }}
+                        </div>
+                        <img :src="previewPages[previewPage - 1]" loading="lazy" decoding="async" class="w-full"
+                             :alt="t('Halaman ','Page ') + previewPage"
+                             @error="errorMsg = t('Halaman gagal dimuat','Page could not load') + ' · ' + previewPage;
+                                     pdfReceipt = ''; syncPdfFields()">
+                    </details>
 
                     <!-- Steps after upload -->
                     <div x-show="aiMode && questions.length > 0" class="p-4 rounded-xl bg-primary-50 border border-primary-200">
@@ -401,6 +446,16 @@
                     </div>
                 </div>
 
+                <div x-show="pdfToken && !pdfReceipt" class="mt-3" role="status">
+                    <span class="text-sm font-bold" x-text="t('PDF terunggah','PDF uploaded')"></span>
+                    <button type="button" x-show="!loading" @click="preparePdfPreview()"
+                            class="tap-44 ml-2 underline text-primary-700"
+                            x-text="t('Coba siapkan pratinjau lagi','Retry preview preparation')"></button>
+                    <button type="button" x-show="!loading" @click="reset()"
+                            class="tap-44 ml-2 underline text-surface-600"
+                            x-text="t('Batalkan unggahan','Discard upload')"></button>
+                </div>
+
                 <!-- Error state -->
                 <div x-show="errorMsg" class="mt-4 p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
                     <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center shrink-0 mt-0.5">
@@ -410,21 +465,14 @@
                         <p class="text-sm font-bold text-red-800" x-text="t('Gagal memproses PDF','Could not process the PDF')"></p>
                         <p class="text-xs text-red-600 mt-0.5" x-text="errorMsg"></p>
                     </div>
-                    <button @click="errorMsg = ''; loading = false" class="text-red-400 hover:text-red-600 shrink-0">&times;</button>
+                    <button @click="errorMsg = ''" class="text-red-400 hover:text-red-600 shrink-0">&times;</button>
                 </div>
             </div>
 
             <!-- 📄 Persistent PDF Status Bar -->
-            {# This bar opened in `empty` on every load, including a paper that
-               already had a PDF: it said "No PDF uploaded yet" beside a drop zone
-               the teacher had used days earlier, and the only way to find out the
-               file was there was to open the pupil's preview. Its state now comes
-               from the row the route read (`exam.pdf_url`), so a stored file is a
-               green checklist the moment the page arrives — and the file's name is
-               the one on disk, taken from the stored path rather than guessed. #}
             <div class="mb-6 p-4 rounded-2xl border-2 transition-all duration-300"
                  data-pdf-stored="{{ '1' if (exam and exam.pdf_url) else '0' }}"
-                 x-data="{ pdfStatus: '{{ 'success' if (exam and exam.pdf_url) else 'empty' }}',
+                 x-data="{ pdfStatus: '{{ 'success' if (exam and exam.pdf_page_urls) else ('error' if (exam and exam.pdf_url) else 'empty') }}',
                            pdfName: '{{ exam.pdf_url.split('/')[-1] if (exam and exam.pdf_url) else '' }}',
                            hasAI: false, qCount: 0, pdfUrl: '{{ exam.pdf_url if (exam and exam.pdf_url) else '' }}',
                            aiClassified: false, generatingKey: false, keyGenerated: false, keyFailed: false, keyError: '' }"
@@ -434,8 +482,6 @@
                         pdfName = e.detail.pdfName || '';
                         hasAI = e.detail.hasAI || false;
                         qCount = e.detail.qCount || 0;
-                        mcqC = e.detail.mcqCount || 0;
-                        essayC = e.detail.essayCount || 0;
                         pdfUrl = e.detail.pdfUrl || '';
                         aiClassified = e.detail.aiClassified || false;
                         if (e.detail.hasAI) { generatingKey = true; keyGenerated = false; keyFailed = false; keyError = ''; }
@@ -466,7 +512,7 @@
                     </div>
                     <div class="flex-1 min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
-                            <span class="text-sm font-extrabold text-emerald-800" x-text="t('✅ PDF berhasil diunggah','✅ PDF uploaded')"></span>
+                            <span class="text-sm font-extrabold text-emerald-800" x-text="t('Pratinjau PDF siap','PDF preview ready')"></span>
                             <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 truncate max-w-[200px]" x-text="pdfName"></span>
                         </div>
                         <p class="text-[10px] text-emerald-600 mt-0.5">
@@ -529,7 +575,6 @@
                             </div>
                         </div>
                     </div>
-                    </div>
                 </div>
 
                 <!-- Error state -->
@@ -538,8 +583,8 @@
                         <i class="fas fa-exclamation-triangle text-red-500 text-sm"></i>
                     </div>
                     <div class="flex-1">
-                        <p class="text-sm font-bold text-red-700" x-text="t('Gagal mengunggah PDF','PDF upload failed')"></p>
-                        <p class="text-[10px] text-red-500" x-text="t('Coba unggah ulang atau gunakan format PDF yang valid','Try uploading again, or use a valid PDF')"></p>
+                        <p class="text-sm font-bold text-red-700" x-text="t('PDF belum siap','PDF is not ready')"></p>
+                        <p class="text-[10px] text-red-500" x-text="t('Periksa status pratinjau di bagian unggah PDF.','Check the preview status in the PDF upload section.')"></p>
                     </div>
                 </div>
             </div>
@@ -547,7 +592,7 @@
             <script>
             function pdfUpload() {
                 return {
-                    loading: false, preview: '', questions: [], mcqCount: 0, essayCount: 0, pdfUrl: '', pdfId: '', errorMsg: '', applied: false,
+                    loading: false, preview: '', questions: [], mcqCount: 0, essayCount: 0, pdfUrl: '', previewPages: [], previewPage: 1, pdfToken: '', pdfReceipt: '', errorMsg: '', applied: false,
                     // What applying the paper actually did, so the badge can say it
                     // rather than turning green unconditionally. `appliedCount` is
                     // the number the question list took; `replacedCount` is how many
@@ -568,7 +613,7 @@
                     loadingStep: 0, loadingTime: 0, loadingProgress: 0, _timer: null,
                     useVision: false,
                     async uploadPDF(file) {
-                        if (!file) return;
+                        if (!file || this.loading) return;
                         if (file.type !== 'application/pdf') { this.errorMsg = sgT('Hanya file PDF yang didukung', 'Only PDF files are supported'); window.dispatchEvent(new CustomEvent('pdf-error')); return; }
                         this.loading = true; this.preview = ''; this.questions = []; this.errorMsg = '';
                         this.loadingStep = 0; this.loadingTime = 0; this.loadingProgress = 0;
@@ -606,7 +651,8 @@
                             const d = await sgJsonReply(r);
                             if (this._timer) { clearInterval(this._timer); this._timer = null; }
                             this.loadingProgress = 100;
-                            if (d.error) { this.errorMsg = d.error; this.loading = false; window.dispatchEvent(new CustomEvent('pdf-error')); return; }
+                            if (d.error || !d.pdf_token) { this.errorMsg = d.error || sgT('PDF tidak tersimpan.', 'The PDF was not saved.'); this.loading = false; window.dispatchEvent(new CustomEvent('pdf-error')); return; }
+                            if (!pd.examTitle.trim()) pd.examTitle = file.name.replace(/\.pdf$/i, '').trim();
                             this.preview = d.preview_html;
                             // Each parsed question carries the PDF page it was printed
                             // on, so the page field arrives filled. The teacher
@@ -623,7 +669,8 @@
                             this.mcqCount = d.mcq_count;
                             this.essayCount = d.essay_count;
                             this.pdfUrl = d.pdf_url || '';
-                            this.pdfId = d.pdf_id || '';
+                            this.pdfToken = d.pdf_token || '';
+                            this.pdfReceipt = '';
                             // Broadcast status to persistent bar
                             _scanData = {
                                 pdfName: file.name,
@@ -637,9 +684,9 @@
                                 markdown: d.markdown || '',
                                 answerKey: d.answer_key || {},
                                 answerKeyGenerated: d.answer_key_generated || false,
+                                answerKeyError: d.answer_key_error || '',
                                 lang: d.lang || lang,
                             };
-                            window.dispatchEvent(new CustomEvent('pdf-uploaded', { detail: _scanData }));
                             // Apply it. This is the default now: a teacher who uploads a
                             // paper gets a form that already describes it, and the
                             // button above is only for putting the detected set back
@@ -647,20 +694,74 @@
                             // PDF link — everything else the save route reads is
                             // derived from the question list (see onPdfApplied).
                             this.applyToForm();
-                            // Fire answer key event only in AI mode
-                            if (_scanData.aiClassified) {
-                                window.dispatchEvent(new CustomEvent(
-                                    d.answer_key_generated ? 'key-done' : 'key-failed',
-                                    { detail: { error: d.answer_key_error || '' } }
-                                ));
-                            }
+                            await this.preparePdfPreview();
                         } catch(e) { if (this._timer) { clearInterval(this._timer); this._timer = null; } this.errorMsg = sgT('Gagal', 'Failed') + ': ' + e.message; window.dispatchEvent(new CustomEvent('pdf-error')); }
                         finally { this.loading = false; }
+                    },
+                    async preparePdfPreview() {
+                        this.loading = true;
+                        this.errorMsg = '';
+                        this.loadingText = sgT('Menyiapkan halaman pratinjau…', 'Preparing preview pages…');
+                        try {
+                            const body = new FormData();
+                            body.set('pdf_token', this.pdfToken);
+                            const response = await fetch({{ url_for('teacher.render_uploaded_pdf') | tojson }}, {
+                                method: 'POST', body, headers: {Accept: 'application/json'}
+                            });
+                            const data = await sgJsonReply(response);
+                            if (!response.ok || !data.pdf_receipt || !data.page_urls?.length) {
+                                throw new Error(data.error || sgT('Pratinjau belum tersedia', 'Preview unavailable'));
+                            }
+                            const first = new Image();
+                            first.src = data.page_urls[0];
+                            try {
+                                await first.decode();
+                            } catch {
+                                throw new Error(sgT('Halaman 1 gagal dimuat.', 'Page 1 could not load.'));
+                            }
+                            this.previewPages = data.page_urls;
+                            this.previewPage = 1;
+                            this.pdfReceipt = data.pdf_receipt;
+                            this.syncPdfFields();
+                            window.dispatchEvent(new CustomEvent('pdf-uploaded', {detail: _scanData}));
+                            if (_scanData?.aiClassified) {
+                                window.dispatchEvent(new CustomEvent(
+                                    _scanData.answerKeyGenerated ? 'key-done' : 'key-failed',
+                                    {detail: {error: _scanData.answerKeyError || ''}}
+                                ));
+                            }
+                        } catch (error) {
+                            this.errorMsg = error.message;
+                            window.dispatchEvent(new CustomEvent('pdf-error'));
+                        } finally {
+                            this.loading = false;
+                        }
+                    },
+                    selectPreviewPage(page) { this.previewPage = page; },
+                    syncPdfFields() {
+                        const form = document.querySelector('form[data-save-url]');
+                        for (const [name, value] of [['pdf_upload_token', this.pdfToken],
+                                                     ['pdf_render_receipt', this.pdfReceipt]]) {
+                            let field = form.elements.namedItem(name);
+                            if (!field) {
+                                field = document.createElement('input');
+                                field.type = 'hidden';
+                                field.name = name;
+                                form.appendChild(field);
+                            }
+                            field.value = value;
+                        }
+                        form.dispatchEvent(new Event('change'));
                     },
                     reset() {
                         if (this._timer) { clearInterval(this._timer); this._timer = null; }
                         this.preview = ''; this.questions = []; this.mcqCount = 0; this.essayCount = 0;
-                        this.pdfUrl = ''; this.applied = false; this.errorMsg = '';
+                        this.pdfUrl = ''; this.pdfToken = ''; this.pdfReceipt = '';
+                        this.applied = false; this.errorMsg = '';
+                        this.previewPages = []; this.previewPage = 1;
+                        this.$refs.pdfInput.value = '';
+                        _scanData = null;
+                        this.syncPdfFields();
                         this.appliedCount = 0; this.replacedCount = 0;
                         window.dispatchEvent(new CustomEvent('pdf-reset'));
                     },
@@ -685,18 +786,8 @@
                         window.dispatchEvent(new CustomEvent('pdf-applied', {detail: detail}));
                         this.appliedCount = detail.adopted || 0;
                         this.replacedCount = detail.replaced || 0;
-                        // The one field nothing derives: the paper a pupil reads. A
-                        // plain hidden input, so a plain write is the right kind.
-                        if (this.pdfUrl) {
-                            let pdfInput = document.querySelector('input[name="pdf_preview_url"]');
-                            if (!pdfInput) {
-                                pdfInput = document.createElement('input');
-                                pdfInput.type = 'hidden'; pdfInput.name = 'pdf_preview_url';
-                                document.querySelector('form').appendChild(pdfInput);
-                            }
-                            pdfInput.value = this.pdfUrl;
-                        }
                         this.applied = true;
+                        this.syncPdfFields();
                         return detail.adopted || 0;
                     },
                 };
@@ -767,7 +858,7 @@
             <form method="POST"
                   action="{{ url_for('teacher.exam_detail', exam_id=exam.id) if exam else url_for('teacher.exam_form') }}"
                   data-save-url="{{ url_for('teacher.exam_detail', exam_id='SG_DRAFT_ID') }}"
-                  class="space-y-6" onsubmit="return prepareSubmit()" enctype="multipart/form-data">
+                  class="space-y-6" enctype="multipart/form-data">
                 {# The draft this page is writing, if one has been minted yet. The
                    autosave loop fills it on its first successful save and rewrites
                    the form action to match, so the explicit Publish writes that same
@@ -775,9 +866,37 @@
                    route with a placeholder, so the address is the server's own
                    `url_for` rather than a path spelled out in JavaScript. #}
                 <input type="hidden" name="draft_id" value="{{ exam.id if exam else '' }}">
+                {% if school_admin and not exam %}
+                <div class="card p-5">
+                    <label for="exam-teacher" class="block text-sm font-bold mb-2"
+                           x-text="t('Guru pemilik ujian','Exam owner')"></label>
+                    <select required id="exam-teacher" name="teacher_id" class="w-full rounded-xl border border-slate-200 px-3 py-2">
+                        <option value="" x-text="t('Pilih pemilik ujian','Select an exam owner')"></option>
+                        <option value="{{ g.user_id or '' }}" x-text="t('Akun saya','My account')"></option>
+                        {% for teacher in exam_teachers %}
+                        <option value="{{ teacher.id }}">{{ teacher.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                {% if not exam %}
+                <div class="card p-5 space-y-2">
+                    <label class="flex items-center gap-2 font-bold text-surface-800">
+                        <input type="checkbox" name="require_seb" value="true">
+                        <span x-text="t('Wajib menggunakan Safe Exam Browser','Require Safe Exam Browser')"></span>
+                    </label>
+                    <p class="text-sm text-surface-600"
+                       x-text="t('Jika diaktifkan, peserta harus memakai Safe Exam Browser. Android dan Chromebook tidak didukung. Setelah ujian disimpan, unduh berkas .seb dari panel SEB.',
+                                 'If enabled, students must use Safe Exam Browser. Android and Chromebooks are unsupported. After saving the exam, download the .seb file from the SEB panel.')"></p>
+                    <a id="new-exam-seb-panel" hidden
+                       data-panel-url="{{ url_for('seb.panel', exam_id='SG_DRAFT_ID') }}"
+                       class="text-sm font-bold text-primary-600"
+                       x-text="t('Buka pengaturan SEB untuk draf ini','Open SEB settings for this draft')"></a>
+                </div>
+                {% endif %}
                 <div class="card p-6 space-y-4">
-                    <div class="grid grid-cols-1 gap-3 sm:gap-4">
-                        <div class="sm:col-span-2">
+                    <div class="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,15rem)]">
+                        <div class="md:col-span-2">
                             <label class="block text-sm font-extrabold text-slate-700 mb-1" x-text="t('Judul Ujian','Exam Title')"></label>
                             <input type="text" name="title" x-model="examTitle" value="{{ exam.title if exam else '' }}" required
                                    :placeholder="t('Contoh: Ulangan Harian - Persamaan Linear','e.g. Mid-term Test - Linear Equations')"
@@ -786,16 +905,16 @@
                         <div>
                             <label class="block text-sm font-extrabold text-slate-700 mb-1" x-text="t('Mata Pelajaran','Subject')"></label>
                             {% if subjects %}
-                            <div class="grid grid-cols-2 gap-1.5 sm:gap-2">
+                            <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
                                 {% for s in subjects %}
-                                <label class="flex items-center gap-2 p-2.5 rounded-xl border-2 cursor-pointer transition border-slate-200 bg-white hover:border-slate-300">
-                                    <input type="radio" name="subject_id" value="{{ s.id }}" class="w-4 h-4 text-primary-600 border-slate-300 focus:ring-primary-500"
+                                <label class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 min-h-11 p-2.5 rounded-xl border-2 cursor-pointer transition border-slate-200 bg-white hover:border-slate-300">
+                                    <input type="radio" name="subject_id" value="{{ s.id }}" class="w-4 h-4 shrink-0 text-primary-600 border-slate-300 focus:ring-primary-500"
                                            @change="subjectAuto=false; subjectSel='{{ s.id }}'"
                                            {{ 'checked' if (exam and exam.subject_id == s.id) or (not exam and builder_defaults.subject_id == s.id) else '' }}>
-                                    <span class="text-sm font-bold text-slate-700">{{ s.name }}</span>
+                                    <span class="min-w-0 break-words text-sm font-bold text-slate-700">{{ s.name }}</span>
                                     {% if not exam and builder_defaults.subject_id == s.id %}
                                     <span x-show="subjectAuto" x-cloak
-                                          class="ml-auto text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded"
+                                          class="col-start-2 justify-self-start text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded"
                                           x-text="t('otomatis','auto')"></span>
                                     {% endif %}
                                 </label>
@@ -806,51 +925,53 @@
                             <p class="text-sm text-slate-400 italic" x-text="t('Belum ada mata pelajaran yang diassign.','No subjects have been assigned yet.')"></p>
                             {% endif %}
                         </div>
-                        {# Nilai Akhir is the weighted sum of a subject's components,
-                           so a paper is filed under the component the school
-                           configured for its subject. Optional: a school with no
-                           weights sees this hidden and papers stay uncategorised. #}
-                        <div x-data="gradeComponentPicker()" x-init="init()" x-show="hasAny" x-cloak>
-                            <label class="block text-sm font-extrabold text-slate-700 mb-1"
-                                   x-text="t('Komponen Nilai','Grade Component')"></label>
-                            <select name="grade_component_type_id" x-ref="sel"
-                                    class="w-full px-4 py-3 border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 font-bold transition">
-                                <option value="" x-text="t('Belum dikategorikan','Uncategorised')"></option>
-                                <template x-for="c in current" :key="c.id">
-                                    <option :value="c.id" x-text="c.name + ' (' + c.weight + '%)'"></option>
-                                </template>
-                            </select>
-                            <p class="text-[10px] text-slate-400 mt-1"
-                               x-text="t('Ujian ini akan dihitung pada komponen berbobot tersebut di Nilai Akhir.','This paper counts under that weighted component in the Final Mark.')"></p>
-                        </div>
-                        <div>
-                            <label class="block text-sm font-extrabold text-slate-700 mb-1">
-                                <span x-text="t('Durasi','Duration')"></span>
-                                {% if not exam %}<span x-show="durationAuto" x-cloak class="ml-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded" x-text="t('otomatis','auto')"></span>{% endif %}
-                            </label>
-                            {# Read once, by the rule the rest of the app reads it with:
-                               a *stored* 0 is Tak terbatas, while a paper being created
-                               still opens on the form's own default hour. `or 60`
-                               marked the 60-minute option on a paper the teacher had
-                               left unlimited — one conditional render away from saving
-                               60 and silently converting the paper. #}
-                            {% set dur = duration_facts(exam.duration_minutes) if exam else duration_facts(builder_defaults.get('duration_minutes', 60)) %}
-                            {# A number the teacher types, in five-minute steps, opening on the
-                               app's hour. It used to be a fixed <select>, so "any number of
-                               minutes" was impossible. The helper below names the one special
-                               value: 0 is the Unlimited branch `duration_facts` and `deadline()`
-                               already read — writing 60 for a stored zero is the defect that
-                               turned an open-ended paper into an hour. #}
-                            <div x-data="{ minutes: {{ dur.minutes }} }">
-                            <input type="number" name="duration_minutes" min="0" max="600" step="5"
-                                   x-model.number="minutes" @change="durationAuto=false"
-                                   value="{{ dur.minutes }}"
-                                   class="w-full px-4 py-3 border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 font-bold transition">
-                            <p class="text-xs text-slate-400 mt-1">
-                                <span class="font-bold text-emerald-600" x-show="minutes > 0" x-text="minutes + ' ' + t('menit','minutes')"></span>
-                                <span class="font-bold text-emerald-600" x-show="!minutes" x-text="t('Tak terbatas','Unlimited')"></span>
-                                <span x-text="t(' — dihitung dari saat murid mulai mengerjakan, dan boleh melewati Jendela Berakhir di atas. Isi 0 untuk tanpa batas.',' — counted from the moment the student starts, and it may extend beyond the assignment window end above. Enter 0 for unlimited.')"></span>
-                            </p>
+                        <div class="min-w-0 space-y-4">
+                            <div>
+                                <label for="exam-duration" class="block text-sm font-extrabold text-slate-700 mb-1">
+                                    <span x-text="t('Durasi','Duration')"></span>
+                                    {% if not exam %}<span x-show="durationAuto" x-cloak class="ml-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded" x-text="t('otomatis','auto')"></span>{% endif %}
+                                </label>
+                                {# Read once, by the rule the rest of the app reads it with:
+                                   a *stored* 0 is Tak terbatas, while a paper being created
+                                   still opens on the form's own default hour. `or 60`
+                                   marked the 60-minute option on a paper the teacher had
+                                   left unlimited — one conditional render away from saving
+                                   60 and silently converting the paper. #}
+                                {% set dur = duration_facts(exam.duration_minutes) if exam else duration_facts(builder_defaults.get('duration_minutes', 60)) %}
+                                {# A number the teacher types, in five-minute steps, opening on the
+                                   app's hour. It used to be a fixed <select>, so "any number of
+                                   minutes" was impossible. The helper below names the one special
+                                   value: 0 is the Unlimited branch `duration_facts` and `deadline()`
+                                   already read — writing 60 for a stored zero is the defect that
+                                   turned an open-ended paper into an hour. #}
+                                <div x-data="{ minutes: {{ dur.minutes }} }">
+                                <input type="number" id="exam-duration" name="duration_minutes" aria-describedby="exam-duration-help" min="0" max="600" step="5"
+                                       x-model.number="minutes" @change="durationAuto=false"
+                                       value="{{ dur.minutes }}"
+                                       class="w-28 max-w-full px-4 py-3 border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 font-bold transition">
+                                <p id="exam-duration-help" class="text-xs text-slate-400 mt-1">
+                                    <span class="font-bold text-emerald-600" x-show="minutes > 0" x-text="minutes + ' ' + t('menit','minutes')"></span>
+                                    <span class="font-bold text-emerald-600" x-show="!minutes" x-text="t('Tak terbatas','Unlimited')"></span>
+                                    <span x-text="t(' — dihitung dari saat murid mulai mengerjakan, dan boleh melewati Jendela Berakhir di atas. Isi 0 untuk tanpa batas.',' — counted from the moment the student starts, and it may extend beyond the assignment window end above. Enter 0 for unlimited.')"></span>
+                                </p>
+                                </div>
+                            </div>
+                            {# Nilai Akhir is the weighted sum of a subject's components,
+                               so a paper is filed under the component the school
+                               configured for its subject. Optional: a school with no
+                               weights sees this hidden and papers stay uncategorised. #}
+                            <div x-data="gradeComponentPicker()" x-init="init()" x-show="hasAny" x-cloak>
+                                <label class="block text-sm font-extrabold text-slate-700 mb-1"
+                                       x-text="t('Komponen Nilai','Grade Component')"></label>
+                                <select name="grade_component_type_id" x-ref="sel"
+                                        class="w-full px-4 py-3 border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 font-bold transition">
+                                    <option value="" x-text="t('Belum dikategorikan','Uncategorised')"></option>
+                                    <template x-for="c in current" :key="c.id">
+                                        <option :value="c.id" x-text="c.name + ' (' + c.weight + '%)'"></option>
+                                    </template>
+                                </select>
+                                <p class="text-[10px] text-slate-400 mt-1"
+                                   x-text="t('Ujian ini akan dihitung pada komponen berbobot tersebut di Nilai Akhir.','This paper counts under that weighted component in the Final Mark.')"></p>
                             </div>
                         </div>
                     </div>
@@ -903,7 +1024,7 @@
                             <p x-show="classes.length === 0" class="text-xs text-slate-400 italic" x-text="t('Pilih kelas dulu untuk melihat daftar murid.','Choose a class first to see its students.')"></p>
                             <div class="space-y-2">
                                 <template x-for="cls in classes" :key="cls.class_id">
-                                    <details class="rounded-xl border border-slate-200 bg-white" :open="classes.length === 1">
+                                    <details {% if not exam %}open{% endif %} class="rounded-xl border border-slate-200 bg-white"  {% if exam %}:open="classes.length === 1"{% endif %}>
                                         <summary class="cursor-pointer px-3 py-2 text-sm font-bold text-slate-700 flex items-center justify-between gap-2">
                                             <span x-text="cls.class_name + ' — ' + countIn(cls) + '/' + cls.students.length"></span>
                                             <button type="button" class="text-xs text-primary-600 hover:underline shrink-0" @click.prevent="toggleClass(cls)" x-text="t('Pilih semua / kosongkan','Select all / clear')"></button>
@@ -953,17 +1074,27 @@
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div>
                             <label class="block text-sm font-extrabold text-slate-700 mb-1" x-text="t('Mulai (jadwal)','Starts (scheduled)')"></label>
+            <div {% if not sitting_started %}data-exam-schedule{% endif %}>
             <input type="datetime-local" name="start_at" id="start_at_input"
-                   value="{% if exam and exam.start_at %}{{ (exam.start_at[:19] + '+00:00') | tz('%Y-%m-%dT%H:%M') }}{% endif %}"
+                   {% if sitting_started %}readonly{% endif %}
+                   value="{% if exam and exam.start_at %}{{ exam.start_at | tz('%Y-%m-%dT%H:%M') }}{% elif not exam %}{{ default_exam_start | default('', true) }}{% endif %}"
                    class="w-full px-4 py-3 border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 font-bold transition">
+            {% if not sitting_started %}{{ schedule_controls() }}{% endif %}
+            </div>
+            {% if sitting_started %}
+            <p class="text-xs text-slate-600 mt-1" x-text="t('Siswa sudah mulai mengerjakan. Jadwal mulai dikunci.','Students have started. The start time is locked.')"></p>
+            {% else %}
             <p class="text-xs text-slate-400 mt-1" x-text="t('Kosongkan = langsung aktif','Leave empty = active immediately')"></p>
-            <script>!function(){var e=document.getElementById('start_at_input');if(e&&!e.value){var t=new Date();t.setMinutes(t.getMinutes()-t.getTimezoneOffset());e.value=t.toISOString().slice(0,16)}}();</script>
+            {% endif %}
                         </div>
                         <div>
                             <label class="block text-sm font-extrabold text-slate-700 mb-1" x-text="t('Jendela berakhir (batas mulai)','Assignment window end (last start)')"></label>
+                            <div data-exam-schedule>
                             <input type="datetime-local" name="end_at" id="end_at_input"
                                    value="{% if exam and exam.end_at %}{{ (exam.end_at[:19] + '+00:00') | tz('%Y-%m-%dT%H:%M') }}{% endif %}"
                                    class="w-full px-4 py-3 border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 font-bold transition">
+                            {{ schedule_controls() }}
+                            </div>
                             {# The two clocks, kept in step by one toggle. The arithmetic
                                and the two rules it obeys (`0` is Unlimited, and a
                                window a teacher already saved is never rewritten
@@ -1034,22 +1165,34 @@
                    `_x_dataStack`. #}
                 <div class="card p-6" x-data="questionManager()"
                      x-init="window.addEventListener('pdf-applied', e => onPdfApplied(e.detail))">
-                    <div class="flex items-center justify-between mb-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                         <h2 class="text-lg font-extrabold text-slate-800" x-text="t('Soal & Kunci Jawaban','Questions & Answer Key')"></h2>
-                        <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-sm font-extrabold"
-                             :class="totalPct === 100 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'">
-                            <i :class="totalPct === 100 ? 'fas fa-check-circle' : 'fas fa-exclamation-triangle'"></i>
-                            <span x-text="totalPct === 100 ? t('Total 100 poin','100 points total') : totalPct + t(' / 100 poin',' / 100 points')"></span>
-                        </div>
+                        <span class="rounded-xl px-3 py-1.5 text-sm font-bold bg-emerald-50 text-emerald-700"
+                              x-text="pointsLimit + t(' poin total',' points total')"></span>
                     </div>
-
-                    <!-- ── the mark scheme ────────────────────────────────────────
-                         What each *type* is worth, and the paper's 100. The marks are
-                         the teacher's; the scaling to exactly 100 is shown rather than
-                         hidden, because the score a student sees is out of 100 either
-                         way. Nothing here is written for a paper that has no scheme:
-                         the button below is what turns one on, which is what keeps an
-                         older exam's already-published marks where they are. -->
+                    <div class="flex flex-wrap items-end gap-3 mb-4">
+                        <label class="text-sm font-bold">
+                            <span class="block mb-1" x-text="t('Total Poin','Total Points')"></span>
+                            <input required type="number" name="total_points" min="0.1" max="10000" step="0.1"
+                                   x-model.number="pointsLimit" data-saved-points="{{ exam.get('total_points', 100) if exam else 100 }}"
+                                   data-rescale-url="{{ url_for('teacher.rescale_exam_points', exam_id=exam.id) if exam else '' }}"
+                                   data-sitting-started="{{ 'true' if sitting_started else 'false' }}"
+                                   class="w-32 rounded-xl border border-slate-200 px-3 py-2">
+                        </label>
+                        <button type="button" @click="pointsLimit = 100; $nextTick(() => $el.form.dispatchEvent(new Event('change')))"
+                                class="tap-44 px-3 rounded-lg text-sm font-bold text-brand-700"
+                                x-text="t('Kembalikan ke 100','Reset to 100')"></button>
+                        {% if sitting_started %}
+                        <div x-show="pointsLimit !== initialPoints" class="w-full flex flex-wrap items-center gap-3">
+                            <p class="text-sm" x-text="t('Contoh','Example') + ' · 75% = ' +
+                                previewPoints(initialPoints * 0.75) + '/' + initialPoints + ' → ' +
+                                previewPoints(pointsLimit * 0.75) + '/' + pointsLimit"></p>
+                            <button type="button" @click="rescaleExamPoints($el, (id, en) => t(id, en))"
+                                    class="tap-44 px-3 rounded-lg bg-brand-600 text-white text-sm font-bold"
+                                    x-text="t('Hitung Ulang Nilai','Recalculate Scores')"></button>
+                        </div>
+                        {% endif %}
+                    </div>
                     <div x-show="_schemeOn" style="display:none" class="mb-4 p-3 sm:p-4 bg-white rounded-2xl border-2 border-primary-200">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                             <label class="text-xs font-extrabold text-primary-700 flex items-center gap-1.5">
@@ -1061,7 +1204,7 @@
                                       x-text="t('Nilai mentah','Raw marks') + ' ' + schemeRawTotal()"></span>
                                 <i class="fas fa-arrow-right text-[10px] text-slate-400"></i>
                                 <span class="text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200"
-                                      x-text="t('Total','Total') + ' ' + schemeTotal + ' / 100'"></span>
+                                      x-text="t('Total','Total') + ' ' + previewPoints(schemeTotal * pointsLimit / 100) + ' / ' + pointsLimit"></span>
                                 <button type="button" @click="resetSchemeMarks()"
                                         class="text-xs font-bold text-slate-500 hover:text-primary-700 underline"
                                         x-text="t('Kembalikan default','Reset to defaults')"></button>
@@ -1072,25 +1215,30 @@
                             <template x-for="row in schemeRows()" :key="'ms-' + row.type">
                                 <div class="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200">
                                     <span class="text-xs font-extrabold text-slate-700 w-32" x-text="t(row.kind, row.kind)"></span>
+                                    <input type="number" min="0" max="500" step="1" :value="row.count"
+                                           :aria-label="t('Jumlah soal', 'Question count') + ' — ' + t(row.kind, row.kind)"
+                                           @blur="applyQuestionCount(row.type, $el)"
+                                           @keydown.enter.prevent="applyQuestionCount(row.type, $el)"
+                                           class="tap-44 w-16 px-2 py-1 border-2 border-primary-200 rounded-lg text-center font-extrabold text-primary-700">
                                     <span class="text-xs font-bold text-slate-500"
-                                          x-text="row.count + ' ' + (row.count === 1 ? t('soal','question') : t('soal','questions'))"></span>
+                                          x-text="row.count === 1 ? t('soal','question') : t('soal','questions')"></span>
                                     <span class="text-xs font-bold text-slate-400">×</span>
                                     <input type="number" min="0" step="0.5"
-                                           x-model.number="_schemeByType[row.type]"
+                                           x-model.number="_schemeByType[row.type]" :disabled="row.count === 0"
                                            @input="_schemeOn = true"
                                            class="w-16 px-2 py-1 border-2 border-primary-200 rounded-lg text-center font-extrabold text-primary-700 focus:border-primary-400">
                                     <span class="text-xs font-bold text-slate-500" x-text="t('poin →','marks →')"></span>
                                     <span class="text-xs font-extrabold text-slate-700 tabular-nums"
                                           x-text="row.scaledEach + ' ' + t('poin/soal','marks each')"></span>
                                     <span class="ml-auto text-xs font-extrabold text-primary-700 tabular-nums"
-                                          x-text="row.scaledSubtotal + ' / 100'"></span>
+                                          x-text="row.scaledSubtotal + ' / ' + pointsLimit"></span>
                                 </div>
                             </template>
                         </div>
 
                         <p class="text-[10px] font-semibold text-slate-400 mt-2"
-                           x-text="t('Nilai mentah discaling agar total selalu tepat 100 — tiap soal dalam satu tipe bernilai sama.',
-                                     'Raw marks are scaled so the total is always exactly 100 — every question of a type is worth the same.')"></p>
+                           x-text="t('Poin disesuaikan dengan total ujian. Bobot relatif tiap tipe soal tetap sama.',
+                                     'Points are scaled to the exam total. Each question type keeps its relative weight.')"></p>
 
                         <label x-show="hasPartialTypes" class="flex items-start gap-2 mt-3 p-2.5 rounded-xl border-2 border-slate-200 cursor-pointer">
                             <input type="checkbox" x-model="_partialOn" class="mt-0.5">
@@ -1153,6 +1301,11 @@
                                 <span x-text="t('Tambah','Add') + ' ' + t(c.id, c.en)"></span>
                             </button>
                         </template>
+                        <button type="button" @click="addQuestionOf('pgk', false, 'multi')"
+                                class="flex items-center gap-2 px-3 py-2.5 rounded-xl font-bold text-sm border-2 transition bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-200">
+                            <i class="fas fa-square-check" aria-hidden="true"></i>
+                            <span x-text="t('Tambah Pilihan Ganda Kompleks','Add Select all that apply')"></span>
+                        </button>
                         <button type="button" @click="normalizeTo100()"
                                 class="flex items-center gap-2 bg-primary-50 hover:bg-primary-100 text-primary-700 px-3 py-2.5 rounded-xl font-bold text-sm border-2 border-primary-200 transition">
                             <i class="fas fa-balance-scale"></i>100%
@@ -1203,7 +1356,7 @@
                                 </div>
                             </template>
                         </div>
-                        <details class="mt-2 rounded-xl border border-cyan-100 bg-cyan-50/60 px-3 py-2" x-show="(stimuli || []).length">
+                        <details {% if not exam %}open{% endif %} class="mt-2 rounded-xl border border-cyan-100 bg-cyan-50/60 px-3 py-2" x-show="(stimuli || []).length">
                             <summary class="text-[11px] font-extrabold text-cyan-700 cursor-pointer" x-text="t('Cara pakai & cara penilaian','How it works & how it is marked')"></summary>
                             <div class="mt-2 space-y-1 text-[11px] font-semibold text-cyan-700/90">
                                 <p x-text="t('Cara pakai: buat stimulus, tulis konteksnya, lalu pada tiap soal pilih stimulus itu di daftar Stimulus. Sub-soal bisa bertipe apa pun, termasuk Angka/Isian dan Matriks.',
@@ -1852,7 +2005,7 @@
                                         </div>
                                     </div>
 
-                                    <details class="rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-2">
+                                    <details {% if not exam %}open{% endif %} class="rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-2">
                                         <summary class="text-[11px] font-extrabold text-indigo-700 cursor-pointer" x-text="t('Cara pakai & cara penilaian','How it works & how it is marked')"></summary>
                                         <div class="mt-2 space-y-1 text-[11px] font-semibold text-indigo-700/90">
                                             <p x-text="t('Cara pakai: tulis soal yang jawabannya satu angka atau satu kata. Untuk angka, isi jawaban benar dan toleransi bila jawaban boleh bergeser (mis. 0,2). Untuk teks, tambahkan semua ejaan yang Anda terima.',
@@ -1931,7 +2084,7 @@
                                         </div>
                                     </template>
 
-                                    <details class="rounded-xl border border-fuchsia-100 bg-fuchsia-50/60 px-3 py-2">
+                                    <details {% if not exam %}open{% endif %} class="rounded-xl border border-fuchsia-100 bg-fuchsia-50/60 px-3 py-2">
                                         <summary class="text-[11px] font-extrabold text-fuchsia-700 cursor-pointer" x-text="t('Cara pakai & cara penilaian','How it works & how it is marked')"></summary>
                                         <div class="mt-2 space-y-1 text-[11px] font-semibold text-fuchsia-700/90">
                                             <p x-text="t('Cara pakai: tulis baris (pernyataan/item) dan opsi yang dipakai bersama semua baris. Pilih Satu pilihan bila tiap baris hanya punya satu jawaban benar, atau Banyak pilihan bila satu baris bisa punya beberapa.',
@@ -1973,7 +2126,6 @@
                     recorded_violations: {{ recorded_violations|default(0) }},
                     penalty_per_violation: {{ exam.get('penalty_per_violation', 5) if exam else 5 }},
                     max_violations: {{ exam.get('max_violations', 5) if exam else 5 }},
-                    fullscreen_required: {{ 'true' if (exam.get('fullscreen_required') if exam else True) else 'false' }},
                     watermark_name: {{ 'true' if (exam.get('watermark_name') if exam else True) else 'false' }},
                     block_copy_paste: {{ 'true' if (exam.get('block_copy_paste') if exam else True) else 'false' }},
                     block_right_click: {{ 'true' if (exam.get('block_right_click') if exam else True) else 'false' }},
@@ -2052,15 +2204,8 @@
                         <span x-text="t('Penalti','Penalty') + ' ' + penalty_per_violation"></span>
                         <span>&middot;</span>
                         <span x-text="t('Maks pelanggaran','Max violations') + ' ' + max_violations"></span>
-                        <span>&middot;</span>
-                        <span :class="fullscreen_required ? 'text-emerald-600 font-bold' : 'text-slate-400'" x-text="'Fullscreen ' + (fullscreen_required ? 'on' : 'off')"></span>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs sm:text-sm">
-                        <label class="flex items-center gap-2 p-2.5 rounded-xl border-2 cursor-pointer transition"
-                               :class="fullscreen_required ? 'border-primary-300 bg-primary-50' : 'border-slate-200'">
-                            <input type="checkbox" x-model="fullscreen_required" name="fullscreen_required" value="true" class="w-4 h-4 text-primary-600 rounded">
-                            <span class="font-bold text-slate-700" x-text="t('Wajib Fullscreen','Fullscreen required')"></span>
-                        </label>
                         <label class="flex items-center gap-2 p-2.5 rounded-xl border-2 cursor-pointer transition"
                                :class="watermark_name ? 'border-primary-300 bg-primary-50' : 'border-slate-200'">
                             <input type="checkbox" x-model="watermark_name" name="watermark_name" value="true" class="w-4 h-4 text-primary-600 rounded">
@@ -2151,12 +2296,14 @@
                        the only sign it was running was the browser tab spinner —
                        so a teacher whose connection took a moment clicked again
                        and submitted the paper twice. #}
-                    <button type="submit" name="action" value="publish" data-sg-busy
+                    <button type="submit" name="action" value="publish" data-sg-busy formnovalidate
                             class="bg-gradient-to-r from-emerald-600 to-emerald-500 text-white px-5 py-3 rounded-xl font-extrabold shadow-lg hover:from-emerald-700 hover:to-emerald-600 transition flex items-center gap-2"
                             :title="t('Simpan dan publikasikan — siswa langsung bisa mengerjakannya','Save and publish — students can start immediately')">
                         <i class="fas fa-paper-plane"></i><span x-text="t('Publish &amp; Kirim ke Kelas','Publish &amp; Send to Classes')"></span>
                     </button>
                 </div>
+                <p id="exam-publish-warning" role="alert" tabindex="-1" hidden
+                   class="p-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-800 font-semibold"></p>
             </form>
         </div>
 
@@ -2446,7 +2593,7 @@ function questionManager() {
                         q.bonus = k === 'bonus';
                         q.answers = Array.isArray(k) ? k : (k && k !== 'essay' ? [k] : ['A']);
                     } else if (kind === 'truefalse') {
-                        q.tf = (k === 'false' || k === false) ? 'false' : 'true';
+                        q.tf = k === '' ? '' : ((k === 'false' || k === false) ? 'false' : 'true');
                     } else if (kind === 'match') {
                         var pairs = (k && k.pairs) || (Array.isArray(k) ? k : []) || [];
                         q.pairs = pairs.map(function(p) {
@@ -2557,6 +2704,9 @@ function questionManager() {
                 return {v: c.v, id: l.id, en: l.en, icon: l.icon, btn: l.btn};
             });
         })(),
+        initialPoints: {{ (exam.get('total_points', 100) if exam else 100) | tojson }},
+        pointsLimit: {{ (exam.get('total_points', 100) if exam else 100) | tojson }},
+        previewPoints(value) { return Math.round(value * 100) / 100; },
         get objectiveCount() { return this.questions.filter(q => this.isObjectiveType(q.type)).length; },
         get essayCount() { return this.questions.filter(q => !this.isObjectiveType(q.type)).length; },
         get objectivePct() { return this._objectivePct != null ? +this._objectivePct : 50; },
@@ -2599,15 +2749,14 @@ function questionManager() {
             var rows = [];
             SG_SCHEME_ORDER.forEach(function(t) {
                 var idxs = buckets[t] || [];
-                if (!idxs.length) return;
                 var scaled = idxs.map(function(i) { return points[i] || 0; });
                 var sum = scaled.reduce(function(a, b) { return a + b; }, 0);
                 rows.push({
                     type: t, kind: sgKind(t), count: idxs.length,
                     marks: self.marksOf(t),
                     rawSubtotal: Math.round(self.marksOf(t) * idxs.length * 100) / 100,
-                    scaledEach: Math.round((sum / idxs.length) * 100) / 100,
-                    scaledSubtotal: Math.round(sum * 100) / 100,
+                    scaledEach: idxs.length ? self.previewPoints(sum / idxs.length * self.pointsLimit / 100) : 0,
+                    scaledSubtotal: self.previewPoints(sum * self.pointsLimit / 100),
                 });
             });
             return rows;
@@ -2631,16 +2780,21 @@ function questionManager() {
             var self = this;
             SG_SCHEME_ORDER.forEach(function(t) {
                 if (self._schemeByType[t] != null) return;
-                if (!self.questions.some(function(q) { return sgSchemeType(q.type) === t; })) return;
                 self._schemeByType[t] = self.marksOf(t);
             });
         },
+        savedWeights: {{ (exam.question_weights if exam else {}) | tojson }},
+        weightLayout() {
+            return JSON.stringify([this.objectivePct, this.essayPct, this.questions.map(q => [q._id, q.type])]);
+        },
+        originalWeightLayout: null,
         init() {
+            this.originalWeightLayout = this.weightLayout();
             this.seedScheme();
             this.$watch('questions.length', () => this.seedScheme());
         },
         useMarkScheme() { this._schemeOn = true; },
-        resetSchemeMarks() { this._schemeByType = {}; this._schemeOn = true; },
+        resetSchemeMarks() { this._schemeByType = {}; this.seedScheme(); this._schemeOn = true; },
         // Every id is a string, so a question added after a restore can never
         // borrow a restored id — that collision is what made Alpine's x-for reuse
         // the wrong DOM node and draw one question's key inside another's card.
@@ -2928,7 +3082,53 @@ function questionManager() {
                 return {id: st.id, numbers: idxs.join(', ')};
             });
         },
-        addQuestionOf(type) { this.questions.push(this.blankQuestion(type)); },
+        blankBulkQuestion(type) {
+            const question = this.blankQuestion(type);
+            switch (question._kind) {
+                case 'choice': question.answers = []; break;
+                case 'truefalse': question.tf = ''; break;
+                case 'match': question.pairs = [{l: '', r: ''}]; break;
+                case 'pgk': question.pgkStatements = question.pgkStatements.map(() => ''); break;
+                case 'matrix': question.mxRows.forEach(row => { row.text = ''; }); break;
+            }
+            return question;
+        },
+        applyQuestionCount(type, input) {
+            const rows = this.questions.map((q, index) => ({q, index}))
+                .filter(({q}) => sgSchemeType(q.type) === type).reverse();
+            const count = input.valueAsNumber;
+            input.value = rows.length;
+            if (!Number.isSafeInteger(count) || count < 0 || count > 500 || count === rows.length) return;
+
+            if (count > rows.length) {
+                const mark = this.marksOf(type);
+                if (this._schemeByType[type] == null) this._schemeByType[type] = mark;
+                for (let i = rows.length; i < count; i++) this.addQuestionOf(type, true);
+            } else {
+                const blank = [], filled = [];
+                for (const row of rows) {
+                    const {_initial, ...fields} = row.q;
+                    const untouched = _initial === JSON.stringify(fields);
+                    (untouched ? blank : filled).push(row);
+                }
+                const removed = blank.concat(filled).slice(0, rows.length - count);
+                const numbers = removed.filter(row => filled.includes(row))
+                    .map(({index}) => index + 1).sort((a, b) => a - b);
+                if (numbers.length && !window.confirm(
+                    sgT('Hapus soal berikut beserta isinya?', 'Delete these questions and their contents?') +
+                    ' ' + numbers.join(', '))) return;
+                const indexes = new Set(removed.map(({index}) => index));
+                this.questions = this.questions.filter((q, index) => !indexes.has(index));
+            }
+            input.value = count;
+            input.dispatchEvent(new Event('change', {bubbles: true}));
+        },
+        addQuestionOf(type, bulk = false, pgkSelect = 'single') {
+            const question = bulk ? this.blankBulkQuestion(type) : this.blankQuestion(type);
+            if (type === 'pgk') question.pgkSelect = pgkSelect;
+            question._initial = JSON.stringify(question);
+            this.questions.push(question);
+        },
         addMcq() { this.addQuestionOf('mcq'); },
         addEssay() { this.addQuestionOf('essay_canvas'); },
         removeQuestion(i) { this.questions.splice(i, 1); },
@@ -3252,7 +3452,7 @@ function questionManager() {
             const kind = this.kindOf(q);
             if (kind === 'choice') {
                 if (q.bonus) return 'bonus';
-                const answers = (q.answers && q.answers.length) ? q.answers : [this.optionLetters[0]];
+                const answers = q.answers || [];
                 // One letter for a single-answer question (the shape it has always
                 // stored) and the *set* for the exception: the stored key says how
                 // many answers the question allows, so a report or a hand-written
@@ -3260,7 +3460,7 @@ function questionManager() {
                 if (this.isMulti(q)) return answers.slice();
                 return answers.length === 1 ? answers[0] : answers;
             }
-            if (kind === 'truefalse') return q.tf || 'true';
+            if (kind === 'truefalse') return q.tf || '';
             if (kind === 'match') {
                 const out = {pairs: (q.pairs || [])
                     .map(p => ({left: String(p.l || '').trim(), right: String(p.r || '').trim()}))
@@ -3333,6 +3533,9 @@ function questionManager() {
             // pools, split per question. That is what keeps opening and saving an
             // older exam from re-scoring marks already in students' hands.
             if (!this._schemeOn) {
+                if (this.savedWeights && Object.keys(this.savedWeights).length && this.weightLayout() === this.originalWeightLayout) {
+                    return JSON.stringify(this.savedWeights);
+                }
                 return JSON.stringify(Object.fromEntries(this.questions.map((q,i) => [i, this.isObjectiveType(q.type) ? this.objectivePerQ : this.essayPerQ])));
             }
             // With a scheme, the marks are the scheme's own — and the save route
@@ -3535,16 +3738,14 @@ function gradeComponentPicker() {
     };
 }
 
-function prepareSubmit() {
-    return true;
-}
-
 function deleteExam(id) {
     if (confirm(sgT('Hapus ujian ini?', 'Delete this exam?'))) {
         fetch('/teacher/exams/' + id, {method:'DELETE'}).then(() => window.location.href='/teacher/exams');
     }
 }
 </script>
+<link rel="stylesheet" href="{{ asset_v('css/exam-schedule.css') }}">
+<script src="{{ asset_v('js/exam-schedule.js') }}"></script>
 <script src="{{ asset_v('js/exam-window.js') }}"></script>
 <script>
 /* One toggle, two clocks: the duration the form already collects, and the window
@@ -3580,9 +3781,109 @@ function deleteExam(id) {
     var form = document.querySelector('form[data-save-url]');
     if (!form || !window.SGExamAutosave) return;
     var idField = form.querySelector('[name="draft_id"]');
+    var owner = form.elements.namedItem('teacher_id');
+    var sebChoice = form.querySelector('[name="require_seb"]');
+    var sebPanel = document.getElementById('new-exam-seb-panel');
+    var savedSebChoice;
+    var publishing = false;
+    var inFlight;
+    var warning = document.getElementById('exam-publish-warning');
+    var points = form.elements.namedItem('total_points');
+    window.rescaleExamPoints = async function (button, t) {
+        if (!points.reportValidity() || publishing) return;
+        if (!window.confirm(t('Terapkan skala poin baru ke hasil ujian ini?',
+            'Apply the new point scale to this exam’s results?'))) return;
+        publishing = true;
+        button.disabled = true;
+        try {
+            await inFlight;
+            const body = new FormData();
+            body.set('total_points', points.value);
+            body.set('previous_total_points', points.dataset.savedPoints);
+            const reply = await fetch(points.dataset.rescaleUrl, {
+                method: 'POST', body, headers: {Accept: 'application/json'}
+            });
+            const data = await reply.json().catch(() => ({}));
+            if (!reply.ok || !data.ok) {
+                throw new Error(data.error || t('Total poin gagal disimpan.', 'Could not save total points.'));
+            }
+            points.dataset.savedPoints = String(data.total_points);
+            const state = Alpine.$data(points);
+            state.initialPoints = data.total_points;
+            state.pointsLimit = data.total_points;
+            warning.hidden = true;
+        } catch (error) {
+            showWarning(error.message);
+        } finally {
+            publishing = false;
+            button.disabled = false;
+        }
+    };
+    function showWarning(message, field) {
+        warning.textContent = message;
+        warning.hidden = false;
+        warning.focus();
+        if (field && field.getClientRects().length) field.focus();
+    }
+    form.addEventListener('submit', async function (event) {
+        if (event.submitter?.value !== 'publish') return;
+        event.preventDefault();
+        if (publishing) return;
+        var invalid = Array.from(form.elements).find(function (field) {
+            return field.willValidate && field.getClientRects().length && !field.validity.valid;
+        });
+        if (invalid) {
+            window.sgBusy?.clear(event.submitter);
+            window.sgBusy?.finish();
+            showWarning(invalid.validationMessage, invalid);
+            return;
+        }
+        if (points?.dataset.sittingStarted === 'true' && Number(points.value) !== Number(points.dataset.savedPoints)) {
+            window.sgBusy?.clear(event.submitter);
+            window.sgBusy?.finish();
+            showWarning(sgT('Gunakan tombol Hitung Ulang Nilai untuk menerapkan skala poin baru.',
+                'Use Recalculate Scores to apply the new point scale.'), points);
+            return;
+        }
+        publishing = true;
+        warning.hidden = true;
+        var button = event.submitter;
+        button.disabled = true;
+        var navigating = false;
+        try {
+            await inFlight;
+            var body = new FormData(form);
+            body.set('action', 'publish');
+            var reply = await fetch(form.getAttribute('action'), {
+                method: 'POST', body: body, credentials: 'same-origin',
+                headers: {'Accept': 'application/json'}
+            });
+            var data = await reply.json().catch(function () { return {}; });
+            if (reply.ok && data.redirect) {
+                navigating = true;
+                window.location.assign(data.redirect);
+                return;
+            }
+            var field = data.field ? form.elements.namedItem(data.field) : null;
+            showWarning(data.error || sgT('Ujian belum bisa dipublikasikan. Coba lagi.',
+                'Could not publish the exam. Try again.'), field?.getClientRects ? field : field?.[0]);
+        } catch (error) {
+            showWarning(sgT('Koneksi terputus saat memublikasikan. Periksa koneksi sebelum mencoba lagi.',
+                'Connection lost during publication. Check your connection before retrying.'));
+        } finally {
+            if (!navigating) {
+                publishing = false;
+                window.sgBusy?.clear(button);
+                window.sgBusy?.finish();
+                button.disabled = false;
+                form.dispatchEvent(new Event('change'));
+            }
+        }
+    });
     window.SGExamAutosave.wire({
         form: form,
         indicator: document.getElementById('autosave-status'),
+        paused: function () { return publishing || (owner && !owner.value); },
         read: function () { return window.SGExamAutosave.collect(form); },
         send: function (state) {
             var body = new FormData();
@@ -3590,9 +3891,13 @@ function deleteExam(id) {
             /* The two fields the module owns belong to this request, not to the
                form the teacher is typing in: a draft id that is not there yet,
                and the verb that tells the save door not to navigate. */
+            if (points?.dataset.sittingStarted === 'true') body.delete('total_points');
             body.append('action', 'autosave');
             body.append('draft_id', state.id || '');
-            return fetch(form.getAttribute('action'), {
+            var choosingOwner = owner && !state.id;
+            if (choosingOwner) owner.disabled = true;
+            var savedOwner = false;
+            inFlight = fetch(form.getAttribute('action'), {
                 method: 'POST',
                 body: body,
                 credentials: 'same-origin',
@@ -3611,6 +3916,10 @@ function deleteExam(id) {
                            claiming it was written when we cannot read the answer
                            is exactly the lie this whole change is against. */
                         if (data === null) return { queued: true };
+                        if (reply.ok && data.exam_id && !state.id) {
+                            savedSebChoice = body.get('require_seb') === 'true';
+                            savedOwner = true;
+                        }
                         return { ok: reply.ok && data.ok !== false,
                                  exam_id: data.exam_id,
                                  error: data.error };
@@ -3618,13 +3927,24 @@ function deleteExam(id) {
             })
             /* Offline, DNS gone, connection reset mid-flight: `fetch` rejects and
                no verdict exists. The draft is queued, not marked as failed. */
-            .catch(function () { return { queued: true }; });
+            .catch(function () { return { queued: true }; })
+            .finally(function () {
+                if (choosingOwner && !savedOwner) owner.disabled = false;
+            });
+            return inFlight;
         },
         adopt: function (examId) {
             /* The draft exists now, so every later save and the explicit Publish
                write that row. The edit address is the server url_for with the
                placeholder swapped, so no path is spelled out in JavaScript. */
             if (idField) idField.value = examId;
+            if (owner) owner.disabled = true;
+            if (sebChoice && sebPanel) {
+                sebChoice.checked = savedSebChoice;
+                sebChoice.disabled = true;
+                sebPanel.href = sebPanel.dataset.panelUrl.replace('SG_DRAFT_ID', examId);
+                sebPanel.hidden = false;
+            }
             form.setAttribute('action',
                 form.getAttribute('data-save-url').replace('SG_DRAFT_ID', examId));
         },

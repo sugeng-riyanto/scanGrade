@@ -2,6 +2,8 @@
 
 **Status:** technical specification / staging-first proposal. **This document authorizes no production enablement, schema migration, or VPS change.**
 
+**Historical context:** this proposal records the October 2026 design, not the current operating state. Its implementation inventory and proposed gaps must be revalidated against the exact release commit. Ordinary classroom ScanMeet, its private school pilot, and Exam Mode require separate authorization and evidence. Passing CI on this documentation branch does not validate any of those deployments.
+
 **Chosen policy (fixed for Exam Mode):** mode=exam; camera=required; microphone=ask; chat=off; raise_hand=on; recording=off; screen_share=off; layout=grid. The examination/answering service is always authoritative. A media or camera failure must never submit, reset, invalidate, or shorten an examination.
 
 ## 1. Existing ScanGrade implementation — build on it

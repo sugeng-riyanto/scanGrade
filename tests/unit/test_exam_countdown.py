@@ -350,22 +350,31 @@ def _evaluate(html: str, expression: str, inputs: list) -> list:
     return json.loads(done.stdout.strip())
 
 
-def _tick(html: str, states: list) -> list:
-    """Run the page's own timer callback, three times per starting state."""
+def _tick(html: str, states: list, *, server_left=0, online=True) -> list:
+    """Run the page's timer and server confirmation against a controlled clock."""
     match = TICK.search(html)
     assert match, "the page no longer has a one-second timer to run"
-    body = match.group(1)
+    confirm = html.split("        confirmDeadline() {", 1)[1].split("        markDirty() {", 1)[0]
+    countdown = COUNTDOWN.search(html)
+    assert countdown
     script = (
-        "const body = " + json.dumps(body) + ";\n"
+        countdown.group(0) + "\n"
+        "Object.defineProperty(globalThis, 'navigator', {value: {onLine: "
+        + json.dumps(online) + "}});\n"
+        "globalThis.fetch = async () => ({ok:true, json:async () => "
+        "({ok:true, seconds_left: " + json.dumps(server_left) + "})});\n"
+        "const body = " + json.dumps(match.group(1)) + ";\n"
         "const tick = new Function('return function(){' + body + '}')();\n"
         "const states = " + json.dumps(states) + ";\n"
-        "console.log(JSON.stringify(states.map(function (s) {\n"
-        "  const c = {timeLeft: s, submitted: false, alerts: 0,\n"
+        "Promise.all(states.map(async function (s) {\n"
+        "  const c = {timeLeft: s, submitted: false, alerts: 0, _deadlineCheckAt: 0,\n"
         "    submitExam(f) { this.submitted = true; this.forced = f; },\n"
-        "    _deadlineAlert() { this.alerts++; }};\n"
+        "    _deadlineAlert() { this.alerts++; },\n"
+        "    confirmDeadline() {" + confirm + "};\n"
         "  for (let i = 0; i < 3; i++) tick.call(c);\n"
+        "  await new Promise(setImmediate);\n"
         "  return {out: c.timeLeft, submitted: c.submitted, forced: !!c.forced, alerts: c.alerts};\n"
-        "})));\n"
+        "})).then(results => console.log(JSON.stringify(results)));\n"
     )
     done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
@@ -442,6 +451,13 @@ class TestAPaperWithNoDeadlineHasNoCountdown:
         assert got[1]["submitted"] is True, (
             "a paper whose clock had already run out was not submitted"
         )
+
+    @needs_node
+    def test_a_stale_zero_is_replaced_by_the_servers_extended_time(self, app):
+        html = _render_page(app)
+        assert _tick(html, [0], server_left=45)[0]["out"] == 45
+        assert _tick(html, [0], server_left=45)[0]["submitted"] is False
+        assert _tick(html, [0], online=False)[0]["submitted"] is False
 
 
 # ── a time signal is a number ───────────────────────────────────────────────

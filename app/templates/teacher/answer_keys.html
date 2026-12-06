@@ -1,39 +1,157 @@
-{% set content_lang = 'id' %}
 {% extends "base.html" %}
-{% block title %}Kunci Jawaban - {{ exam.title }}{% endblock %}
+{% block title %}{{ exam.title }}{% endblock %}
+{% block body_class %}answer-key-page{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
+<style>
+.answer-key-page .sg-content {max-width:none}
+.key-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem}
+.key-grid > *, .answer-key-page details {min-width:0;overflow-wrap:anywhere}
+.key-grid button[aria-pressed="true"] {outline:2px solid currentColor;outline-offset:-5px}
+.key-status {position:sticky;top:0;z-index:var(--sg-layer-sticky);background:var(--bg-card);border-bottom:1px solid var(--border-strong);padding:.75rem}
+.sg-key-step {min-width:0;scroll-margin-top:4.5rem}
+.sg-key-upload {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));align-items:end;gap:.75rem;margin-top:1rem}
+.sg-key-upload > * {min-width:0;overflow-wrap:anywhere}
+.sg-key-upload > p {grid-column:1/-1}
+.sg-key-upload input[type="file"] {padding:.4rem 0}
+.sg-key-upload-link {display:inline-flex;align-items:center;min-height:44px}
+@media (max-width: 40rem) {
+    .sg-key-upload {grid-template-columns:1fr}
+    .sg-key-upload button {width:100%;}
+}
+
+</style>
+{% endblock %}
 {% block content %}
-<div class="p-4 lg:p-6 max-w-4xl mx-auto" x-data="answerKeyEditor()" x-init="init()">
-    <div class="flex items-center justify-between mb-6">
+{% set server_id = (ui_prefs|default({})).get('lang', 'en') == 'id' %}
+<div class="w-full" x-data="answerKeyEditor()" x-init="init()">
+    <div class="flex items-center justify-between flex-wrap gap-3 mb-6">
         <div>
-            <a href="/teacher/exams" class="text-sm text-primary-600 hover:underline">&larr; Kembali ke Daftar Ujian</a>
+            <a href="{{ url_for('teacher.essay_review', exam_id=exam.id) }}" class="text-sm text-primary-600 hover:underline">&larr; <span x-text="t('Kembali ke Koreksi Ujian','Back to Exam Marking')">Back to Exam Marking</span></a>
             <h1 class="text-2xl font-bold mt-1">{{ exam.title }}</h1>
-            <p class="text-sm text-gray-500">Atur kunci jawaban untuk soal pilihan ganda</p>
+            <p class="text-sm text-gray-500"><span x-text="t('Kelola kunci objektif dan jawaban acuan esai','Manage objective keys and essay reference answers')">Manage objective keys and essay reference answers</span></p>
         </div>
-        <button form="answer-form" type="submit" class="btn btn-primary">
-            <i class="fas fa-save"></i> Simpan & Hitung Ulang
-        </button>
     </div>
 
-    <form id="answer-form" method="POST">
+    <nav aria-label="{{ 'Langkah kunci jawaban' if server_id else 'Answer key steps' }}" :aria-label="t('Langkah kunci jawaban','Answer key steps')" class="mb-4 flex flex-wrap gap-2">
+        <a class="btn btn-secondary tap-44" href="#key-upload" x-text="t('1. Unggah','1. Upload')">{{ '1. Unggah' if server_id else '1. Upload' }}</a>
+        <a class="btn btn-secondary tap-44" href="#key-edit" x-text="t('2. Tinjau dan simpan','2. Review and save')">{{ '2. Tinjau dan simpan' if server_id else '2. Review and save' }}</a>
+        <a class="btn btn-secondary tap-44" href="#key-download" x-text="t('3. Unduh','3. Download')">{{ '3. Unduh' if server_id else '3. Download' }}</a>
+    </nav>
+    <section class="card p-4 mb-4 sg-key-step" id="key-upload" aria-labelledby="key-upload-title">
+        <h2 class="font-bold" id="key-upload-title">1. <span x-text="t('Unggah kunci jawaban','Upload answer key')">{{ 'Unggah kunci jawaban' if server_id else 'Upload answer key' }}</span></h2>
+        <p class="mt-2 text-sm" x-text="t('ScanGrade menampilkan pratinjau sebelum mengubah kunci yang tersimpan.','ScanGrade shows a preview before changing the saved key.')">{{ 'ScanGrade menampilkan pratinjau sebelum mengubah kunci yang tersimpan.' if server_id else 'ScanGrade shows a preview before changing the saved key.' }}</p>
+            <form method="POST" enctype="multipart/form-data" class="sg-key-upload" x-data="{ reading: false }" @submit="if (saving || revision !== savedRevision) { $event.preventDefault(); retrySave(); } else { reading = true; }">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="xlsx_action" value="source_preview">
+                <label class="block text-sm font-bold">
+                    <span x-text="t('File resmi kunci jawaban','Official answer key file')">Official answer key file</span>
+                    <input class="block w-full min-h-[44px] font-normal" type="file" name="workbook" required
+                           aria-describedby="key-upload-format" accept=".docx,.xlsx,.pdf,.png,.jpg,.jpeg,.webp,.md,.qmd">
+                </label>
+                <label class="block text-sm font-bold">
+                    <span x-text="t('Bahasa OCR (foto atau PDF scan)','OCR language (image or scanned PDF)')">OCR language (image or scanned PDF)</span>
+                    <select name="ocr_language" class="block w-full rounded-xl border border-gray-200 px-3 py-2 tap-44">
+                        <option value="ind">Bahasa Indonesia</option>
+                        <option value="eng">English</option>
+                        <option value="ara" lang="ar">العربية</option>
+                        <option value="chi_sim" lang="zh-Hans">简体中文</option>
+                    </select>
+                </label>
+                <button type="submit" class="btn btn-primary tap-44" :disabled="reading" :aria-busy="reading"><span x-text="t('Baca file dan tinjau','Read file and review')">{{ 'Baca file dan tinjau' if server_id else 'Read file and review' }}</span></button>
+                <p class="w-full text-sm text-gray-500" id="key-upload-format">
+                    <span x-text="t('DOCX, XLSX, PDF, JPG/PNG/WebP, MD atau QMD, maks. 5 MB. Gunakan label seperti Jawaban 1: B. Nomor yang kosong tidak diisi otomatis.','DOCX, XLSX, PDF, JPG/PNG/WebP, MD or QMD, max 5 MB. Label answers explicitly, e.g., Answer 1: B. Missing answers are never filled automatically.')">{{ 'Maks. 5 MB. Gunakan label seperti Jawaban 1: B.' if server_id else 'Max 5 MB. Label answers explicitly, e.g., Answer 1: B.' }}</span>
+                </p>
+                <p class="text-sm" role="status" x-show="saving || revision !== savedRevision" x-cloak
+                   x-text="t('Simpan perubahan manual dulu, lalu unggah file.','Wait for manual changes to save before uploading.')"></p>
+                <p class="text-sm" role="status" x-show="reading" x-cloak x-text="t('Membaca file. Kunci belum berubah.','Reading the file. Saved keys have not changed.')"></p>
+            </form>
+        <a class="sg-key-upload-link text-sm font-bold text-primary-700" href="#key-edit"
+           x-text="t('Tidak punya file? Isi kunci secara manual','No file? Enter the key manually')">{{ 'Tidak punya file? Isi kunci secara manual' if server_id else 'No file? Enter the key manually' }}</a>
+    </section>
+    <details class="card p-4 mb-4">
+        <summary class="font-bold cursor-pointer"><span x-text="t('Template dan prompt AI (opsional)','Template and AI prompt (optional)')">{{ 'Template dan prompt AI (opsional)' if server_id else 'Template and AI prompt (optional)' }}</span></summary>
+        <div class="space-y-3 mt-3">
+            <p class="text-sm" x-text="t('Unduh template, isi sendiri atau salin prompt untuk mengonversi kunci yang sudah ada. Unggah kembali XLSX di langkah 1. ScanGrade tidak mengirim file ke AI eksternal.','Download the template. Fill it in yourself, or copy the prompt to convert your existing key. Upload the XLSX at step 1. ScanGrade does not send files to external AI.')">{{ 'Unduh template, isi sendiri atau gunakan prompt, lalu unggah kembali XLSX.' if server_id else 'Download the template, fill it in or use the prompt, then upload the XLSX.' }}</p>
+            <div class="space-y-3"
+                 x-data='{ language: lang === "id" ? "id" : "en", copied: false, prompts: {{ workbook_prompts | tojson }} }'>
+                <label class="block text-sm font-bold" for="key-workbook-language"><span x-text="t('Bahasa template','Template language')">Template language</span></label>
+                <select id="key-workbook-language" class="block rounded-xl border border-gray-200 px-3 py-2"
+                        x-model="language" @change="copied = false" x-init="$watch('lang', value => { if (language === 'id' || language === 'en') language = value === 'id' ? 'id' : 'en'; copied = false; })">
+                    <option value="id">Bahasa Indonesia</option>
+                    <option value="en">English</option>
+                    <option value="ar" lang="ar" dir="rtl">العربية</option>
+                    <option value="zh-Hans" lang="zh-Hans">简体中文</option>
+                    <option value="ja" lang="ja">日本語</option>
+                    <option value="ko" lang="ko">한국어</option>
+                    <option value="source" x-text="t('Ikuti bahasa soal','Follow each question’s language')">Follow each question’s language</option>
+                </select>
+                {% set package_url = url_for('teacher.answer_keys', exam_id=exam.id, download='xlsx-package') %}
+                <a class="btn btn-secondary inline-flex" href="{{ package_url }}"
+                   :href="$el.getAttribute('data-package-url') + '&language=' + language"
+                   data-package-url="{{ package_url }}">
+                    <i class="fas fa-file-zipper" aria-hidden="true"></i> <span x-text="t('Unduh Paket AI (.zip)','Download AI Package (.zip)')">Download AI Package (.zip)</span>
+                </a>
+                {% set template_url = url_for('teacher.answer_keys', exam_id=exam.id, download='xlsx-template') %}
+                <a class="btn btn-secondary inline-flex" href="{{ template_url }}"
+                   :href="$el.getAttribute('data-template-url') + '&language=' + language"
+                   data-template-url="{{ template_url }}"><span x-text="t('Unduh Template (.xlsx)','Download Template (.xlsx)')">Download Template (.xlsx)</span></a>
+                <p class="text-sm text-gray-500"><span x-text="t('Template mengikuti jumlah, urutan, dan tipe soal yang tersimpan. Setelah mengubah susunan soal, simpan ujian dan unduh ulang.','The template follows the saved question count, order, and types. Save the exam and download a fresh template after editing the questions.')">The template follows the saved question count, order, and types. Save the exam and download a fresh template after editing the questions.</span></p>
+                <div>
+                    <label class="block text-sm font-bold mb-1" for="key-workbook-prompt"><span x-text="t('Prompt AI untuk mengubah kunci ke template','AI prompt to convert an existing key')">AI prompt to convert an existing key</span></label>
+                    <textarea id="key-workbook-prompt" x-ref="prompt" readonly rows="4" dir="auto"
+                              :lang="lang === 'id' ? 'id' : 'en'" :value="prompts[lang === 'id' ? 'id' : 'en']"
+                              class="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm">{{ workbook_prompts.id }}</textarea>
+                    <button type="button" class="btn btn-secondary"
+                            @click="if (navigator.clipboard) { navigator.clipboard.writeText($refs.prompt.value).then(() => copied = true).catch(() => { $refs.prompt.focus(); $refs.prompt.select(); }); } else { $refs.prompt.focus(); $refs.prompt.select(); }"
+                            x-text="copied ? t('Prompt disalin','Prompt copied') : t('Salin Prompt','Copy Prompt')">Salin Prompt</button>
+                </div>
+            </div>
+
+        </div>
+    </details>
+
+    <h2 class="font-bold mb-2 sg-key-step" id="key-edit">2. <span x-text="t('Tinjau dan simpan','Review and save')">{{ 'Tinjau dan simpan' if server_id else 'Review and save' }}</span></h2>
+    <p class="text-sm mb-3" x-text="t('Cocokkan kunci dan poin tiap soal. Simpan untuk menghitung ulang nilai dari jawaban yang sudah terkumpul.','Check each key and its points. Saving recalculates marks from the responses already submitted.')">{{ 'Cocokkan kunci dan poin tiap soal. Simpan untuk menghitung ulang nilai dari jawaban yang sudah terkumpul.' if server_id else 'Check each key and its points. Saving recalculates marks from the responses already submitted.' }}</p>
+    <details class="card p-4 mb-4">
+        <summary class="font-bold cursor-pointer" x-text="t('Cara menulis rumus dan grafik','How to enter formulas and charts')">How to enter formulas and charts</summary>
+        <div class="space-y-2 mt-3 text-sm">
+            <p x-text="t('Gunakan tanda dolar untuk LaTeX pada teks soal atau jawaban acuan. Untuk reaksi sederhana, gunakan perintah kimia seperti contoh.','Use dollar delimiters for LaTeX in question text or reference answers. For simple reactions, use the chemistry command shown here.')"></p>
+            <pre class="overflow-x-auto"><code>$x = \frac{-b\pm\sqrt{b^2-4ac}}{2a}$
+$F = ma$
+$\ce{2H2 + O2 -> 2H2O}$
+$\mathrm{Rp}\,1.250.000$</code></pre>
+            <p x-text="t('Tempel blok grafik pada baris tersendiri. Jenis grafik yang tersedia adalah garis, batang, dan sebar.','Paste the chart block on its own lines. Available chart types are line, bar, and scatter.')"></p>
+            <pre class="overflow-x-auto"><code>```chart
+{"type":"line","x":[1,2,3],"y":[5,8,13],"xlabel":"Bulan","ylabel":"Pendapatan (juta Rp)"}
+```</code></pre>
+        </div>
+    </details>
+
+    <form id="answer-form" method="POST" @submit.prevent="saveNow()"
+          @input="if (!$event.isComposing) fieldEdited($event.target)" @compositionend="fieldEdited($event.target)"
+          @beforeunload.window="guardLeave($event)" @online.window="retrySave()">
+        <p class="key-status mb-4 text-sm font-semibold" role="status" aria-live="polite" x-text="saveMessage || t('Pilih jawaban dan isi poin. Perubahan disimpan otomatis. Gunakan titik untuk desimal, misalnya 1.25.','Select answers and enter points. Changes save automatically. Use a decimal point, for example 1.25.')"></p>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="answer_key" id="answer-key-input" :value="getJson()">
 
         {% if questions|selectattr("kind", "equalto", "choice")|list|length == 0 %}
         <div class="card p-8 text-center">
             <div class="text-4xl mb-3">&#x1F4DD;</div>
-            <p class="font-semibold">Tidak ada soal pilihan ganda</p>
-            <p class="text-sm text-gray-500 mt-1">Poin dan kunci tipe soal lain ada di bawah.</p>
+            <p class="font-semibold"><span x-text="t('Tidak ada soal pilihan ganda','No multiple-choice questions')">No multiple-choice questions</span></p>
+            <p class="text-sm text-gray-500 mt-1"><span x-text="t('Poin dan kunci tipe soal lain ada di bawah.','Points and keys for other question types are below.')">Points and keys for other question types are below.</span></p>
         </div>
         {% else %}
-        <div class="space-y-3">
+        <div class="key-grid">
             {% for q in questions %}
             {% if q.kind == 'choice' %}
             <div class="card p-4">
                 <div class="flex items-center justify-between mb-3">
-                    <span class="font-bold text-sm">Soal {{ q.index + 1 }}</span>
+                    <span class="font-bold text-sm"><span x-text="t('Soal','Question')">Question</span> {{ q.index + 1 }}</span>
                     <label class="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
                         <input type="checkbox" @change="toggleBonus({{ q.index }})"
                                {{ 'checked' if q.is_bonus else '' }}>
-                        <span class="text-amber-600">Bonus (semua benar)</span>
+                        <span class="text-amber-600"><span x-text="t('Bonus (semua benar)','Bonus (all answers correct)')">Bonus (all answers correct)</span></span>
                     </label>
                 </div>
                 {# What this question accepts, said in the teacher's own words: one
@@ -41,7 +159,7 @@
                    a single-answer question cannot be given two letters by clicking. #}
                 <p class="mb-2 text-xs font-semibold {% if q.mode == 'multi' %}text-primary-700{% else %}text-gray-500{% endif %}"
                    data-key-mode="{{ q.mode }}">
-                    {% if q.mode == 'multi' %}Pilih semua jawaban yang benar{% else %}Pilih satu jawaban{% endif %}
+                    {% if q.mode == 'multi' %}<span x-text="t('Pilih semua jawaban yang benar','Select all correct answers')">Select all correct answers</span>{% else %}<span x-text="t('Pilih satu jawaban','Select one answer')">Select one answer</span>{% endif %}
                 </p>
                 {# A stored key that disagrees with the question's own type. Neither
                    direction is repaired here: only the owner can say whether the
@@ -51,17 +169,15 @@
                 <div class="mb-3 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800"
                      data-key-drift="lost" data-key-index="{{ q.index }}">
                     <i class="fas fa-circle-question mr-1"></i>
-                    Kunci soal ini berisi lebih dari satu huruf, padahal tipe soalnya menerima satu jawaban.
-                    Pilih satu huruf di bawah, atau
-                    <a href="/teacher/answer-key-review/{{ exam.id }}" class="font-bold underline">tinjau kuncinya</a>
-                    bila soal ini memang punya beberapa jawaban benar.
+                    <span x-text="t('Kunci soal ini berisi lebih dari satu huruf. Pilih satu huruf di bawah, atau','This key contains more than one letter. Select one letter below, or')">This key contains more than one letter. Select one letter below, or</span>
+                    <a href="/teacher/answer-key-review/{{ exam.id }}" class="font-bold underline"><span x-text="t('tinjau kuncinya','review the key')">review the key</span></a>
+                    <span x-text="t('bila soal ini punya beberapa jawaban benar.','if the question has multiple correct answers.')">if the question has multiple correct answers.</span>
                 </div>
                 {% elif q.drift == 'narrow' %}
                 <div class="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800"
                      data-key-drift="narrow" data-key-index="{{ q.index }}">
                     <i class="fas fa-circle-info mr-1"></i>
-                    Soal ini menerima lebih dari satu jawaban benar, tetapi kuncinya baru menandai satu.
-                    Tambahkan huruf lain bila memang ada.
+                    <span x-text="t('Soal ini menerima beberapa jawaban, tetapi baru satu ditandai. Tambahkan huruf jika ada jawaban benar lain.','This question allows multiple answers, but only one is marked. Add any other correct letters.')">This question allows multiple answers, but only one is marked. Add any other correct letters.</span>
                 </div>
                 {% endif %}
                 {# A structural edit (a question that was multiple choice becoming a
@@ -72,8 +188,7 @@
                 <div class="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800"
                      data-key-stale="{{ q.index }}">
                     <i class="fas fa-triangle-exclamation mr-1"></i>
-                    Kunci lama <span class="font-mono font-bold">{{ q.answer_text }}</span> tidak lagi cocok untuk soal ini
-                    (tipe soal berubah). Pilih kunci yang benar; yang lama tidak akan terhapus sampai Anda menyimpan perubahan.
+                    <span x-text="t('Kunci lama','Previous key')">Previous key</span> <bdi class="font-mono font-bold">{{ q.answer_text }}</bdi> <span x-text="t('tidak cocok dengan tipe soal sekarang. Pilih kunci yang benar dan simpan untuk menggantinya.','no longer matches the question type. Select a valid key and save to replace it.')">no longer matches the question type. Select a valid key and save to replace it.</span>
                 </div>
                 {% endif %}
                 <div class="flex gap-2 flex-wrap" role="{% if q.mode == 'multi' %}group{% else %}radiogroup{% endif %}">
@@ -88,20 +203,20 @@
                     {% endfor %}
                 </div>
                 <div class="mt-2 text-xs text-gray-400">
-                    Kunci saat ini: <span x-text="displayKey({{ q.index }})" class="font-mono font-bold text-gray-600"></span>
+                    <span x-text="t('Kunci saat ini:','Current key:')">Current key:</span> <span x-text="displayKey({{ q.index }})" class="font-mono font-bold text-gray-600"></span>
                 </div>
                 {# What this question is worth, on the same card as its key: the two
                    are one decision about one question, and on separate pages one of
                    them is always the stale one. #}
                 <div class="mt-3 flex items-center gap-2 flex-wrap border-t border-gray-200 pt-3">
-                    <label for="points-{{ q.index }}" class="text-xs font-bold text-gray-600">Poin maksimal</label>
-                    <input id="points-{{ q.index }}" type="number" name="points_{{ q.index }}"
-                           min="0" max="100" step="0.5" inputmode="decimal"
+                    <label for="points-{{ q.index }}" class="text-xs font-bold text-gray-600"><span x-text="t('Poin maksimal','Maximum points')">Maximum points</span></label>
+                    <input id="points-{{ q.index }}" type="text" name="points_{{ q.index }}"
+                           pattern="[+\-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+\-]?[0-9]+)?" inputmode="decimal" title="Enter a number such as 1.25"
                            value="{{ q.points if q.points is not none else '' }}"
                            data-key-points="{{ q.index }}"
                            class="w-24 px-3 py-1.5 border-2 border-gray-200 rounded-xl text-sm font-bold text-center focus:border-primary-500"
-                           placeholder="otomatis">
-                    <span class="text-[11px] text-gray-400">poin (kosongkan = pakai pembagian otomatis)</span>
+                           :placeholder="t('otomatis','automatic')">
+                    <span class="text-[11px] text-gray-400"><span x-text="t('poin (kosongkan = pakai pembagian otomatis)','points (leave blank to allocate automatically)')">points (leave blank to allocate automatically)</span></span>
                 </div>
             </div>
             {% endif %}
@@ -118,17 +233,15 @@
         {% set others = questions|rejectattr("kind", "equalto", "choice")|list %}
         {% if others %}
         <div class="card p-4 mt-4" data-other-keys>
-            <h2 class="font-bold text-sm mb-1">Poin &amp; kunci tipe soal lain</h2>
+            <h2 class="font-bold text-sm mb-1"><span x-text="t('Poin &amp; kunci tipe soal lain','Points and keys for other question types')">Points and keys for other question types</span></h2>
             <p class="text-xs text-gray-500 mb-3">
-                Isi poin maksimal dan, untuk esai, kunci/jawaban acuan. Kunci esai dibaca AI sebagai pembanding saat menilai,
-                jadi tulis jawaban yang benar dan hal yang harus muncul di jawaban murid.
-                Isi kunci objektif (pasangan, urutan) tetap diubah di editor ujian.
+                <span x-text="t('Isi poin maksimal dan jawaban acuan esai. AI membandingkan jawaban murid dengan acuan ini. Sebutkan jawaban yang benar dan unsur yang perlu dinilai. Kunci objektif seperti pasangan dan urutan juga bisa diperbarui lewat impor Excel.','Set maximum points and essay reference answers. AI compares student responses with these references. Include correct answers and the points to assess. You can also update objective keys such as matching and ordering through Excel import.')">Set maximum points and essay reference answers. AI compares student responses with these references. Include correct answers and the points to assess. You can also update objective keys such as matching and ordering through Excel import.</span>
             </p>
-            <div class="space-y-3">
+            <div class="key-grid">
                 {% for q in others %}
                 <div class="p-3 rounded-xl bg-gray-50 border border-gray-200" data-other-key="{{ q.index }}">
                     <div class="flex items-center gap-2 flex-wrap mb-2">
-                        <span class="text-xs font-bold text-gray-600 shrink-0">Soal {{ q.index + 1 }}</span>
+                        <span class="text-xs font-bold text-gray-600 shrink-0"><span x-text="t('Soal','Question')">Question</span> {{ q.index + 1 }}</span>
                         <span class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0
                             {% if q.kind == 'truefalse' %}bg-primary-50 text-primary-700
                             {% elif q.kind == 'match' %}bg-violet-50 text-violet-700
@@ -137,15 +250,15 @@
                             {% elif q.kind == 'numeric' %}bg-indigo-50 text-indigo-700
                             {% elif q.kind == 'matrix' %}bg-fuchsia-50 text-fuchsia-700
                             {% else %}bg-amber-50 text-amber-700{% endif %}">
-                            {% if q.kind == 'truefalse' %}Benar / Salah{% elif q.kind == 'match' %}Menjodohkan{% elif q.kind == 'dragdrop' %}Tarik &amp; Letakkan{% elif q.kind == 'ordering' %}Mengurutkan{% elif q.kind == 'numeric' %}Angka / Isian Singkat{% elif q.kind == 'matrix' %}Matriks / Tabel Pilihan{% else %}Esai{% endif %}
+                            {% if q.kind == 'truefalse' %}<span x-text="t('Benar / Salah','True / False')">True / False</span>{% elif q.kind == 'pgk' %}<span x-text="t('Tabel Pernyataan (PGK)','Statement grid')">Statement grid</span>{% elif q.kind == 'match' %}<span x-text="t('Menjodohkan','Matching')">Matching</span>{% elif q.kind == 'dragdrop' %}<span x-text="t('Tarik &amp; Letakkan','Drag &amp; Drop')">Drag &amp; Drop</span>{% elif q.kind == 'ordering' %}<span x-text="t('Mengurutkan','Ordering')">Ordering</span>{% elif q.kind == 'numeric' %}<span x-text="t('Angka / Isian Singkat','Numeric / Short Answer')">Numeric / Short Answer</span>{% elif q.kind == 'matrix' %}<span x-text="t('Matriks / Tabel Pilihan','Matrix / Grid')">Matrix / Grid</span>{% else %}<span x-text="t('Esai','Essay')">Essay</span>{% endif %}
                         </span>
-                        <label for="points-other-{{ q.index }}" class="text-xs font-bold text-gray-600 ml-auto">Poin maksimal</label>
-                        <input id="points-other-{{ q.index }}" type="number" name="points_{{ q.index }}"
-                               min="0" max="100" step="0.5" inputmode="decimal"
+                        <label for="points-other-{{ q.index }}" class="text-xs font-bold text-gray-600 ml-auto"><span x-text="t('Poin maksimal','Maximum points')">Maximum points</span></label>
+                        <input id="points-other-{{ q.index }}" type="text" name="points_{{ q.index }}"
+                               pattern="[+\-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+\-]?[0-9]+)?" inputmode="decimal" title="Enter a number such as 1.25"
                                value="{{ q.points if q.points is not none else '' }}"
                                data-key-points="{{ q.index }}"
                                class="w-24 px-3 py-1.5 border-2 border-gray-200 rounded-xl text-sm font-bold text-center focus:border-primary-500"
-                               placeholder="otomatis">
+                               :placeholder="t('otomatis','automatic')">
                     </div>
                     {% if q.kind == 'numeric' %}
                     {# A short answer's key is one value with a tolerance, or a list
@@ -156,28 +269,28 @@
                     {% set nkey = q.key if q.key is mapping else {} %}
                     <div class="mt-2 space-y-2" data-numeric-key="{{ q.index }}">
                         <div class="flex flex-wrap items-center gap-1.5">
-                            <span class="text-[11px] font-extrabold text-gray-500">Jenis jawaban:</span>
+                            <span class="text-[11px] font-extrabold text-gray-500"><span x-text="t('Jenis jawaban:','Answer type:')">Answer type:</span></span>
                             <button type="button" @click="numMode({{ q.index }}, 'number')"
                                     class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border-2 transition"
                                     :class="num({{ q.index }}).mode === 'text' ? 'bg-white text-gray-600 border-gray-200' : 'bg-indigo-50 text-indigo-700 border-indigo-300'">
-                                <i class="fas fa-hashtag mr-1"></i>Angka
+                                <i class="fas fa-hashtag mr-1"></i><span x-text="t('Angka','Number')">Number</span>
                             </button>
                             <button type="button" @click="numMode({{ q.index }}, 'text')"
                                     class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border-2 transition"
                                     :class="num({{ q.index }}).mode === 'text' ? 'bg-indigo-50 text-indigo-700 border-indigo-300' : 'bg-white text-gray-600 border-gray-200'">
-                                <i class="fas fa-font mr-1"></i>Teks singkat
+                                <i class="fas fa-font mr-1"></i><span x-text="t('Teks singkat','Short text')">Short text</span>
                             </button>
                         </div>
                         <div x-show="num({{ q.index }}).mode !== 'text'" class="grid grid-cols-2 gap-2">
                             <label class="block">
-                                <span class="text-[10px] font-extrabold text-gray-500">Jawaban benar</span>
+                                <span class="text-[10px] font-extrabold text-gray-500"><span x-text="t('Jawaban benar','Correct answer')">Correct answer</span></span>
                                 <input type="text" inputmode="decimal" data-numeric-value="{{ q.index }}"
                                        :value="num({{ q.index }}).value ?? ''"
                                        @change="numField({{ q.index }}, 'value', $el.value)"
                                        class="w-full px-3 py-1.5 border-2 border-gray-200 rounded-xl text-sm font-bold focus:border-primary-500">
                             </label>
                             <label class="block">
-                                <span class="text-[10px] font-extrabold text-gray-500">Toleransi (0 = tepat)</span>
+                                <span class="text-[10px] font-extrabold text-gray-500"><span x-text="t('Toleransi (0 = tepat)','Tolerance (0 = exact)')">Tolerance (0 = exact)</span></span>
                                 <input type="text" inputmode="decimal" data-numeric-tolerance="{{ q.index }}"
                                        :value="num({{ q.index }}).tolerance ?? 0"
                                        @change="numField({{ q.index }}, 'tolerance', $el.value)"
@@ -185,15 +298,14 @@
                             </label>
                         </div>
                         <label x-show="num({{ q.index }}).mode === 'text'" class="block">
-                            <span class="text-[10px] font-extrabold text-gray-500">Ejaan yang diterima (pisahkan dengan koma)</span>
-                            <input type="text" data-numeric-accepted="{{ q.index }}"
+                            <span class="text-[10px] font-extrabold text-gray-500"><span x-text="t('Ejaan yang diterima (pisahkan dengan koma)','Accepted spellings (separate with commas)')">Accepted spellings (separate with commas)</span></span>
+                            <input type="text" dir="auto" data-sg-language-field data-sg-language-change data-numeric-accepted="{{ q.index }}"
                                    :value="(num({{ q.index }}).accepted || []).join(', ')"
                                    @change="numAccepted({{ q.index }}, $el.value)"
                                    class="w-full px-3 py-1.5 border-2 border-gray-200 rounded-xl text-sm font-bold focus:border-primary-500">
                         </label>
                         <p class="text-[11px] text-gray-500">
-                            Jawaban yang tidak cocok tidak otomatis salah: masuk antrean <span class="font-bold">Perlu Ditinjau</span>
-                            di halaman koreksi sampai Anda memutuskan.
+                            <span x-text="t('Jawaban yang tidak cocok masuk antrean Perlu Ditinjau untuk diperiksa di halaman koreksi.','Unmatched responses go to the Needs Review queue on the marking page.')">Unmatched responses go to the Needs Review queue on the marking page.</span>
                         </p>
                     </div>
                     {% elif q.kind == 'matrix' %}
@@ -206,8 +318,8 @@
                         <table class="w-full text-xs min-w-[280px]">
                             <thead>
                                 <tr class="bg-gray-100 text-gray-600">
-                                    <th class="text-left px-2 py-1.5 font-extrabold">Baris</th>
-                                    <th class="text-left px-2 py-1.5 font-extrabold">Kunci</th>
+                                    <th class="text-left px-2 py-1.5 font-extrabold"><span x-text="t('Baris','Row')">Row</span></th>
+                                    <th class="text-left px-2 py-1.5 font-extrabold"><span x-text="t('Kunci','Key')">Key</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -226,16 +338,23 @@
                             </tbody>
                         </table>
                     </div>
-                    <a href="/teacher/exams/{{ exam.id }}" class="inline-block mt-1 text-[11px] font-bold text-primary-600 hover:underline">Ubah baris &amp; opsi di editor ujian</a>
+                    <a href="/teacher/exams/{{ exam.id }}" class="inline-block mt-1 text-[11px] font-bold text-primary-600 hover:underline"><span x-text="t('Ubah baris &amp; opsi di editor ujian','Edit rows and options in the exam editor')">Edit rows and options in the exam editor</span></a>
                     {% elif q.graded_by_ai %}
-                    <label for="refkey-{{ q.index }}" class="block text-xs font-bold text-gray-600 mb-1">Kunci / jawaban acuan (dibaca AI)</label>
-                    <textarea id="refkey-{{ q.index }}" name="refkey_{{ q.index }}" rows="3"
-                              data-key-reference="{{ q.index }}"
+                    <div x-data="{}" class="space-y-2">
+                    <label for="refkey-{{ q.index }}" class="block text-xs font-bold text-gray-600 mb-1"><span x-text="t('Kunci / jawaban acuan (dibaca AI)','Key / reference answer (used by AI)')">Key / reference answer (used by AI)</span></label>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-secondary tap-44" @click="insertKeyMath($refs.reference, 'fraction')" x-text="t('Pecahan','Fraction')">Fraction</button>
+                        <button type="button" class="btn btn-secondary tap-44" @click="insertKeyMath($refs.reference, 'root')" x-text="t('Akar','Square root')">Square root</button>
+                        <button type="button" class="btn btn-secondary tap-44" @click="insertKeyMath($refs.reference, 'power')" x-text="t('Pangkat','Exponent')">Exponent</button>
+                    </div>
+                    <textarea id="refkey-{{ q.index }}" name="refkey_{{ q.index }}" rows="3" dir="auto"
+                              data-sg-language-field data-key-reference="{{ q.index }}" x-ref="reference" maxlength="4000"
                               class="w-full px-3 py-2 border-2 border-gray-200 rounded-xl text-xs font-medium focus:border-primary-500 resize-y"
-                              placeholder="Contoh: fotosintesis terjadi di kloroplas; faktor: cahaya, CO2, suhu; menyebut ketiganya membatasi laju reaksi.">{{ q.reference }}</textarea>
+                              :placeholder="t('Contoh: fotosintesis terjadi di kloroplas. Faktor pembatasnya meliputi cahaya, CO2, dan suhu.','Example: Photosynthesis takes place in chloroplasts. Limiting factors include light, CO2, and temperature.')">{{ q.reference }}</textarea>
+                    </div>
                     {% else %}
-                    <p class="text-xs text-gray-500">Kunci: <span class="font-mono font-bold text-gray-700 break-words">{{ q.answer_text or 'Belum diatur' }}</span></p>
-                    <a href="/teacher/exams/{{ exam.id }}" class="inline-block mt-1 text-[11px] font-bold text-primary-600 hover:underline">Ubah kunci di editor ujian</a>
+                    <p class="text-xs text-gray-500"><span x-text="t('Kunci:','Key:')">Key:</span> <bdi class="font-mono font-bold text-gray-700 break-words">{% if q.answer_text %}{{ q.answer_text }}{% else %}<span x-text="t('Belum diatur','Not set')">Not set</span>{% endif %}</bdi></p>
+                    <a href="/teacher/exams/{{ exam.id }}" class="inline-block mt-1 text-[11px] font-bold text-primary-600 hover:underline"><span x-text="t('Ubah kunci di editor ujian','Edit the key in the exam editor')">Edit the key in the exam editor</span></a>
                     {% endif %}
                 </div>
                 {% endfor %}
@@ -249,10 +368,65 @@
            one with no way to save it. #}
         <div class="mt-6 flex justify-end">
             <button form="answer-form" type="submit" class="btn btn-primary">
-                <i class="fas fa-save"></i> Simpan &amp; Hitung Ulang
+                <i class="fas fa-save"></i> <span x-text="t('Simpan &amp; Hitung Ulang','Save &amp; Recalculate')">Save &amp; Recalculate</span>
             </button>
         </div>
     </form>
+    <section class="card p-4 my-4 sg-key-step" id="key-download">
+        <h2 class="font-bold">3. <span x-text="t('Unduh soal dan jawaban tersimpan','Download saved questions and answers')">Download saved questions and answers</span></h2>
+        <div class="space-y-3 mt-3">
+            <p role="status" x-show="saving || revision !== savedRevision" x-cloak
+               x-text="t('Tunggu sampai kunci tersimpan, lalu pilih Unduh lagi.','Wait until the key is saved, then choose Download again.')"></p>
+            <p class="text-sm text-gray-500"><span x-text="t('Simpan kunci manual atau konfirmasi hasil impor dengan Simpan &amp; Hitung Ulang sebelum mengunduh.','Save manual keys or confirm imported keys with Save &amp; Recalculate before downloading.')">Save manual keys or confirm imported keys with Save &amp; Recalculate before downloading.</span></p>
+            <div class="flex flex-wrap gap-2">
+                <a class="btn btn-primary" href="{{ url_for('teacher.answer_keys', exam_id=exam.id, download='saved-zip') }}"
+                   @click="if (saving || revision !== savedRevision) { $event.preventDefault(); retrySave(); }"
+                   x-text="t('Unduh ZIP kunci tersimpan','Download saved key ZIP')">{{ 'Unduh ZIP kunci tersimpan' if server_id else 'Download ZIP of saved answer keys' }}</a>
+                {% for format in ('pdf', 'xlsx', 'docx', 'md', 'qmd') %}
+                <a class="btn btn-secondary" href="{{ url_for('teacher.answer_keys', exam_id=exam.id, download='saved-' ~ format) }}" @click="if (saving || revision !== savedRevision) { $event.preventDefault(); retrySave(); }">
+                    <span x-text="t('Unduh','Download')">Download</span> {{ format|upper }}
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
+    <div class="mb-4">
+        <a class="btn btn-secondary" href="{{ url_for('teacher.essay_review', exam_id=exam.id, class_id='all', _anchor='grading-package') }}"
+           x-text="t('Paket koreksi AI · Kunci dan respons murid','AI grading package · Keys and student responses')"></a>
+    </div>
+    <details class="card p-4 mb-4">
+        <summary class="font-bold cursor-pointer" x-text="t('Bagikan soal dan jawaban','Share questions and answers')">Share questions and answers</summary>
+        <div class="space-y-3 mt-3" x-data="{ copied: false }">
+            <p class="text-sm" x-text="t('Tautan publik menampilkan soal dan kunci yang terakhir disimpan kepada siapa pun yang memiliki tautan. Pilih Privat untuk menonaktifkan tautan.','Anyone with the public link can view the latest saved questions and answer key. Choose Private to disable the link.')"></p>
+            {% if share_token %}
+            <label class="block text-sm font-semibold" for="share-answer-key" x-text="t('Tautan publik','Public link')">Public link</label>
+            <input id="share-answer-key" x-ref="shareUrl" type="url" readonly
+                   class="block w-full rounded-xl border border-gray-200 px-3 py-2"
+                   value="{{ url_for('public.shared_answer_key', token=share_token, _external=True) }}">
+            {% endif %}
+            <form method="POST" class="flex flex-wrap gap-2">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                {% if share_token %}
+                <a class="btn btn-secondary" target="_blank" rel="noopener noreferrer"
+                   href="{{ url_for('public.shared_answer_key', token=share_token) }}"
+                   x-text="t('Buka di tab baru','Open in new tab')">Open in new tab</a>
+                <button type="button" class="btn btn-secondary"
+                        @click="navigator.clipboard.writeText($refs.shareUrl.value).then(() => copied = true).catch(() => { $refs.shareUrl.focus(); $refs.shareUrl.select(); })"
+                        x-text="copied ? t('Tautan disalin','Link copied') : t('Salin tautan','Copy link')">Copy link</button>
+                <button class="btn btn-primary" name="share_action" value="private"
+                        x-text="t('Jadikan privat','Make private')">Make private</button>
+                {% else %}
+                <a class="btn btn-secondary" target="_blank" rel="noopener noreferrer"
+                   href="{{ url_for('teacher.answer_keys', exam_id=exam.id, download='web') }}"
+                   x-text="t('Buka pratinjau privat di tab baru','Open private preview in new tab')">Open private preview in new tab</a>
+                <button class="btn btn-primary" name="share_action" value="public"
+                        x-text="t('Aktifkan tautan publik','Enable public link')">Enable public link</button>
+                {% endif %}
+            </form>
+        </div>
+    </details>
+
 </div>
 
 <script>
@@ -329,7 +503,82 @@ function answerKeyEditor() {
             v.accepted = String(text || '').split(',').map(s => s.trim()).filter(Boolean);
             this.keys[idx] = v;
         },
-        markDirty(idx) { this.dirty[idx] = true; },
+        fieldNames: {},
+        timer: null,
+        revision: 0,
+        savedRevision: 0,
+        saving: false,
+        saveMessage: '',
+        guardLeave(event) {
+            if (this.savedRevision !== this.revision) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        },
+        fieldEdited(field) {
+            if (!field.name || !/^(points_|refkey_)/.test(field.name)) return;
+            this.fieldNames[field.name] = true;
+            this.scheduleSave();
+        },
+        insertKeyMath(field, kind) {
+            const notation = {fraction: ['$\\frac{a}{b}$', 7], root: ['$\\sqrt{x}$', 7], power: ['$x^{2}$', 1]}[kind];
+            if (notation) this.insertKeyText(field, ...notation);
+        },
+        insertKeyText(field, text, mark = null) {
+            if (!field) return;
+            const start = field.selectionStart;
+            const end = field.selectionEnd;
+            if (field.value.length - (end - start) + text.length > field.maxLength) return;
+            field.setRangeText(text, start, end, 'end');
+            field.focus({preventScroll: true});
+            if (mark !== null) field.setSelectionRange(start + mark, start + mark + 1);
+            field.dispatchEvent(new Event('input', {bubbles: true}));
+        },
+        markDirty(idx) {
+            this.dirty[idx] = true;
+            this.scheduleSave();
+        },
+        scheduleSave() {
+            this.revision++;
+            this.saveMessage = window.sgT('Perubahan belum tersimpan','Unsaved changes');
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => this.saveNow(), 1500);
+        },
+        retrySave() {
+            if (this.revision !== this.savedRevision) this.saveNow();
+        },
+        async saveNow() {
+            clearTimeout(this.timer);
+            if (this.saving) return;
+            const form = document.getElementById('answer-form');
+            if (!form.reportValidity()) return;
+            const revision = this.revision;
+            const data = new FormData();
+            data.set('autosave', '1');
+            data.set('_csrf_token', form.elements._csrf_token.value);
+            data.set('answer_key', this.getJson());
+            for (const name of Object.keys(this.fieldNames)) data.set(name, form.elements[name].value);
+            this.saving = true;
+            this.saveMessage = window.sgT('Menyimpan…','Saving…');
+            try {
+                const response = await fetch(form.action, {method: 'POST', body: data});
+                const result = await response.json();
+                if (!response.ok || !result.ok) throw new Error();
+                this.savedRevision = revision;
+                if (revision === this.revision) {
+                    this.dirty = {};
+                    this.fieldNames = {};
+                    this.saveMessage = result.recalculated === false
+                        ? window.sgT('Tersimpan. Periksa hitung ulang nilai.','Saved. Some grades still need recalculation.')
+                        : window.sgT('Semua perubahan tersimpan','All changes saved');
+                }
+            } catch {
+                this.saveMessage = window.sgT('Gagal menyimpan. Tekan Simpan untuk mencoba lagi.','Could not save. Select Save to retry.');
+            } finally {
+                this.saving = false;
+                if (revision !== this.revision) this.saveNow();
+            }
+        },
         // The stored value can be a letter, a list, or nothing; every reader here
         // normalises to a list first so there is one shape to reason about.
         letters(idx) {
@@ -368,8 +617,8 @@ function answerKeyEditor() {
         },
         displayKey(idx) {
             let cur = this.keys[idx];
-            if (!cur || (Array.isArray(cur) && cur.length === 0)) return 'Belum diatur';
-            if (cur === 'bonus') return 'Bonus (semua benar)';
+            if (!cur || (Array.isArray(cur) && cur.length === 0)) return window.sgT('Belum diatur','Not set');
+            if (cur === 'bonus') return window.sgT('Bonus (semua benar)','Bonus (all answers correct)');
             if (typeof cur === 'string') return cur;
             if (Array.isArray(cur)) return cur.join(' + ');
             return '-';
@@ -411,4 +660,7 @@ function answerKeyEditor() {
     };
 }
 </script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}

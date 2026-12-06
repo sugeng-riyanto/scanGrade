@@ -161,16 +161,6 @@ class TestThePaperBlursBeforeAnythingIsCharged:
             assert body.index(guard) > blur, f"{guard} runs before the paper is blurred"
         assert body.index("this._chargeAway(kind, trigger);") > blur
 
-    def test_leaving_fullscreen_is_still_charged_on_sight(self):
-        """The boundary, and it is deliberate: that overlay is not silent — it
-        blocks the paper and names the one press that fixes it — so it is not the
-        accident the countdown exists for. It is also unreachable from a phone
-        call, which arrives as a hidden document and is owned by the visibility
-        handler (see `_hiddenAbsenceCharged`)."""
-        check = slice_between(source(EXAM_PAGE), "checkFullscreen() {",
-                              "async resumeFullscreen() {")
-        assert "this.handleViolation('fullscreen_exit');" in check
-        assert "startAwayGrace" not in check
 
     def test_a_submitted_paper_keeps_no_countdown_running(self):
         body = slice_between(source(EXAM_PAGE), "_executeSubmit() {", "this.saveToLocal();")
@@ -228,7 +218,7 @@ function fresh() {
     violationCount: 0, totalPenalty: 0, showViolationBanner: false,
     violationMessage: '', violationType: 'warning', _bannerCount: 0, _bannerKind: 'tab_switch',
     _applyViolationBanner: function () {}, _maybeAutoSubmit: function () {},
-    _csrfToken: function () { return 'csrf'; }, resumeFullscreen: async function () {},
+    _csrfToken: function () { return 'csrf'; }, closePageZoom: function () {},
   }, M, H);
 }
 
@@ -392,6 +382,36 @@ function log(body, i) {
   await settle();
   out.backAtDeadline = { charged: posts.length, used: k.graceUsed };
 
+  posts.length = 0;
+  const desktop = fresh();
+  desktop.maximizeRequired = true;
+  globalThis.screen = {availWidth: 1920, availHeight: 1040};
+  window.outerWidth = 1920;
+  window.outerHeight = 1032;
+  desktop.examMaximized = desktop.isExamWindowMaximized();
+  out.desktopStartsMaximized = desktop.examMaximized;
+  document.hidden = true;
+  desktop.startAwayGrace('tab_switch', 'visibilitychange');
+  window.outerWidth = 1280;
+  desktop.examMaximized = desktop.isExamWindowMaximized();
+  desktop.startAwayGrace('focus_lost', 'window_restore_down');
+  out.desktopMinimize = { logs: posts.map(({body}) => log(body, 0)),
+                          blurred: desktop.awayBlurred, left: desktop.graceLeft };
+
+  BACK();
+  desktop.returnToExam();
+  out.desktopBlocked = desktop.awayBlurred;
+  window.outerWidth = 1920;
+  desktop.examMaximized = desktop.isExamWindowMaximized();
+  desktop.returnToExam();
+  out.desktopRestored = { maximized: desktop.examMaximized, blurred: desktop.awayBlurred };
+
+  window.outerHeight = 800;
+  desktop.examMaximized = desktop.isExamWindowMaximized();
+  out.desktopReducedHeight = desktop.examMaximized;
+  desktop.startAwayGrace('focus_lost', 'window_restore_down');
+  out.desktopExit = log(posts[1].body, 0);
+
   console.log(JSON.stringify(out));
 })();
 """
@@ -405,7 +425,7 @@ class TestTheCountdownItself:
         page = source(EXAM_PAGE)
         methods = slice_between(page, "        _graceChancesLeft() {",
                                 "        setupAntiCheat() {")
-        back = slice_between(page, "        async returnToExam() {",
+        back = slice_between(page, "        returnToExam() {",
                              "        _graceChancesLeft() {")
         handle = slice_between(
             page, "        handleViolation(vtype = 'tab_switch'",
@@ -426,6 +446,20 @@ class TestTheCountdownItself:
         assert out == {"gcd": "function", "tick": "function", "end": "function",
                        "charge": "function", "left": "function", "awayOver": "function",
                        "back": "function", "violation": "function"}, out
+
+    @needs_node
+    def test_desktop_departures_charge_immediately_once_per_absence(self, tmp_path):
+        out = self.run(tmp_path)
+        assert out["desktopStartsMaximized"] is True
+        assert out["desktopReducedHeight"] is False
+        assert out["desktopMinimize"] == {
+            "logs": [{"kind": "tab_switch", "trigger": "visibilitychange", "away": 0}],
+            "blurred": True,
+            "left": 0,
+        }
+        assert out["desktopBlocked"] is True
+        assert out["desktopRestored"] == {"maximized": True, "blurred": False}
+        assert out["desktopExit"] == {"kind": "focus_lost", "trigger": "window_restore_down", "away": 0}
 
     @needs_node
     def test_an_absence_blurs_the_paper_and_charges_nothing(self, tmp_path):

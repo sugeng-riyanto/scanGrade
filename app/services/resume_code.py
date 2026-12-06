@@ -181,6 +181,14 @@ def effective_limit(exam: dict, row: dict) -> int:
     return DEFAULT_LIMIT
 
 
+def allowance_spent(exam: dict, row: dict) -> bool:
+    try:
+        used = max(0, int((row or {}).get("resume_count_used") or 0))
+    except (TypeError, ValueError):
+        used = 0
+    return used >= effective_limit(exam, row)
+
+
 def decide(exam: dict, row: dict, violations: int, now: datetime | None = None) -> str:
     """What to do about a charged-violation count: nothing, lock, or finalise.
 
@@ -268,11 +276,7 @@ def unlock(supabase, row: dict, exam: dict, *, student_id: str, code: str,
     if at_or_past_deadline(exam, row, now):
         return {"ok": False, "action": FINALIZE, "reason": DEADLINE_PASSED}
 
-    try:
-        used = max(0, int((row or {}).get("resume_count_used") or 0))
-    except (TypeError, ValueError):
-        used = 0
-    if used >= effective_limit(exam, row):
+    if allowance_spent(exam, row):
         return {"ok": False, "action": NONE, "reason": LIMIT_REACHED}
 
     from app.utils import exam_recovery

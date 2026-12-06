@@ -16,13 +16,14 @@ def send_whatsapp(phone: str, message: str):
         logger.debug("WhatsApp channel not configured, skipping")
         return False
     try:
-        requests.post(
+        response = requests.post(
             "https://api.fonnte.com/send",
             json={"target": phone, "message": message},
             headers={"Authorization": api_key},
             timeout=10,
         )
-        return True
+        response.raise_for_status()
+        return response.json().get("status") is True
     except Exception as e:
         logger.error(f"Fonnte send failed: {e}")
         return False
@@ -46,6 +47,25 @@ def send_email(to_email: str, subject: str, body_html: str, text: str | None = N
     if not ok:
         logger.warning("Email to %s not sent: %s", to_email, error or "not configured")
     return bool(ok)
+
+
+def notify_new_registration(*, school_name: str, npsn: str, review_path: str):
+    from app.services import email_bodies
+
+    review_url = f"{email_bodies.BRAND_URL}{review_path}"
+    inbox = os.getenv("REGISTRATION_NOTIFY_EMAIL", "scangrade9@gmail.com").strip()
+    phone = os.getenv("REGISTRATION_NOTIFY_WHATSAPP", "").strip()
+    try:
+        if inbox:
+            mail = email_bodies.registration_for_review(
+                school_name=school_name, npsn=npsn, review_url=review_url,
+            )
+            send_email(inbox, mail["subject"], mail["html"], text=mail["text"], important=True)
+    finally:
+        if phone and not send_whatsapp(
+            phone, f"ScanGrade: Pendaftaran sekolah baru\n{school_name}\nNPSN: {npsn}\nTinjau: {review_url}",
+        ):
+            logger.warning("WhatsApp registration alert was not accepted by the gateway")
 
 
 def notify_approval(email: str, phone: str, school_name: str, code: str, expires_at_str: str,

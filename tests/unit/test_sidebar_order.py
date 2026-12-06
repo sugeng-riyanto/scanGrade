@@ -51,7 +51,8 @@ EXPECTED: dict[str, list[tuple[str, list[str]]]] = {
         ("Akademik", ["/admin-sekolah/school-years", "/admin-sekolah/classes",
                       "/admin-sekolah/subjects", "/admin-sekolah/grade-weights",
                       "/admin-sekolah/promote",
-                      "/admin-sekolah/assessment-periods",
+                      "/admin-sekolah/retractions", "/admin-sekolah/assessment-periods",
+                      "{{ url_for('admin_sekolah.invigilation_exams') }}",
                       "/admin-sekolah/invigilation",
                       # Who could not get in, ranked by class and by paper. It sits
                       # with the exam-day work (`/admin-sekolah/invigilation`), not
@@ -92,7 +93,7 @@ EXPECTED: dict[str, list[tuple[str, list[str]]]] = {
                     "/super-admin/reset-school-data"]),
     ],
     "murid": [
-        ("Utama", ["/student/dashboard"]),
+        ("Utama", ["/student/dashboard", "/student/subjects"]),
         ("Ujian", ["/student/exams", "/student/results"]),
         ("Panduan", ["/guide/skor"]),
         ("Komunikasi", ["/student/comms"]),

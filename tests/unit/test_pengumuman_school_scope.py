@@ -54,6 +54,9 @@ class _Query:
         self.payload = None
         self.op = "select"
         self.want_count = False
+        self.single_row = False
+        self.start = 0
+        self.size = None
 
     def select(self, *_a, count=None, **_k):
         self.want_count = bool(count)
@@ -69,16 +72,29 @@ class _Query:
         self.filters.append((col, val))
         return self
 
-    def or_(self, *_a, **_k):
+    def or_(self, expression):
+        self.store.scope_expressions.append(expression)
         return self
 
     def order(self, *_a, **_k):
         return self
 
-    def limit(self, *_a, **_k):
+    def limit(self, size):
+        self.size = size
         return self
 
-    def offset(self, *_a, **_k):
+    def offset(self, start):
+        self.start = start
+        return self
+
+    def maybe_single(self):
+        self.single_row = True
+        return self
+
+    def upsert(self, payload, *, on_conflict, ignore_duplicates):
+        assert on_conflict == "pengumuman_id,reader_id" and ignore_duplicates
+        self.op = "upsert"
+        self.payload = payload
         return self
 
     def insert(self, payload):
@@ -89,17 +105,27 @@ class _Query:
     def execute(self):
         if self.op == "insert":
             return _Resp([self.store.insert(self.table, self.payload)])
+        if self.op == "upsert":
+            if not any(all(row.get(key) == value for key, value in self.payload.items())
+                       for row in self.store.rows_for(self.table)):
+                self.store.insert(self.table, self.payload)
+            return _Resp([])
         rows = [
             dict(r) for r in self.store.rows_for(self.table)
             if all(_matches(r, c, v) for c, v in self.filters)
         ]
-        return _Resp(rows, count=len(rows) if self.want_count else None)
+        count = len(rows) if self.want_count else None
+        rows = rows[self.start:][:self.size]
+        if self.single_row:
+            return _Resp(rows[0]) if rows else None
+        return _Resp(rows, count=count)
 
 
 class FakeSupabase:
     def __init__(self, tables=None, fail_insert=None):
         self.tables = {k: [dict(r) for r in v] for k, v in (tables or {}).items()}
         self.school_filters = []
+        self.scope_expressions = []
         self.inserts = []
         self.fail_insert = fail_insert
 
@@ -120,7 +146,7 @@ class FakeSupabase:
 
 
 def run(view, monkeypatch, fake, *, role="guru", uid=GURU_A, school=SCHOOL_A,
-        method="GET", path="/api/pengumuman", payload=None):
+        method="GET", path="/api/pengumuman", payload=None, class_id=None, announcement_id=None):
     """Call the real view with `g` populated. Returns (body, status_code).
 
     Views that return ``jsonify(...), 400`` hand back a tuple, so normalise here
@@ -138,7 +164,8 @@ def run(view, monkeypatch, fake, *, role="guru", uid=GURU_A, school=SCHOOL_A,
         g.user_id = uid
         g.user_role = role
         g.user_school_id = school
-        result = view.__wrapped__()
+        g.user_class_id = class_id
+        result = view.__wrapped__() if announcement_id is None else view.__wrapped__(announcement_id)
 
     if isinstance(result, tuple):
         return result[0], result[1]
@@ -177,8 +204,8 @@ def test_the_school_filter_applied_is_the_callers_own_uuid(app, monkeypatch):
     fake = FakeSupabase(announcements(("UntuksA", SCHOOL_A, GURU_A)))
     run(api_list_pengumuman, monkeypatch, fake)
 
-    assert SCHOOL_A in fake.school_filters
-    assert 1 not in fake.school_filters, "the legacy shared bucket must never be used"
+    assert any(f"school_id.eq.{SCHOOL_A}" in exp for exp in fake.scope_expressions)
+    assert all("school_id.eq.1," not in exp for exp in fake.scope_expressions)
 
 
 def test_an_empty_school_does_not_read_the_shared_bucket(app, monkeypatch):
@@ -191,8 +218,7 @@ def test_an_empty_school_does_not_read_the_shared_bucket(app, monkeypatch):
                         uid=GURU_C, school=SCHOOL_C)
 
     assert body.get_json() == [], "school C has no announcements; it must see none"
-    assert SCHOOL_C in fake.school_filters
-    assert 1 not in fake.school_filters
+    assert any(f"school_id.eq.{SCHOOL_C}" in exp for exp in fake.scope_expressions)
 
 
 def test_super_admin_still_sees_across_schools(app, monkeypatch):
@@ -279,3 +305,68 @@ def test_the_shared_bucket_idiom_is_gone_from_the_source():
             offenders.append(f'school_id = 1 at line {node.lineno}')
 
     assert offenders == [], f"the shared bucket idiom is back: {offenders}"
+
+
+@pytest.mark.parametrize("role", ["guru", "admin_sekolah", "murid"])
+def test_existing_global_announcement_and_badge(app, monkeypatch, role):
+    tables = announcements(
+        ("Global", None, GURU_B),
+        ("Other school", SCHOOL_B, GURU_B),
+        ("Unscoped teacher", None, GURU_C),
+        ("Different recipient", SCHOOL_A, GURU_B),
+        ("Different class", SCHOOL_A, GURU_B),
+    )
+    for row in tables["pengumuman"]:
+        row["target_role"] = role
+    tables["pengumuman"][0]["sender_role"] = "super_admin"
+    tables["pengumuman"][3]["specific_recipients"] = [GURU_C]
+    tables["pengumuman"][4]["class_id"] = "other-class"
+    fake = FakeSupabase(tables)
+
+    body, code = run(api_list_pengumuman, monkeypatch, fake, role=role)
+    assert code == 200
+    assert [(row["title"], row["is_read"]) for row in body.get_json()] == [("Global", False)]
+    body, code = run(api_module.api_pengumuman_unread_count, monkeypatch, fake, role=role)
+    assert code == 200 and body.get_json()["unread_count"] == 1
+
+    for _ in range(2):
+        _, code = run(api_module.api_mark_read_pengumuman, monkeypatch, fake,
+                      role=role, method="POST", announcement_id="p0")
+        assert code == 200
+    assert len(fake.inserts) == 1
+    body, _ = run(api_module.api_pengumuman_unread_count, monkeypatch, fake, role=role)
+    assert body.get_json()["unread_count"] == 0
+
+    _, code = run(api_module.api_mark_read_pengumuman, monkeypatch, fake,
+                  role=role, method="POST", announcement_id="p1")
+    assert code == 403
+    assert len(fake.inserts) == 1
+
+
+def test_statistics_only_include_addressed_recipients(app, monkeypatch):
+    tables = announcements(("Class update", SCHOOL_A, GURU_A))
+    tables["pengumuman"][0].update(class_id="class-a", sender_role="guru")
+    tables["profiles"] = [
+        {"id": uid, "full_name": name, "role": "murid", "school_id": school, "class_id": class_id}
+        for uid, name, school, class_id in (
+            ("reader", "Reader", SCHOOL_A, "class-a"),
+            ("unread", "Unread", SCHOOL_A, "class-a"),
+            ("other-class", "Other class", SCHOOL_A, "class-b"),
+            ("other-school", "Other school", SCHOOL_B, "class-a"),
+        )
+    ]
+    tables["pengumuman_read"] = [
+        {"pengumuman_id": "p0", "reader_id": uid, "read_at": "2026-12-03T00:00:00Z"}
+        for uid in ("reader", "other-class", "other-school")
+    ]
+    fake = FakeSupabase(tables)
+    body, code = run(api_module.api_pengumuman_read_status, monkeypatch, fake, announcement_id="p0")
+    assert code == 200
+    stats = body.get_json()
+    assert (stats["total_target"], stats["total_read"], stats["total_unread"]) == (2, 1, 1)
+    assert [user["full_name"] for user in stats["read_users"]] == ["Reader"]
+    assert [user["full_name"] for user in stats["unread_users"]] == ["Unread"]
+
+    _, code = run(api_module.api_pengumuman_read_status, monkeypatch, fake,
+                  uid="reader", role="murid", announcement_id="p0")
+    assert code == 403

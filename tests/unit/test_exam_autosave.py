@@ -534,15 +534,10 @@ def _door_body(src: str, name: str) -> str:
 
 def test_one_refusal_helper_answers_both_a_json_and_a_browser_save():
     src = _routes()
-    # Five on the builder: the question count, the window order, the assessment
-    # calendar, the school the paper is filed under (`filing_school_for_request`,
-    # which refuses a create it cannot verify), and the plan's exam allowance —
-    # asked inside this handler rather than on the door, so that saving a paper
-    # which already exists is never charged to it (see
-    # `subscription_service.exam_quota`). The other door has four, having no paper
-    # to mint. Counted per door rather than over the file, so a door that loses one
-    # while another gains two cannot pass.
-    expected = {"exam_form": 5, "exam_detail": 4}
+    # The create door also reports SEB setup failures. The edit door reports
+    # missing credentials and a failed config update before publishing a draft.
+    # Both doors also reject an incomplete or mismatched PDF render.
+    expected = {"exam_form": 9, "exam_detail": 10}
     for name, count in expected.items():
         assert _door_body(src, name).count("return _exam_save_refused(autosave,") == count, (
             f"{name}: every refusal has to answer an autosave with a sentence "
@@ -566,7 +561,7 @@ def test_the_autosave_stops_before_anything_that_is_not_a_draft_write():
 
 def test_the_create_door_writes_the_draft_the_page_holds_instead_of_a_second_row():
     src = _routes()
-    assert 'draft_row = _owned_draft(supabase, draft_id, g.get("user_school_id"), g.user_id)' in src
+    assert 'draft_row = _owned_draft(supabase, draft_id, g.get("user_school_id"), teacher_id)' in src
     assert src.count("        if draft_row:\n") == 2, (
         "the insert and its fallback both have to prefer the draft row")
 

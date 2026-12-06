@@ -7,6 +7,7 @@
 {% block title %}Koreksi - ScanGrade{% endblock %}
 {% block page_title %}Koreksi{% endblock %}
 {% block head_extra %}
+<link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
 <style>
 /* ── One declaration per control, for both themes ─────────────────────────────
    This is the teacher's marking desk: the same toolbar, the same canvas tools and
@@ -31,7 +32,8 @@
 .draw-toolbar button.student-tool { cursor: default; opacity: 0.5; }
 .draw-toolbar button.student-tool:hover { background: var(--bg-card); border-color: var(--border); }
 .draw-toolbar input[type=color] { width: 26px; height: 26px; border: none; cursor: pointer; padding: 0; border-radius: 6px; }
-.full-canvas-wrap { border: 2.5px solid #fdba74; border-radius: 14px; overflow: visible; touch-action: none; background: var(--paper); position: relative; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+.full-canvas-wrap { border: 2.5px solid #fdba74; border-radius: 14px; overflow: visible; touch-action: pan-y pinch-zoom; background: var(--paper); position: relative; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+.full-canvas-wrap.is-annotating { touch-action: none; }
 .full-canvas-wrap canvas { display: block; width: 100%; }
 .full-canvas-wrap img { display: block; width: 100%; pointer-events: none; }
 .text-box { position: absolute; min-width: 120px; max-width: 90%; z-index: var(--sg-layer-canvas-item); }
@@ -107,6 +109,7 @@
 }
 </style>
 {% endblock %}
+{% from "shared/_pdf_page_reader.html" import page_reader %}
 {% block content %}
 <div x-data="gradeApp()" x-init="init()">
     {# `flex-wrap` is the whole point of this row on a phone. Five controls
@@ -138,7 +141,8 @@
             </div>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2 no-print ml-auto">
-            <span id="auto-save-status" class="text-[10px] font-bold text-stone-400"><i class="fas fa-circle text-stone-300 mr-1 text-[8px]"></i>Auto-save</span>
+            <span id="auto-save-status" role="status" class="text-xs font-bold">Simpan otomatis siap</span>
+            <button id="auto-save-retry" type="button" hidden onclick="doAutoSave()" class="min-h-[44px] px-2 text-sm font-bold">Coba lagi</button>
             <button @click="showCalculator=!showCalculator" class="text-sm font-bold text-stone-500 hover:text-stone-700 px-3 py-1.5 hover:bg-stone-100 rounded-xl transition" title="Kalkulator Ilmiah"><i class="fas fa-calculator mr-1"></i></button>
             <button type="button" @click="gradeAllEssays()" class="text-sm font-bold text-emerald-600 hover:text-emerald-700 px-3 py-1.5 hover:bg-emerald-50 rounded-xl transition" title="Koreksi semua essay dengan AI">
                 <i class="fas fa-robot mr-1"></i>✨ Essay
@@ -286,6 +290,13 @@
     </div>
     {% endif %}
 
+    <div class="flex flex-wrap gap-2 mb-3 no-print">
+        <button type="button" class="tap-44 px-3 border rounded-xl font-bold"
+                :aria-pressed="allAnswers" @click="allAnswers = !allAnswers"
+                x-text="allAnswers ? 'Koreksi per soal' : 'Lihat semua jawaban'"></button>
+        <a class="tap-44 inline-flex items-center px-3 border rounded-xl font-bold"
+           href="{{ url_for('teacher.essay_review', exam_id=exam_id) }}">Koreksi Ujian</a>
+    </div>
     <form method="POST" action="/teacher/grade/{{ submission.id }}/override" id="grade-form">
         <input type="hidden" name="teacher_feedback" id="feedback-input" value="">
         <input type="hidden" name="final_score" id="final-score-hidden" value="{{ submission.final_score or submission.score or 0 }}">
@@ -351,7 +362,7 @@
                 {% set pdf_pages = exam.pdf_page_urls or [] %}
 
                 {% if q_is_objective(qtype) %}
-                <div x-show="currentQ === {{ i }}" style="display:none" class="mb-3">
+                <div x-show="allAnswers || currentQ === {{ i }}" style="display:none" class="mb-3">
                     <div class="bg-white rounded-2xl shadow-lg shadow-stone-200/60 overflow-hidden border border-stone-100">
                         <div class="pdf-container flex flex-col items-center justify-center p-4">
                             <div class="w-full max-w-md space-y-4">
@@ -377,11 +388,11 @@
                                 <div class="grid grid-cols-2 gap-3">
                                     <div class="p-4 rounded-xl border-2 {% if q_partly %}bg-amber-50 border-amber-200{% elif is_correct %}bg-emerald-50 border-emerald-200{% else %}bg-red-50 border-red-200{% endif %} min-w-0">
                                         <p class="text-xs font-bold text-stone-500 mb-1">Jawaban Siswa</p>
-                                        <p class="font-extrabold break-words {% if q_kind(qtype) == 'choice' %}text-2xl{% else %}text-sm leading-relaxed{% endif %} {% if q_partly %}text-amber-700{% elif is_correct %}text-emerald-700{% else %}text-red-700{% endif %}">{{ q_answer_text(qtype, student_ans) or '-' }}</p>
+                                        <p dir="auto" class="sg-language-text font-extrabold break-words {% if q_kind(qtype) == 'choice' %}text-2xl{% else %}text-sm leading-relaxed{% endif %} {% if q_partly %}text-amber-700{% elif is_correct %}text-emerald-700{% else %}text-red-700{% endif %}">{{ q_answer_text(qtype, student_ans) or '-' }}</p>
                                     </div>
                                     <div class="p-4 rounded-xl border-2 bg-emerald-50 border-emerald-200 min-w-0">
                                         <p class="text-xs font-bold text-stone-500 mb-1">Kunci Jawaban</p>
-                                        <p class="font-extrabold break-words {% if q_kind(qtype) == 'choice' %}text-2xl{% else %}text-sm leading-relaxed{% endif %} text-emerald-700">{{ q_answer_text(qtype, correct) or '-' }}</p>
+                                        <p dir="auto" class="sg-language-text font-extrabold break-words {% if q_kind(qtype) == 'choice' %}text-2xl{% else %}text-sm leading-relaxed{% endif %} text-emerald-700">{{ q_answer_text(qtype, correct) or '-' }}</p>
                                     </div>
                                 </div>
                                 {# sg-pgk-review — satu markah yang tersusun dari beberapa penilaian.
@@ -476,7 +487,7 @@
                 </div>
 
                 {% elif q_is_essay(qtype) %}
-                <div x-show="currentQ === {{ i }}" style="display:none" class="mb-3" id="grade-card-{{ i }}"
+                <div x-show="allAnswers || currentQ === {{ i }}" style="display:none" class="mb-3" id="grade-card-{{ i }}"
                      x-data="gradeQuestion({{ i }})" x-init="qInit()">
                     <div class="bg-white rounded-2xl shadow-lg shadow-stone-200/60 overflow-hidden border border-stone-100">
                         <div class="flex items-center gap-2 px-4 py-2.5 border-b text-xs font-bold
@@ -493,10 +504,13 @@
                             <button type="button" class="student-tool"><i class="fas fa-font mr-1"></i>Teks</button>
                             <span class="w-px h-5 bg-stone-300 mx-1.5"></span>
                             <span class="text-[10px] font-extrabold text-emerald-600 mr-1"><i class="fas fa-pen mr-0.5"></i>Koreksi:</span>
-                            <button type="button" @click="setMode('pen')" :class="mode === 'pen' ? 'active' : ''"><i class="fas fa-pencil-alt mr-1"></i>Pena</button>
-                            <button type="button" @click="setMode('eraser')" :class="mode === 'eraser' ? 'active' : ''"><i class="fas fa-eraser mr-1"></i>Hapus</button>
+                            <button type="button" class="tap-44" @click="setMode('pan')" :aria-pressed="mode === 'pan'" :class="mode === 'pan' ? 'active' : ''">
+                                <i class="fas fa-hand mr-1" aria-hidden="true"></i><span>Geser</span>
+                            </button>
+                            <button type="button" @click="setMode('pen')" :aria-pressed="mode === 'pen'" :class="mode === 'pen' ? 'active' : ''"><i class="fas fa-pencil-alt mr-1"></i>Pena</button>
+                            <button type="button" @click="setMode('eraser')" :aria-pressed="mode === 'eraser'" :class="mode === 'eraser' ? 'active' : ''"><i class="fas fa-eraser mr-1"></i>Hapus</button>
                             <input type="color" :value="color" @input="color=$event.target.value; if(ctx)ctx.strokeStyle=$event.target.value">
-                            <button type="button" @click="setMode('text')" :class="mode === 'text' ? 'active' : ''"><i class="fas fa-font mr-1"></i>Teks</button>
+                            <button type="button" @click="setMode('text')" :aria-pressed="mode === 'text'" :class="mode === 'text' ? 'active' : ''"><i class="fas fa-font mr-1"></i>Teks</button>
                             <template x-if="mode === 'text'">
                                 <div class="flex items-center gap-1">
                                     <select x-model="textFontSize" class="text-[10px] font-bold border rounded px-1 py-0.5 bg-white">
@@ -512,15 +526,16 @@
                                 </div>
                             </template>
                             <span class="w-px h-5 bg-stone-300 mx-1.5"></span>
-                            <button type="button" @click="showRuler=!showRuler; showRuler && setTimeout(()=>initToolSvg(qIdx,'ruler'),100)" :class="showRuler ? 'active' : ''" title="Penggaris"><i class="fas fa-ruler mr-1"></i></button>
-                            <button type="button" @click="showProtractor=!showProtractor; showProtractor && setTimeout(()=>initToolSvg(qIdx,'protractor'),100)" :class="showProtractor ? 'active' : ''" title="Busur"><i class="fas fa-drafting-compass mr-1"></i></button>
+                            <button type="button" @click="if (mode === 'pan') setMode('pen'); showRuler=!showRuler; showRuler && setTimeout(()=>initToolSvg(qIdx,'ruler'),100)" :class="showRuler ? 'active' : ''" title="Penggaris"><i class="fas fa-ruler mr-1"></i></button>
+                            <button type="button" @click="if (mode === 'pan') setMode('pen'); showProtractor=!showProtractor; showProtractor && setTimeout(()=>initToolSvg(qIdx,'protractor'),100)" :class="showProtractor ? 'active' : ''" title="Busur"><i class="fas fa-drafting-compass mr-1"></i></button>
                             <button type="button" @click="showCompass=!showCompass" :class="showCompass ? 'active' : ''" title="Jangka"><i class="fas fa-circle mr-1"></i></button>
-                            <button type="button" @click="showTriangle=!showTriangle; showTriangle && setTimeout(()=>initToolSvg(qIdx,'triangle'),100)" :class="showTriangle ? 'active' : ''" title="Siku"><i class="fas fa-draw-polygon mr-1"></i></button>
+                            <button type="button" @click="if (mode === 'pan') setMode('pen'); showTriangle=!showTriangle; showTriangle && setTimeout(()=>initToolSvg(qIdx,'triangle'),100)" :class="showTriangle ? 'active' : ''" title="Siku"><i class="fas fa-draw-polygon mr-1"></i></button>
                             <button type="button" @click="undoCanvas()" :disabled="history.length<2" class="text-stone-500 hover:bg-stone-100 disabled:opacity-30 px-2 py-1 text-xs font-bold border rounded-lg bg-white">&#8617;</button>
                             <button type="button" @click="clearTeacherCanvas()" class="text-red-500 hover:bg-red-50 px-2 py-1 text-xs font-bold border border-red-200 rounded-lg bg-white"><i class="fas fa-trash-alt"></i></button>
                         </div>
 
-                        <div class="flex items-center justify-end gap-2 px-4 py-2 bg-stone-50/50 border-b" x-show="totalPages > 0">
+                        <div class="flex flex-wrap items-center justify-end gap-2 px-4 py-2 bg-stone-50/50 border-b" x-show="totalPages > 0">
+                            {{ page_reader("paperPages", "page", "turnPaperPage") }}
                             <button type="button" @click="prevPage" :disabled="page <= 1"
                                     class="px-2.5 py-1.5 text-xs font-bold border-2 rounded-xl hover:bg-orange-50 disabled:opacity-40 border-stone-200 text-stone-600 flex items-center gap-1">
                                 <i class="fas fa-chevron-left text-[9px]"></i>
@@ -534,14 +549,16 @@
 
                         <div class="p-0">
                             {% if pdf_pages|length > 0 %}
-                            <div class="full-canvas-wrap" :id="'grade-area-' + qIdx">
+                            <div class="full-canvas-wrap" :class="{'is-annotating': mode !== 'pan'}" :id="'grade-area-' + qIdx">
                                 {% for p in range(pdf_pages|length) %}
                                 <img x-show="page === {{ p+1 }}" :id="'grade-pdf-' + qIdx + '-' + {{ p }}"
-                                     src="{{ pdf_pages[p] }}" alt="PDF page {{ p+1 }}">
+                                     src="{{ pdf_pages[p] }}" loading="lazy" decoding="async" alt="PDF page {{ p+1 }}"
+                                     @load="if (!canvasInited && page === {{ p+1 }}) initCanvas()">
                                 {% endfor %}
 
-                                <canvas :id="'student-canvas-' + qIdx" class="absolute inset-0 w-full" style="pointer-events:none; opacity:0.65;"></canvas>
-                                <canvas :id="'teacher-canvas-' + qIdx" class="absolute inset-0 w-full"></canvas>
+                                <canvas :id="'student-canvas-' + qIdx" class="absolute inset-0 w-full" style="pointer-events:none; opacity:0.65; height:100%;"></canvas>
+                                <canvas :id="'teacher-canvas-' + qIdx" class="absolute inset-0 w-full" style="height:100%"
+                                        :style="mode === 'pan' || loadingOverlayPage === page ? {pointerEvents: 'none'} : {}"></canvas>
 
                                 <!-- Ruler overlay -->
                                 <div x-show="showRuler" class="tool-overlay absolute" style="pointer-events:none">
@@ -668,7 +685,7 @@
                                 <div class="text-box" style="left:{{ box.x_pct * 100 }}%; top:{{ box.y_pct * 100 }}%; display:none;"
                                      :style="'left:{{ box.x_pct * 100 }}%; top:{{ box.y_pct * 100 }}%; display:' + (page=={{ pn+1 }}?'block':'none')">
                                     <div class="box-handle"><i class="fas fa-grip-lines text-white text-[7px]"></i></div>
-                                    <textarea readonly class="pointer-events-none">{{ box.text }}</textarea>
+                                    <textarea dir="auto" readonly class="pointer-events-none">{{ box.text }}</textarea>
                                 </div>
                                 {% endfor %}{% endfor %}
 
@@ -677,7 +694,7 @@
                                          :style="'left:'+(box.x_pct*100)+'%; top:'+(box.y_pct*100)+'%'">
                                         <div class="box-handle"><i class="fas fa-grip-lines text-white text-[7px]"></i></div>
                                         <button type="button" class="box-del" @click="removeTeacherTextBox(page-1, bIdx)">&times;</button>
-                                        <textarea x-model="box.text" @input="scheduleSave()"></textarea>
+                                        <textarea dir="auto" x-model="box.text" @input="scheduleSave()"></textarea>
                                     </div>
                                 </template>
                             </div>
@@ -687,13 +704,14 @@
                             {% set s_canvases = {} %}
                             {% for pn, pd in s_pages.items() %}{% if pd is mapping and pd.get('canvas') %}{% if s_canvases.update({pn: pd.get('canvas')}) %}{% endif %}{% endif %}{% endfor %}
                             {% if s_canvases %}
-                            <div class="full-canvas-wrap" :id="'grade-area-' + {{ i }}">
+                            <div class="full-canvas-wrap" :class="{'is-annotating': mode !== 'pan'}" :id="'grade-area-' + {{ i }}">
                                 {% for pn, sdata in s_canvases.items() %}
                                 <img x-show="page === {{ pn|int + 1 }}" :id="'grade-pdf-' + {{ i }} + '-{{ pn }}'"
                                      src="{{ sdata }}" alt="Jawaban siswa hal {{ pn|int + 1 }}">
                                 {% endfor %}
                                 <canvas :id="'student-canvas-' + {{ i }}" class="absolute inset-0 w-full" style="pointer-events:none; opacity:0.65;"></canvas>
-                                <canvas :id="'teacher-canvas-' + {{ i }}" class="absolute inset-0 w-full"></canvas>
+                                <canvas :id="'teacher-canvas-' + {{ i }}" class="absolute inset-0 w-full"
+                                        :style="mode === 'pan' || loadingOverlayPage === page ? {pointerEvents: 'none'} : {}"></canvas>
                             </div>
                             {% else %}
                             <div class="text-center py-16 text-stone-400 border-2 border-dashed rounded-xl m-4">
@@ -704,6 +722,11 @@
                             {% endif %}
                         </div>
 
+                        {% set photos_by_question = feedback.get('paper_images', {}) or {} %}
+                        {% if submission.answers.get('_paper_submission') or photos_by_question.get('-1') or photos_by_question.get(i|string) %}
+                        <a class="inline-flex min-h-[44px] items-center px-4 font-bold text-primary-700"
+                           href="{{ url_for('teacher.essay_review', exam_id=exam_id, class_id=request.args.get('class_id') or 'all', question=i if photos_by_question.get(i|string) and not photos_by_question.get('-1') else '', _anchor='paper-' ~ submission.id) }}">Lihat / kelola foto jawaban</a>
+                        {% endif %}
                         <div class="flex flex-wrap items-center gap-3 px-4 py-3 bg-stone-50 border-t no-print">
                             {% set qweight = (exam.question_weights or {}).get(i|string, 0) %}
                             {% set qtype = (exam.question_types or {}).get(i|string, 'mcq') %}
@@ -743,7 +766,7 @@
                                             <span class="text-[10px] font-extrabold text-violet-700"><i class="fas fa-eye mr-0.5"></i>Hasil OCR Canvas:</span>
                                             <span :id="'ocr-spinner-' + {{ i }}" class="hidden loading-spinner inline-block"></span>
                                         </div>
-                                        <textarea :id="'ocr-text-' + {{ i }}" rows="3" class="w-full px-3 py-2 border-2 border-violet-200 rounded-xl text-xs font-medium focus:border-violet-500 transition resize-y mb-1" placeholder="Klik 'Baca Canvas' untuk OCR..."></textarea>
+                                        <textarea dir="auto" data-sg-language-field :id="'ocr-text-' + {{ i }}" rows="3" class="w-full px-3 py-2 border-2 border-violet-200 rounded-xl text-xs font-medium focus:border-violet-500 transition resize-y mb-1" placeholder="Klik 'Baca Canvas' untuk OCR..."></textarea>
                                         <div class="flex gap-1">
                                             <button type="button" class="text-[9px] font-bold px-2 py-1 bg-violet-100 text-violet-700 rounded-lg hover:bg-violet-200 transition" onclick="useOcrForAi({{ i }})">Gunakan untuk AI</button>
                                             <button type="button" class="text-[9px] font-bold px-2 py-1 bg-surface-100 text-surface-600 rounded-lg hover:bg-surface-200 transition" onclick="clearOcr({{ i }})">Tutup</button>
@@ -785,10 +808,9 @@
                             <span class="text-xs font-extrabold text-stone-400">%</span>
                             <span class="text-[11px] font-extrabold text-orange-600 whitespace-nowrap"
                                   x-show="pointsHint" x-text="pointsHint"></span>
-                            <span class="text-[10px] font-bold text-emerald-600" x-show="savedTick">tersimpan</span>
                             <label class="text-xs font-extrabold text-stone-700 ml-2" :for="'comment-' + qIdx">Komentar:</label>
                             <input type="text" x-model="commentVal" :id="'comment-' + qIdx"
-                                   data-comment-input="{{ i }}"
+                                   dir="auto" data-sg-language-field data-comment-input="{{ i }}"
                                    placeholder="Komentar otomatis dari skor — boleh diubah"
                                    class="flex-1 px-3 py-1.5 border-2 border-stone-200 rounded-xl text-xs font-bold focus:border-orange-500"
                                    @input="commentEdited" @keydown.enter.prevent="saveAndGoNext()">
@@ -886,6 +908,13 @@ const QUESTION_PAGES = {{ (exam.question_pages or {}) | tojson | safe }};
 // teacher to type the points they mean and record a percentage instead.
 const Q_POINTS = {{ (exam.question_weights or {}) | tojson | safe }};
 let autoSaveTimer = null;
+let gradingRevision = {{ grading_revision|default('')|tojson }};
+const gradePublished = {{ submission.is_published|default(false)|tojson }};
+let gradingDirty = false;
+let gradingEdit = 0;
+let gradingRequest = null;
+let gradingFinalizing = false;
+let gradingConflict = false;
 
 // The comment a mark earns, in the page's own language (this page pins `id`), so a
 // teacher marking two hundred papers is not composing the same sentence twice
@@ -952,13 +981,24 @@ function sgCanvasForPage(pages, page) {
 
 function gradeApp() {
     return {
-        currentQ: 0, tab: 'mcq',
+        currentQ: 0, tab: 'mcq', allAnswers: false,
         // Calculator state (shared across all questions)
         showCalculator: false, calcInput: '0', calcResult: 0, calcOp: null, calcPrev: 0,
         calcNew: true, calcExpression: '', calcAngleMode: 'DEG', calcMemVal: 0,
         calcHasMem: false, calcParenLevel: 0,
         init() {
-            this.$watch('currentQ', val => {
+            const requested = new URLSearchParams(location.search).get('question');
+            if (requested && /^\d+$/.test(requested) && Number(requested) < {{ exam.total_questions|int }}) {
+                this.currentQ = Number(requested);
+            }
+            this.$watch('allAnswers', open => {
+                if (!open) return;
+                this.$nextTick(() => Object.values(QUESTION_INSTANCES).forEach(inst => {
+                    if (!inst.canvasInited) inst.initCanvas();
+                }));
+            });
+            this.$watch('currentQ', (val, previous) => {
+                QUESTION_INSTANCES[previous]?.saveOverlayForPage();
                 var rng = parsePageRange(QUESTION_PAGES[val] || '');
                 if (rng.length > 0) {
                     var inst = QUESTION_INSTANCES[val];
@@ -973,17 +1013,23 @@ function gradeApp() {
             });
             this.$nextTick(() => {
                 setTimeout(() => {
-                    const inst = QUESTION_INSTANCES[0];
+                    const inst = QUESTION_INSTANCES[this.currentQ];
                     if (inst) inst.initCanvas();
                 }, 300);
             });
         },
-        saveAll() {
+        async saveAll() {
+            if (gradingFinalizing) return;
+            gradingFinalizing = true;
+            clearTimeout(autoSaveTimer);
+            if (gradingRequest) await gradingRequest;
+            if (gradingConflict) { gradingFinalizing = false; return; }
             document.querySelectorAll('[id^="grade-card-"]').forEach(el => {
                 const idx = parseInt(el.id.replace('grade-card-', ''));
                 const inst = QUESTION_INSTANCES[idx];
                 if (inst) inst.saveOverlayForPage();
             });
+            const stamp = gradingEdit;
             const fb = collectFeedback();
             const st = document.getElementById('auto-save-status');
             if(st) st.innerHTML='<i class="fas fa-spinner fa-spin mr-1 text-[8px]"></i>Menyimpan...';
@@ -996,10 +1042,21 @@ function gradeApp() {
             fetch('/teacher/grade/{{ submission.id }}/override', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({teacher_feedback: fb})
+                body: JSON.stringify({teacher_feedback: fb, revision: gradingRevision || undefined})
             })
-            .then(r => { if(r.ok) window.location.href = '/teacher/results?exam_id={{ exam_id }}'; else return r.json().then(d => alert(d.error||'Gagal')); })
-            .catch(e => alert('Gagal: '+e.message));
+            .then(async r => {
+                const d = await r.json();
+                if (r.status === 409) gradingConflict = true;
+                if (!r.ok || d.success !== true) throw new Error(d.error || 'Gagal menyimpan.');
+                if (stamp !== gradingEdit) {
+                    gradingRevision = d.revision || gradingRevision;
+                    setGradeSaveStatus('Ada perubahan baru. Klik Simpan lagi.');
+                    return;
+                }
+                gradingDirty = false;
+                window.location.href = '/teacher/results?exam_id={{ exam_id }}';
+            }).catch(e => { setGradeSaveStatus(e.message); })
+              .finally(() => { gradingFinalizing = false; });
         },
         // Calculator functions
         _degToRad(d){return d*Math.PI/180;},
@@ -1018,18 +1075,21 @@ function gradeApp() {
 
 function gradeQuestion(qIdx) {
     return {
-        qIdx, page: 1, totalPages: PDF_LEN,
-        mode: 'pen', color: '#059669',
+        qIdx, page: 1, paperPages: PDF_PAGES,
+        get totalPages() {
+            const pages = Object.keys(STUDENT_ANSWERS[this.qIdx]?.pages || {}).filter(k => /^\d{1,3}$/.test(k));
+            return PDF_LEN || Math.max(1, ...pages.map(k => Number(k) + 1));
+        },
+        mode: 'pan', color: '#059669',
         textFontSize: 14,
         textFontFamily: 'Nunito, sans-serif',
         ctx: null, canvas: null, drawing: false, lx: 0, ly: 0, history: [],
-        scoreVal: SAVED_SCORES[qIdx] || '',
+        scoreVal: SAVED_SCORES[qIdx] ?? '',
         commentVal: SAVED_COMMENTS[qIdx] || '',
         // True while the comment shown is the one this page generated from the
         // score. It is what stops the generator from overwriting a sentence the
         // teacher typed — the value in the box is theirs the moment they touch it.
         commentAuto: false,
-        savedTick: false,
         // What this question is worth, from the paper's own mark scheme. Read from
         // the server-rendered map rather than parsed out of the label text.
         get maxPoints() {
@@ -1069,8 +1129,6 @@ function gradeQuestion(qIdx) {
         saveAndGoNext() {
             if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
             try { doAutoSave(); } catch (e) { /* the debounce retries on the next input */ }
-            this.savedTick = true;
-            setTimeout(() => { this.savedTick = false; }, 1500);
             try { calcFinal(); } catch (e) {}
             const next = document.getElementById('score-' + (this.qIdx + 1));
             if (next) {
@@ -1096,7 +1154,7 @@ function gradeQuestion(qIdx) {
             }
             return boxes;
         })(),
-        canvasInited: false,
+        canvasInited: false, loadingOverlayPage: null,
         showRuler: false, rulerX: 30, rulerY: 80, rulerWidth: 900, rulerAngle: 0, snapRuler: false,
         showProtractor: false, protractorX: 60, protractorY: 40, protractorSize: 350, protractorAngle: 0, snapProtractor: false,
         showCompass: false, compassX: 120, compassY: 100, compassSize: 320, compassAngle: 0, snapCompass: false,
@@ -1116,13 +1174,11 @@ function gradeQuestion(qIdx) {
                 this.redrawOverlays();
                 return;
             }
-            const imgEl = wrap.querySelector('img');
+            const imgEl = document.getElementById('grade-pdf-' + this.qIdx + '-' + (this.page - 1));
             const natW = imgEl && imgEl.naturalWidth > 0 ? imgEl.naturalWidth : el.offsetWidth;
             const natH = imgEl && imgEl.naturalHeight > 0 ? imgEl.naturalHeight : el.offsetHeight;
             el.width = natW;
             el.height = natH;
-            el.style.width = el.offsetWidth + 'px';
-            el.style.height = el.offsetHeight + 'px';
             const ctx = el.getContext('2d');
             ctx.lineCap = 'round'; ctx.lineJoin = 'round';
             ctx.strokeStyle = this.color; ctx.lineWidth = 2.5;
@@ -1132,22 +1188,12 @@ function gradeQuestion(qIdx) {
             this.restoreSavedOverlay();
             this.setupEvents();
             this.setupToolCursor();
-            this.history = [el.toDataURL()];
         },
 
         redrawOverlays() {
             if (!this.ctx) return;
-            this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
             this.drawStudentCanvas();
-            const p = this.page - 1;
-            const saved = GRADE_STATE[this.qIdx]?.[p];
-            if (saved && saved.canvas) {
-                const img = new Image();
-                img.onload = () => { this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height); };
-                img.src = saved.canvas;
-            } else {
-                this.restoreSavedOverlay();
-            }
+            this.restoreSavedOverlay();
         },
 
         studentCanvasFor(page) {
@@ -1164,14 +1210,14 @@ function gradeQuestion(qIdx) {
             // afterwards still showed an annotation the student never put there —
             // the other half of "the annotation is on several pages".
             sCtx.clearRect(0, 0, sc.width, sc.height);
+            const page = this.page;
             const pd = this.studentCanvasFor(this.page);
             if (!pd) return;
             const img = new Image();
             img.onload = () => {
+                if (this.page !== page) return;
                 sc.width = img.naturalWidth;
                 sc.height = img.naturalHeight;
-                sc.style.width = (sc.parentElement?.offsetWidth || sc.width) + 'px';
-                sc.style.height = (sc.parentElement?.offsetHeight || sc.height) + 'px';
                 sCtx.clearRect(0, 0, sc.width, sc.height);
                 sCtx.drawImage(img, 0, 0, sc.width, sc.height);
                 if (pd.canvas.startsWith('data:image/jpeg')) {
@@ -1190,11 +1236,16 @@ function gradeQuestion(qIdx) {
 
         restoreSavedOverlay() {
             const p = this.page - 1;
-            const saved = SAVED_OVERLAY[this.qIdx]?.[p];
-            if (!saved || !saved.canvas || !this.ctx) return;
+            const saved = GRADE_STATE[this.qIdx]?.[p] || SAVED_OVERLAY[this.qIdx]?.[p];
+            this.loadingOverlayPage = null;
+            this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+            this.history = [this.canvas.toDataURL()];
+            if (!saved?.canvas) return;
+            this.loadingOverlayPage = this.page;
             const img = new Image();
             img.onload = () => {
-                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                if (this.page - 1 !== p) return;
+                this.loadingOverlayPage = null;
                 this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height);
                 if (saved.canvas.startsWith('data:image/jpeg')) {
                     const imageData = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
@@ -1206,55 +1257,77 @@ function gradeQuestion(qIdx) {
                     }
                     this.ctx.putImageData(imageData, 0, 0);
                 }
+                this.history = [this.canvas.toDataURL()];
+            };
+            img.onerror = () => {
+                if (this.page - 1 === p) this.loadingOverlayPage = null;
             };
             img.src = saved.canvas;
         },
 
         setupEvents() {
             const el = this.canvas;
+            let pointerId = null, moved = false;
             const gp = e => {
-                const src = e.touches ? e.touches[0] : e;
                 const r = el.getBoundingClientRect();
-                return { x: (src.clientX - r.left) * (el.width / r.width), y: (src.clientY - r.top) * (el.height / r.height) };
+                return { x: (e.clientX - r.left) * (el.width / r.width), y: (e.clientY - r.top) * (el.height / r.height) };
             };
-            el.addEventListener('mousedown', e => {
-                if (this.mode === 'text') { const p = gp(e); this.addTeacherTextBox(p.x/el.width, p.y/el.height); return; }
-                const p = gp(e); this.lx = p.x; this.ly = p.y; this.drawing = true;
+            el.addEventListener('pointerdown', e => {
+                if (this.mode === 'pan' || this.loadingOverlayPage === this.page ||
+                    pointerId !== null || e.isPrimary === false || e.button !== 0) return;
+                const p = gp(e);
+                if (this.mode === 'text') {
+                    this.addTeacherTextBox(p.x / el.width, p.y / el.height);
+                    return;
+                }
+                el.setPointerCapture(e.pointerId);
+                pointerId = e.pointerId;
+                this.lx = p.x; this.ly = p.y; moved = false;
+                this.drawing = true;
             });
-            el.addEventListener('mousemove', e => {
-                if (!this.drawing) return; const p = gp(e);
-                if (this.mode === 'eraser') { this.ctx.globalCompositeOperation='destination-out'; this.ctx.beginPath(); this.ctx.arc(p.x,p.y,12,0,Math.PI*2); this.ctx.fill(); this.ctx.globalCompositeOperation='source-over'; }
-                else { this.ctx.beginPath(); this.ctx.moveTo(this.lx,this.ly); this.ctx.lineTo(p.x,p.y); this.ctx.stroke(); }
-                this.lx = p.x; this.ly = p.y;
+            el.addEventListener('pointermove', e => {
+                if (this.mode === 'pan' || !this.drawing || pointerId !== e.pointerId) return;
+                const p = gp(e);
+                if (p.x === this.lx && p.y === this.ly) return;
+                if (this.mode === 'eraser') {
+                    this.ctx.globalCompositeOperation = 'destination-out';
+                    this.ctx.beginPath(); this.ctx.arc(p.x, p.y, 12, 0, 2 * Math.PI); this.ctx.fill();
+                    this.ctx.globalCompositeOperation = 'source-over';
+                } else {
+                    this.ctx.beginPath(); this.ctx.moveTo(this.lx, this.ly); this.ctx.lineTo(p.x, p.y); this.ctx.stroke();
+                }
+                this.lx = p.x; this.ly = p.y; moved = true;
             });
-            el.addEventListener('mouseup', () => { if(this.drawing){this.drawing=false; this.saveState(); this.scheduleSave();} });
-            el.addEventListener('mouseleave', () => { if(this.drawing){this.drawing=false; this.saveState();} });
-            el.addEventListener('touchstart', e => {
-                if (this.mode === 'text') { const p = gp(e); this.addTeacherTextBox(p.x/el.width, p.y/el.height); e.preventDefault(); return; }
-                const p = gp(e); this.lx=p.x; this.ly=p.y; this.drawing=true;
-            }, {passive:false});
-            el.addEventListener('touchmove', e => {
-                if (!this.drawing) return; e.preventDefault(); const p = gp(e);
-                if (this.mode === 'eraser') { this.ctx.globalCompositeOperation='destination-out'; this.ctx.beginPath(); this.ctx.arc(p.x,p.y,12,0,Math.PI*2); this.ctx.fill(); this.ctx.globalCompositeOperation='source-over'; }
-                else { this.ctx.beginPath(); this.ctx.moveTo(this.lx,this.ly); this.ctx.lineTo(p.x,p.y); this.ctx.stroke(); }
-                this.lx=p.x; this.ly=p.y;
-            }, {passive:false});
-            el.addEventListener('touchend', () => { if(this.drawing){this.drawing=false; this.saveState(); this.scheduleSave();} }, {passive:false});
+            const finish = e => {
+                if (pointerId !== e.pointerId) return;
+                pointerId = null;
+                this.drawing = false;
+                if (moved) { this.saveState(); this.scheduleSave(); }
+                moved = false;
+            };
+            el.addEventListener('pointerup', finish);
+            el.addEventListener('pointercancel', finish);
+            el.addEventListener('lostpointercapture', finish);
         },
-        setMode(m) { this.mode = m; },
+        setMode(m) {
+            this.mode = m;
+            if (m === 'pan') this.closeAllTools();
+        },
         saveState() { if(!this.canvas)return; this.history.push(this.canvas.toDataURL()); if(this.history.length>50)this.history.shift(); },
         undoCanvas() {
             if(this.history.length<2)return; this.history.pop();
             const prev = this.history[this.history.length-1];
             if(!this.ctx)return;
             const img = new Image();
-            img.onload=()=>{ this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height); this.ctx.drawImage(img,0,0,this.canvas.width,this.canvas.height); };
+            const page = this.page;
+            img.onload=()=>{ if (this.page !== page) return; this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height); this.ctx.drawImage(img,0,0,this.canvas.width,this.canvas.height); this.scheduleSave(); };
             img.src=prev;
         },
         clearTeacherCanvas() {
             if(!this.ctx)return;
             this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);
             this.history=[this.canvas.toDataURL()];
+            this.scheduleSave();
         },
         addTeacherTextBox(xPct, yPct) {
             const p = this.page - 1;
@@ -1267,12 +1340,19 @@ function gradeQuestion(qIdx) {
             });
         },
         removeTeacherTextBox(pIdx, bIdx) {
-            if(this.teacherBoxes[pIdx]){ this.teacherBoxes[pIdx].splice(bIdx,1); this.teacherBoxes={...this.teacherBoxes}; }
+            if(this.teacherBoxes[pIdx]){ this.teacherBoxes[pIdx].splice(bIdx,1); this.teacherBoxes={...this.teacherBoxes}; this.scheduleSave(); }
         },
         getTeacherBoxText(pIdx, bIdx) { return this.teacherBoxes[pIdx]?.[bIdx]?.text || ''; },
         setTeacherBoxText(pIdx, bIdx, val) { if(this.teacherBoxes[pIdx]?.[bIdx]) this.teacherBoxes[pIdx][bIdx].text = val; },
-        prevPage() { if(this.page>1){ this.saveOverlayForPage(); this.page--; this.$nextTick(()=>{ this.onPageChange(); }); } this.closeAllTools(); },
-        nextPage() { if(this.page<this.totalPages){ this.saveOverlayForPage(); this.page++; this.$nextTick(()=>{ this.onPageChange(); }); } this.closeAllTools(); },
+        turnPaperPage(page) {
+            if (page < 1 || page > this.totalPages || page === this.page) return;
+            this.saveOverlayForPage();
+            this.page = page;
+            this.$nextTick(() => this.onPageChange());
+            this.closeAllTools();
+        },
+        prevPage() { this.turnPaperPage(this.page - 1); },
+        nextPage() { this.turnPaperPage(this.page + 1); },
         closeAllTools() { this.showRuler=false; this.showProtractor=false; this.showCompass=false; this.showTriangle=false; },
         startToolDrag(type, event) {
             event.preventDefault(); event.stopPropagation();
@@ -1291,9 +1371,9 @@ function gradeQuestion(qIdx) {
                 else if (type==='compass') { this.compassX=startLeft+dx; this.compassY=startTop+dy; }
                 else { this.triangleX=startLeft+dx; this.triangleY=startTop+dy; }
             };
-            const onUp = () => { document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); document.removeEventListener('touchmove',onMove); document.removeEventListener('touchend',onUp); };
+            const onUp = () => { document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); document.removeEventListener('touchmove',onMove); document.removeEventListener('touchend',onUp); document.removeEventListener('touchcancel',onUp); };
             document.addEventListener('mousemove',onMove); document.addEventListener('mouseup',onUp);
-            document.addEventListener('touchmove',onMove,{passive:false}); document.addEventListener('touchend',onUp);
+            document.addEventListener('touchmove',onMove,{passive:false}); document.addEventListener('touchend',onUp); document.addEventListener('touchcancel',onUp);
         },
         startToolRotate(type, event) {
             event.preventDefault(); event.stopPropagation();
@@ -1318,45 +1398,17 @@ function gradeQuestion(qIdx) {
                 else if (type==='compass') this.compassAngle=na;
                 else this.triangleAngle=na;
             };
-            const onUp = () => { document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); document.removeEventListener('touchmove',onMove); document.removeEventListener('touchend',onUp); };
+            const onUp = () => { document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); document.removeEventListener('touchmove',onMove); document.removeEventListener('touchend',onUp); document.removeEventListener('touchcancel',onUp); };
             document.addEventListener('mousemove',onMove); document.addEventListener('mouseup',onUp);
-            document.addEventListener('touchmove',onMove,{passive:false}); document.addEventListener('touchend',onUp);
+            document.addEventListener('touchmove',onMove,{passive:false}); document.addEventListener('touchend',onUp); document.addEventListener('touchcancel',onUp);
         },
         saveOverlayForPage() {
-            if(!this.canvas||!this.ctx)return;
+            if (!this.canvas || !this.ctx || this.loadingOverlayPage === this.page) return;
             const p=this.page-1;
             if(!GRADE_STATE[this.qIdx])GRADE_STATE[this.qIdx]={};
             GRADE_STATE[this.qIdx][p] = {canvas: compressCanvas(this.canvas), textBoxes: this.teacherBoxes[p]||[]};
         },
-        onPageChange() {
-            this.$nextTick(() => {
-                if (!this.canvas || !this.ctx) return;
-                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-                this.drawStudentCanvas();
-                const p=this.page-1;
-                const saved = GRADE_STATE[this.qIdx]?.[p];
-                if(saved && saved.canvas && this.ctx) {
-                    const img = new Image();
-                    img.onload=()=>{
-                        this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);
-                        this.ctx.drawImage(img,0,0,this.canvas.width,this.canvas.height);
-                        if (saved.canvas.startsWith('data:image/jpeg')) {
-                            const imageData = this.ctx.getImageData(0,0,this.canvas.width,this.canvas.height);
-                            const d = imageData.data;
-                            for (let i = 0; i < d.length; i += 4) {
-                                const r=d[i], g=d[i+1], b=d[i+2];
-                                if (r<20 && g<20 && b<20) { d[i+3]=0; }
-                                else if (r<60 && g<60 && b<60) { d[i+3]=Math.round((r+g+b)/3*255/60); }
-                            }
-                            this.ctx.putImageData(imageData,0,0);
-                        }
-                    };
-                    img.src=saved.canvas;
-                } else {
-                    this.restoreSavedOverlay();
-                }
-            });
-        },
+        onPageChange() { this.redrawOverlays(); },
         _getToolZone(lx, ly) {
           if (this.showRuler) {
             const rx=this.rulerX, ry=this.rulerY, rw=this.rulerWidth, rh=rw*50/400;
@@ -1399,9 +1451,7 @@ function gradeQuestion(qIdx) {
           });
         },
         scheduleSave() {
-            if(autoSaveTimer)clearTimeout(autoSaveTimer);
-            autoSaveTimer=setTimeout(()=>doAutoSave(),3000);
-            this.saveOverlayForPage();
+            queueGradeSave();
             setTimeout(() => { try { calcFinal(); } catch(e) {} }, 50);
         },
         // SVG content generators (replaces Jinja for-loops)
@@ -1604,17 +1654,18 @@ function gradeQuestion(qIdx) {
     };
 }
 
-function collectFeedback() {
+function collectFeedback(scoresOnly = false) {
     const scores={}, comments={}, overlayPages={};
     for (let q = 0; q < TOTAL_Q; q++) {
         const inst = QUESTION_INSTANCES[q];
         if (!inst) continue;
-        if(inst.scoreVal !== undefined && inst.scoreVal !== '') scores[q] = parseFloat(inst.scoreVal)||0;
+        if(inst.scoreVal !== undefined && inst.scoreVal !== '') scores[q] = Number(inst.scoreVal);
+        if (scoresOnly) continue;
         if(inst.commentVal) comments[q] = inst.commentVal;
         inst.saveOverlayForPage();
         const qOv = {};
-        for(let p=0; p<PDF_LEN; p++) {
-            const pd = GRADE_STATE[q]?.[p];
+        for(let p=0; p<inst.totalPages; p++) {
+            const pd = GRADE_STATE[q]?.[p] || SAVED_OVERLAY[q]?.[p];
             const tB = inst.teacherBoxes?.[p] || [];
             if((pd?.canvas && pd.canvas.length>1000) || tB.some(b=>b.text.trim())) {
                 qOv[p] = {};
@@ -1627,14 +1678,73 @@ function collectFeedback() {
     return {scores, comments, overlay_pages: overlayPages};
 }
 
-function doAutoSave() {
-    const fb = collectFeedback();
-    const st = document.getElementById('auto-save-status');
-    if(st) st.innerHTML='<i class="fas fa-spinner fa-spin mr-1 text-[8px]"></i>Menyimpan...';
-    navigator.sendBeacon('/api/grade/auto-save/{{ submission.id }}', new Blob([JSON.stringify({teacher_feedback:fb})],{type:'application/json'}));
-    setTimeout(()=>{ if(st) st.innerHTML='<i class="fas fa-circle text-emerald-500 mr-1 text-[8px]"></i>Auto-save'; },1500);
+function setGradeSaveStatus(message, retry = false) {
+    document.getElementById('auto-save-status').textContent = message;
+    document.getElementById('auto-save-retry').hidden = !retry;
 }
-setInterval(()=>doAutoSave(),15000);
+
+function queueGradeSave() {
+    gradingDirty = true;
+    gradingEdit += 1;
+    clearTimeout(autoSaveTimer);
+    if (gradingConflict) return;
+    if (gradePublished) {
+        setGradeSaveStatus('Hasil sudah terbit. Klik Simpan untuk menerapkan perubahan.');
+        return;
+    }
+    setGradeSaveStatus('Perubahan belum tersimpan');
+    autoSaveTimer = setTimeout(doAutoSave, 850);
+}
+
+function doAutoSave() {
+    if (gradingRequest) return gradingRequest;
+    if (!gradingDirty || gradePublished || gradingFinalizing || gradingConflict) return;
+    const inputs = [...document.querySelectorAll('#grade-form input[id^="score-"]')];
+    if (inputs.some(input => input.validity.badInput || input.validity.rangeUnderflow || input.validity.rangeOverflow)) {
+        setGradeSaveStatus('Periksa nilai (0–100%)');
+        return;
+    }
+    const stamp = gradingEdit;
+    setGradeSaveStatus('Menyimpan nilai dan anotasi…');
+    gradingRequest = (async () => {
+        try {
+            const r = await fetch('/api/grade/auto-save/{{ submission.id }}', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+                body: JSON.stringify({teacher_feedback: collectFeedback(), revision: gradingRevision}),
+            });
+            if (r.status === 409) {
+                gradingConflict = true;
+                setGradeSaveStatus('Koreksi berubah. Salin perubahan Anda sebelum memuat ulang.');
+                return;
+            }
+            if (!r.ok || r.redirected) throw new Error('Simpan gagal');
+            const result = await r.json();
+            if (result.saved !== true || !result.revision) throw new Error('Belum dikonfirmasi');
+            gradingRevision = result.revision;
+            if (stamp === gradingEdit) {
+                gradingDirty = false;
+                setGradeSaveStatus('Nilai dan anotasi tersimpan');
+            }
+        } catch {
+            setGradeSaveStatus('Belum tersimpan. Periksa koneksi.', true);
+        } finally {
+            gradingRequest = null;
+            if (stamp !== gradingEdit && gradingDirty && !gradingConflict && !gradingFinalizing) {
+                clearTimeout(autoSaveTimer);
+                autoSaveTimer = setTimeout(doAutoSave, 400);
+            }
+        }
+    })();
+    return gradingRequest;
+}
+
+window.addEventListener('beforeunload', event => {
+    if (!gradingDirty) return;
+    event.preventDefault();
+    event.returnValue = '';
+});
+window.addEventListener('online', doAutoSave);
 
 // The running total beside the pupil's name, asked of the server rather than
 // computed here. This page used to carry its own copy of the scoring rule — MCQ
@@ -1668,7 +1778,8 @@ function _aiStatus(i, text) {
 
 function _aiLine(parent, text, cls) {
     const p = document.createElement('p');
-    p.className = cls || '';
+    p.className = (cls || '') + ' sg-language-text';
+    p.dir = 'auto';
     p.textContent = text;
     parent.appendChild(p);
     return p;
@@ -1713,7 +1824,15 @@ function renderAiSuggestion(i, d) {
     if (!d.applied) {
         _aiButton(actions, 'Terapkan skor ini',
                   'text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition',
-                  () => applyAiSuggestion(i, d.suggestion_id, percent));
+                  () => {
+                      if (d.provider !== 'xlsx') return applyAiSuggestion(i, d.suggestion_id, percent);
+                      const inst = QUESTION_INSTANCES[i];
+                      if (inst) {
+                          inst.scoreVal = Math.round(percent * 100) / 100;
+                          inst.commentVal = d.reason || '';
+                          calcFinal();
+                      }
+                  });
     }
     _aiButton(actions, d.applied ? 'Abaikan' : 'Abaikan saran',
               'text-[10px] font-bold px-2 py-1 rounded-lg bg-white text-slate-500 border border-slate-200 hover:bg-slate-50 transition',
@@ -1790,7 +1909,7 @@ function calcFinal() {
     _finalSig = sig;
     clearTimeout(_finalTimer);
     _finalTimer = setTimeout(() => {
-        const scores = collectFeedback().scores;
+        const scores = collectFeedback(true).scores;
         fetch('/teacher/grade/{{ submission.id }}/preview', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -1827,7 +1946,13 @@ function ignoreAiSuggestion(i, id) {
 document.addEventListener('DOMContentLoaded', () => {
     Object.keys(AI_ROWS).forEach(key => {
         const row = AI_ROWS[key];
-        if (row && row.status === 'done') renderAiSuggestion(parseInt(key, 10), row);
+        if (row && row.status === 'done') {
+            renderAiSuggestion(parseInt(key, 10), {
+                ...row, score: row.skor_saran, points: row.poin_maks,
+                reason: row.alasan, confidence: row.tingkat_keyakinan,
+                suggestion_id: row.id, applied: Boolean(row.applied_at)
+            });
+        }
     });
 });
 
@@ -1951,4 +2076,7 @@ document.addEventListener('keydown', e => {
     }
 });
 </script>
+<script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
+<script src="{{ asset_v('js/essay-keyboard.js') }}"></script>
+<script src="{{ asset_v('js/teacher-language-tools.js') }}"></script>
 {% endblock %}

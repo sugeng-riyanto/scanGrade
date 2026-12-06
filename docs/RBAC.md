@@ -249,7 +249,7 @@ dan `tests/unit/test_reports_hub.py` menahan daftar itu dalam dua arah.
 | `subjects` | ALL | ALL own_school | SELECT own_school | SELECT own_school |
 | `teachers` | ALL | SELECT own_school | SELECT own | ❌ |
 | `students` | ALL | SELECT own_school | SELECT own_school | SELECT own |
-| `teacher_assignments` | ALL | ALL own_school | INSERT own + SELECT own | ❌ |
+| `teacher_assignments` | ALL | ALL own_school (incl. INSERT, migrasi 078) | SELECT own | ❌ |
 | `violation_logs` | ❌ | ❌ | SELECT own_exam | ❌ |
 | `audit_logs` | ALL | ❌ | ❌ | ❌ |
 
@@ -858,7 +858,7 @@ idle dan absolut:
 | `admin_sekolah` | 30 menit | 8 jam |
 | `principal`, `vice_principal` | 45 menit | 10 jam |
 | `guru` | 60 menit | 12 jam |
-| `murid` | 120 menit | 24 jam |
+| `murid` | 121 menit | 24 jam |
 
 Sesi yang habis tidak mengalihkan ke pintu yang salah: `login_door_for(role, path)` memilih
 halaman login menurut peran, dan menurut URL yang sedang dibuka bila perannya tidak diketahui.

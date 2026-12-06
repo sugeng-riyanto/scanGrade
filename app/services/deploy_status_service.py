@@ -293,6 +293,7 @@ GATE_KEYS = frozenset({
     "checkout_not_reproducible",
     "theme_gate",
     "smoke_test",
+    "invalid_signed_capacity_or_performance_evidence",
     "claims_gate",
     "perf_gate",
     #: The exam builder's finger floor, measured on a real headless browser
@@ -967,6 +968,7 @@ PREFLIGHT_GATES = frozenset({
     "dirty_checkout",
     "fetch_failed",
     "snapshot_refused",
+    "isolated_evidence_refused",
     "lock_refused",
     "merge_refused",
 })
@@ -1028,6 +1030,7 @@ EXIT_TONES = ("quiet", "refused", "rolled_back", "blocked", "attention")
 
 EXIT_CODES: dict[int, str] = {
     0: "quiet",         # nothing new, already current, another run holds the lock
+    1: "refused",       # recovery preparation failed before any release was tried
     2: "blocked",       # not root: this run cannot reload the service
     3: "blocked",       # no checkout, or nothing in it that could serve a release
     4: "refused",       # the checkout could not be read, or carries hand edits

@@ -32,6 +32,15 @@ ROUTE_FILES = sorted((ROOT / "app" / "routes").glob("*.py"))
 #: a write route avoids the lock, so an unjustified entry is a hole. Keyed by
 #: "<blueprint> <path>".
 EXEMPT = {
+    "seb_bp /admin-sekolah/seb-exit-codes":
+        "reads scheduled exams and records SEB access in the audit log; "
+        "no exam, sitting, answer, mark or academic-year record is changed",
+    "scanmeet_bp /requests":
+        "requests a school media package in scanmeet_plan_requests; never writes "
+        "a paper, sitting, answer, mark or academic-year record",
+    "super_bp /scanmeet-requests/<request_id>/reject":
+        "declines only a pending school media-package request; no academic-year "
+        "record or active license is changed",
     # LiveKit only updates isolated media coordination tables, not exams,
     # attempts, answers, scores, or an academic year's ledger. The existing
     # tenant and exam access checks still apply to each session action.
@@ -60,6 +69,7 @@ EXEMPT = {
         "persists signed transport audit events to isolated LiveKit tables; it cannot change exam results",
     # ── teacher.py: routes that read or write something other than a year ──
     "teacher_bp /exams/parse-pdf": "reads an upload into a preview; writes no exam yet",
+    "teacher_bp /exams/render-uploaded-pdf": "prepares upload assets only; the exam save checks the year",
     "teacher_bp /exams/generate-key": "generates answer-key text for a form; writes nothing",
     "teacher_bp /exams/parse-pdf/markdown": "parses text in memory; writes nothing",
     "teacher_bp /exams/export-scan": "exports a file; writes nothing",
@@ -167,6 +177,8 @@ EXEMPT = {
     "api_bp /students/import": "creates roster accounts from a spreadsheet",
     "api_bp /pengumuman": "an announcement, not a year's marks",
     "api_bp /pengumuman/<uuid:pengumuman_id>": "an announcement",
+    "api_bp /pengumuman/<uuid:pengumuman_id>/restore": "an announcement archive",
+    "api_bp /pesan/<uuid:pesan_id>/restore": "a conversation message",
     "api_bp /pengumuman/<uuid:pengumuman_id>/mark-read": "an announcement's read receipt",
     "api_bp /percakapan": "a conversation",
     "api_bp /percakapan/<uuid:percakapan_id>": "a conversation",
@@ -362,6 +374,7 @@ EXEMPT = {
     # resolve — a school belongs to no school year.
     "super_bp /schools/create": "a school and its admin account, not a year's data",
     "super_bp /schools/<school_id>/edit": "a school's name and NPSN, not a year's data",
+    "super_bp /schools/<school_id>/navigation": "menu visibility for the school and its roles across academic years",
     "super_bp /schools/<school_id>/status": "a school's active flag, not a year's data",
     "super_bp /schools/<school_id>/admin": "an admin account's address and jabatan",
     "super_bp /api/user/<user_id>/position": "an account's jabatan label, not a year's marks",

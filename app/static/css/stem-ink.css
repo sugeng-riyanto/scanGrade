@@ -1,0 +1,54 @@
+.sg-stem-ink {
+    margin: .6rem;
+    border: 1px solid var(--border-strong);
+    border-radius: .65rem;
+    background: var(--bg-card);
+    color: var(--text);
+}
+.sg-stem-ink > summary {
+    padding: .65rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+.sg-stem-ink-body {
+    display: grid;
+    min-width: 0;
+    gap: .65rem;
+    padding: 0 .65rem .65rem;
+    font-size: .875rem;
+}
+.sg-stem-ink-row { display: flex; flex-wrap: wrap; gap: .3rem; }
+.sg-stem-ink-row button,
+.sg-stem-ink textarea,
+.sg-stem-ink input {
+    border: 1px solid var(--border-strong);
+    border-radius: .38rem;
+    padding: .25rem .55rem;
+    background: var(--bg-subtle);
+    color: var(--text);
+    min-width: 44px;
+    min-height: 44px;
+}
+.sg-stem-ink-row button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -3px; }
+.sg-stem-ink-row button:disabled { opacity: .5; }
+.sg-stem-ink textarea,
+.sg-stem-ink input { display: block; width: 100%; }
+.sg-stem-ink-pad {
+    display: block;
+    width: min(100%, 54rem);
+    height: auto;
+    aspect-ratio: 3;
+    border: 1px solid #6d7689;
+    border-radius: .55rem;
+    background: #fff;
+    touch-action: none;
+}
+
+/* Guides are only a visual aid; the recognizer never reads pixels beneath ink. */
+.sg-stem-ink-pad.sg-stem-ink-multiline {
+    background: linear-gradient(to bottom,
+        #fff 0 calc(33.333% - .5px), #7b8798 calc(33.333% - .5px) calc(33.333% + .5px),
+        #fff calc(33.333% + .5px) calc(66.667% - .5px), #7b8798 calc(66.667% - .5px) calc(66.667% + .5px),
+        #fff calc(66.667% + .5px) 100%);
+}
+.sg-stem-ink-preview { white-space: pre-wrap; overflow-wrap: anywhere; }

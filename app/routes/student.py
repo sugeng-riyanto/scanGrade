@@ -2,7 +2,7 @@ import io
 import json
 import os
 from datetime import datetime, timezone
-from flask import Blueprint, render_template, request, redirect, g, jsonify, current_app, make_response, flash, session, url_for
+from flask import Blueprint, render_template, request, redirect, g, jsonify, current_app, make_response, flash, session, url_for, abort
 from app.utils.auth import login_required, get_supabase, login_door_for
 from app.utils.cache import cache_get, cache_set
 from app.utils.helpers import read_with_retry, row_or_none
@@ -18,7 +18,7 @@ from app.services.question_types import (
     normalize_answer_map, objective_result, public_options, validate_answer_map,
 )
 from app.services.submission_service import finish_sitting, open_sitting
-from app.services import exam_media
+from app.services import exam_management, exam_media
 from app.services import exam_targets
 # Safe Exam Browser: the door a gated paper opens through (`verify`), and the
 # header name the client proves itself with — imported, not spelled, so the door
@@ -33,7 +33,7 @@ from app.services import teacher_assignments as ta_service
 from app.utils.rate_limiter import limiter
 from app.utils.req_cache import (active_whiteboards_for, class_row, memo,
                                  school_features, subjects_for_class,
-                                 teachers_for_class)
+                                 teachers_for_class, ttl)
 from app.decorators.year_lock import open_year_required
 
 student_bp = Blueprint("student", __name__)
@@ -136,8 +136,12 @@ def _chart_points(rows):
     return points
 
 
-def _offerable(exam, student_class_id, draft_exam_ids, now=None, included_exam_ids=None):
-    """Should this exam appear on the student's list?
+def _offerable(exam, student_class_id, draft_exam_ids, now=None, included_exam_ids=None,
+               *, include_inactive=False):
+    """Does this exam match the pupil's assignments and the requested windows?
+
+    The Exams page includes scheduled and closed cards for planning.
+    The dashboard uses the default to show papers the pupil can open.
 
     Three different questions, and collapsing them is how a paper either vanished
     from the list or stayed on it for ever — the two answers are not the same:
@@ -150,11 +154,12 @@ def _offerable(exam, student_class_id, draft_exam_ids, now=None, included_exam_i
     * **unassigned** — the class rule, from `class_assignment_allows`, so an exam
       assigned to X-A is not offered to X-B.
     """
-    state = exam_window.window_state(exam, now)
-    if state == exam_window.BEFORE:
-        return False
-    if state == exam_window.CLOSED and exam.get("id") not in draft_exam_ids:
-        return False
+    if not include_inactive:
+        state = exam_window.window_state(exam, now)
+        if state == exam_window.BEFORE:
+            return False
+        if state == exam_window.CLOSED and exam.get("id") not in draft_exam_ids:
+            return False
     if not class_assignment_allows(exam, student_class_id):
         return False
     # A per-pupil paper is offered only to the pupils on its list. `None` means the
@@ -165,8 +170,30 @@ def _offerable(exam, student_class_id, draft_exam_ids, now=None, included_exam_i
     return True
 
 
-def _rate_limit(n):
-    return limiter.limit(n) if limiter else (lambda f: f)
+def _rate_limit(n, *, key_func=None):
+    return limiter.limit(n, key_func=key_func) if limiter else (lambda f: f)
+
+
+def _sitting_rate_key():
+    # These views run inside login_required. Limit each authenticated student
+    # independently because an entire school can share one public IP.
+    return f"student:{g.user_id}"
+
+
+def _published_exam_cards(supabase, school_id):
+    """Reuse school-wide card metadata briefly during simultaneous exam entry."""
+    def load():
+        query = supabase.table("exams").select(
+            "id,title,subject,start_at,end_at,auto_submit_on_window_end,class_ids,"
+            "target_mode,question_types,total_questions,duration_minutes,school_year_id"
+        ).eq("is_published", True).eq("status", "active")
+        if school_id:
+            query = query.eq("school_id", school_id)
+        return read_with_retry(query.order("created_at", desc=True).execute).data or []
+
+    rows = ttl(f"student:published-exam-cards:{school_id}", 5, load) if school_id else load()
+    # Rendering attaches per-student state. The in-process cache shares objects.
+    return [dict(row) for row in rows]
 
 
 @student_bp.route("/dashboard")
@@ -192,6 +219,7 @@ def dashboard():
     cache_key = f"dash:v5:{g.user_id}"
     cached = cache_get(cache_key)
     if cached:
+        g.navigation_class_id = (cached.get("student_class") or {}).get("id")
         return render_template("student/dashboard.html", **cached)
 
     available_exams = []
@@ -211,6 +239,7 @@ def dashboard():
     # a pupil read another year's subjects as their own.
     student_class_id = _class_for_running_year(
         supabase, profile_class_id, running_year_id)
+    g.navigation_class_id = student_class_id
 
     # One submissions read for the whole page. This was three — one for the
     # available list, one for retracted, one for the result cards — over the same
@@ -224,13 +253,7 @@ def dashboard():
     draft_ids = {s["exam_id"] for s in subs if s.get("status") == "draft"}
 
     try:
-        query = supabase.table("exams").select("id,title,subject,start_at,end_at,auto_submit_on_window_end,class_ids,target_mode,question_types,total_questions,duration_minutes,school_year_id").eq("is_published", True).eq("status", "active")
-        if student_school_id:
-            query = query.eq("school_id", student_school_id)
-        # Same rule as the door the pupil walks through (`exam_sitting_allowed`),
-        # from the same function: an exam is offered to the classes the teacher
-        # assigned it to, and to nobody else.
-        all_exams = read_with_retry(query.execute).data or []
+        all_exams = _published_exam_cards(supabase, student_school_id)
         # The per-pupil lists, in one query for the whole page.
         _target_ids = [e["id"] for e in all_exams if e.get("target_mode") == "students"]
         _included = exam_targets.included_exam_ids(supabase, g.user_id, _target_ids) \
@@ -465,6 +488,22 @@ def student_update_profile():
         return jsonify({"error": str(e)}), 400
 
 
+@student_bp.route("/subjects")
+@login_required
+def class_subjects_page():
+    from app.services.school_navigation import for_request
+
+    if g.user_role != "murid" or not g.get("user_school_id"):
+        abort(404)
+    supabase = get_supabase()
+    year = ta_service.active_school_year(supabase, g.user_school_id) or {}
+    g.navigation_class_id = _class_for_running_year(supabase, g.get("user_class_id"), year.get("id"))
+    if not for_request("subjects", "sidebar"):
+        abort(404)
+    subjects = subjects_for_class(g.user_school_id, g.navigation_class_id)
+    return render_template("student/class_subjects.html", subjects=subjects)
+
+
 @student_bp.route("/exams")
 @login_required
 def exam_list():
@@ -494,19 +533,10 @@ def exam_list():
     submitted_ids -= {s["exam_id"] for s in subs if s.get("status") == "retracted"}
     draft_ids = {s["exam_id"] for s in subs if s.get("status") == "draft"}
 
+    now = datetime.now(timezone.utc)
     exams = []
     try:
-        # Only the columns the card renders: `select("*")` shipped the whole exam
-        # row — which carries question_canvas JSON — to every student's browser
-        # context, and made the response bigger to parse for nothing.
-        # `class_ids` belongs in this column list: the filter below reads it, and
-        # leaving it out made every row look unassigned. `not cids` then matched
-        # every exam in the school, so a pupil in X-B was shown the papers for X-A
-        # and XI-A and had all three refused one click later.
-        query = supabase.table("exams").select("id,title,subject,class_ids,target_mode,question_types,total_questions,duration_minutes,start_at,end_at,auto_submit_on_window_end").eq("is_published", True).eq("status", "active")
-        if student_school_id:
-            query = query.eq("school_id", student_school_id)
-        all_exams = read_with_retry(lambda: query.order("created_at", desc=True).execute()).data or []
+        all_exams = _published_exam_cards(supabase, student_school_id)
         _target_ids = [e["id"] for e in all_exams if e.get("target_mode") == "students"]
         _included = exam_targets.included_exam_ids(supabase, g.user_id, _target_ids) \
             if _target_ids else set()
@@ -523,10 +553,10 @@ def exam_list():
                     e["question_types"] = json.loads(e["question_types"])
                 except (json.JSONDecodeError, TypeError):
                     e["question_types"] = {}
-            # The window, and the same predicate the access guard applies. `not cids`
-            # — an exam the teacher never assigned — is no longer a match for anyone.
-            if _offerable(e, student_class_id, draft_ids, included_exam_ids=_included):
-                e["sg_window_state"] = exam_window.window_state(e)
+            # Assignment still decides visibility. The window decides the card action.
+            if _offerable(e, student_class_id, draft_ids, included_exam_ids=_included,
+                          include_inactive=True):
+                e["sg_window_state"] = exam_window.window_state(e, now)
                 e["sg_in_progress"] = e["id"] in draft_ids
                 exams.append(e)
     except Exception as e:
@@ -536,6 +566,8 @@ def exam_list():
     # only submitted/graded/published hide an exam (a draft still shows), and a
     # retracted one comes back into the list.
     exams = [e for e in exams if e["id"] not in submitted_ids]
+    offset = exam_management.school_timezone_offset(supabase, student_school_id, g.get("tz_offset", 7))
+    exams = exam_management.order_exams(exams, offset, now)
     resp = make_response(render_template("student/exam_list.html", exams=exams))
     resp.headers["Cache-Control"] = "private, max-age=30, stale-while-revalidate=60"
     return resp
@@ -593,6 +625,18 @@ def take_exam(exam_id):
         flash(reason, "error")
         return redirect("/student/exams")
 
+    # Check if student already reached max attempts (exclude draft + retracted)
+    max_attempts = exam.get("max_attempts", 1)
+    try:
+        existing = supabase.table("submissions").select("id,automatic_reason:answers->>_auto_submit_reason", count="exact").eq("exam_id", exam_id).eq("student_id", g.user_id).in_("status", ["submitted", "graded", "published"]).execute()
+        if any(row.get("automatic_reason") in ("max_violations", "resume_limit") for row in existing.data or []):
+            return redirect("/student/results?retraction=required")
+        attempt_count = existing.count or 0
+        if attempt_count >= max_attempts:
+            flash(f"Anda sudah mencapai batas maksimal {max_attempts}x mengerjakan ujian ini", "error")
+            return redirect("/student/exams")
+    except Exception:
+        pass
     # ── Safe Exam Browser ────────────────────────────────────────────────────
     # A gated paper opens only in a client running *this* exam's config. SEB sends
     # `X-SafeExamBrowser-ConfigKeyHash` = SHA256(absolute URL + Config Key), and the
@@ -629,23 +673,12 @@ def take_exam(exam_id):
                 "SEB refused: exam %s without a matching Config Key or claim", exam_id)
             return redirect(url_for("seb.js_claim", exam_id=exam_id))
 
-    # Check if student already reached max attempts (exclude draft + retracted)
-    max_attempts = exam.get("max_attempts", 1)
-    try:
-        existing = supabase.table("submissions").select("id", count="exact").eq("exam_id", exam_id).eq("student_id", g.user_id).in_("status", ["submitted", "graded", "published"]).execute()
-        attempt_count = existing.count or 0
-        if attempt_count >= max_attempts:
-            flash(f"Anda sudah mencapai batas maksimal {max_attempts}x mengerjakan ujian ini", "error")
-            return redirect("/student/exams")
-    except Exception:
-        pass
     # Ensure anti-cheat defaults (handle missing columns or NULL values)
     ac_defaults = {
         "anti_cheat_enabled": True,
         "penalty_per_violation": 5,
         "max_violations": 5,
         "auto_submit_on_max": True,
-        "fullscreen_required": True,
         "block_copy_paste": True,
         "block_right_click": True,
         "block_screenshot": True,
@@ -689,8 +722,14 @@ def take_exam(exam_id):
     # INSERT (see app/services/submission_service.py for what that cost a student).
     exam_started_at = None
     sitting_id = None
+    recovery_answers = None
     try:
-        sitting, _opened = open_sitting(supabase, exam_id, g.user_id)
+        if request.args.get("restore") == "1":
+            sitting, _opened = open_sitting(supabase, exam_id, g.user_id, include_answers=True)
+            if sitting.get("status") == "draft":
+                recovery_answers = sitting.get("answers")
+        else:
+            sitting, _opened = open_sitting(supabase, exam_id, g.user_id)
         exam_started_at = sitting.get("started_at") or None
         sitting_id = sitting.get("id") or None
     except Exception:
@@ -715,7 +754,7 @@ def take_exam(exam_id):
     # the exam screen, the terms the student agrees to and the guide that
     # documents them cannot drift apart.
     from app.services.anti_cheat_service import (
-        AWAY_GRACE_CHANCES, AWAY_GRACE_SECONDS, ROTATION_GRACE_SECONDS,
+        AWAY_GRACE_CHANCES, AWAY_GRACE_SECONDS,
     )
     # The way back in when the phone dies or the WiFi does. Issued with the
     # session and shown in the exam topbar; never a precondition for opening.
@@ -766,14 +805,14 @@ def take_exam(exam_id):
     # URL at all.
     safe_exam["question_audio"] = exam_media.with_media_urls(
         safe_exam.get("question_audio"), subject=g.user_id, exam_id=exam_id)
-    resp = make_response(render_template("student/take_exam.html", exam=safe_exam, anti_cheat_config=anti_cheat_config, exam_started_at=exam_started_at, recovery_code=recovery_code, question_options=question_options, deadline=clocks["deadline_iso"], deadline_reason=clocks["reason"], seconds_left=clocks["seconds_left"], window_end=clocks["window_end_iso"], away_grace_seconds=AWAY_GRACE_SECONDS, away_grace_chances=AWAY_GRACE_CHANCES, rotation_grace_seconds=ROTATION_GRACE_SECONDS, student_name=student_name, student_class_label=student_class_label, student_key=g.user_id, media_used=media_used))
+    resp = make_response(render_template("student/take_exam.html", exam=safe_exam, anti_cheat_config=anti_cheat_config, exam_started_at=exam_started_at, recovery_code=recovery_code, question_options=question_options, deadline=clocks["deadline_iso"], deadline_reason=clocks["reason"], seconds_left=clocks["seconds_left"], window_end=clocks["window_end_iso"], away_grace_seconds=AWAY_GRACE_SECONDS, away_grace_chances=AWAY_GRACE_CHANCES, student_name=student_name, student_class_label=student_class_label, student_key=g.user_id, media_used=media_used, recovery_answers=recovery_answers))
     resp.headers["Cache-Control"] = "private, max-age=30, stale-while-revalidate=60"
     return resp
 
 
 @student_bp.route("/attempt-status/<exam_id>", methods=["GET"])
 @login_required
-@_rate_limit("60 per minute")
+@_rate_limit("60 per minute", key_func=_sitting_rate_key)
 def attempt_status(exam_id):
     """The server's own answer about this sitting — the one source of truth.
 
@@ -801,7 +840,7 @@ def attempt_status(exam_id):
 
 @student_bp.route("/heartbeat/<exam_id>", methods=["POST"])
 @login_required
-@_rate_limit("30 per minute")
+@_rate_limit("30 per minute", key_func=_sitting_rate_key)
 def attempt_heartbeat(exam_id):
     """Record one liveness ping while the paper is open. Never locks anything.
 
@@ -949,6 +988,16 @@ def resume_locked_exam(exam_id):
                         "message_key": rc.reason_key(rc.NOT_LOCKED)})
 
     out = rc.unlock(supabase, row, exam, student_id=g.user_id, code=code)
+    if out.get("reason") == rc.LIMIT_REACHED:
+        from app.services import deadline_service
+
+        scoring = row_or_none(
+            supabase.table("exams").select(deadline_service.EXAM_COLUMNS)
+            .eq("id", exam_id).maybe_single().execute()
+        )
+        if scoring and deadline_service.finalize_for_retraction(supabase, row, {**scoring, **exam}, "resume_limit"):
+            return jsonify({"ok": False, "redirect": "/student/results?retraction=required"})
+
     if out.get("action") == rc.FINALIZE:
         try:
             from app.services import deadline_service
@@ -1182,6 +1231,8 @@ def submit_exam(exam_id):
     # refused, so a stray key from a client cannot cost a pupil their sitting.
     answers, _dropped = validate_answer_map(
         question_types, exam.get("answer_key") or {}, answers)
+    from app.services.exam_graph_answers import sanitize_graph_answers
+    answers = sanitize_graph_answers(answers, question_types)
     if _dropped:
         current_app.logger.info(
             "submit dropped %d out-of-shape answer(s) for exam %s user %s: %s",
@@ -1216,21 +1267,13 @@ def submit_exam(exam_id):
         question_types, exam.get("answer_key"), answers, total_q,
         exam.get("question_scoring")).score
 
-    # Device mismatch detection: bandingkan IP/UA dengan first sync
+    # A student can switch networks mid-exam. Compare the browser signal only.
     flags = []
     if isinstance(answers, dict):
         device_info = answers.get("_device_info", {})
         if device_info:
-            current_ip = request.remote_addr or ""
             current_ua = request.headers.get("User-Agent", "")
-            expected_ip = device_info.get("ip_address", "")
             expected_ua = device_info.get("user_agent", "")
-            if current_ip and expected_ip and current_ip != expected_ip:
-                flags.append({
-                    "type": "device_mismatch",
-                    "detail": f"IP berubah: {expected_ip} → {current_ip}",
-                    "timestamp": int(time.time()),
-                })
             if current_ua and expected_ua and current_ua != expected_ua:
                 flags.append({
                     "type": "device_mismatch",
@@ -1491,7 +1534,7 @@ def result_detail(submission_id):
     supabase = get_supabase()
     try:
         res = supabase.table("submissions") \
-            .select("id, exam_id, student_id, answers, score, max_score, violations, penalty, final_score, status, is_published, started_at, submitted_at, graded_at, teacher_feedback, exams(id, title, subject, subject_id, answer_key, question_types, question_scoring, total_questions, pdf_page_urls, anti_cheat_enabled, penalty_per_violation)") \
+            .select("id, exam_id, student_id, answers, score, max_score, violations, penalty, final_score, status, is_published, started_at, submitted_at, graded_at, teacher_feedback, exams(id, title, subject, subject_id, answer_key, question_types, question_scoring, total_questions, pdf_page_urls, anti_cheat_enabled, penalty_per_violation, total_points)") \
             .eq("id", submission_id) \
             .eq("student_id", g.user_id) \
             .single() \
@@ -1599,7 +1642,7 @@ def download_result_pdf(submission_id):
     supabase = get_supabase()
     try:
         res = supabase.table("submissions") \
-            .select("id, exam_id, student_id, answers, score, max_score, violations, penalty, final_score, status, is_published, started_at, submitted_at, graded_at, teacher_feedback, exams(id, title, subject, subject_id, answer_key, question_types, question_scoring, total_questions, pdf_page_urls)") \
+            .select("id, exam_id, student_id, answers, score, max_score, violations, penalty, final_score, status, is_published, started_at, submitted_at, graded_at, teacher_feedback, exams(id, title, subject, subject_id, answer_key, question_types, question_scoring, total_questions, pdf_page_urls, total_points)") \
             .eq("id", submission_id) \
             .eq("student_id", g.user_id) \
             .single() \

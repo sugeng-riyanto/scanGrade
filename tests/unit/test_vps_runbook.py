@@ -301,9 +301,8 @@ def test_the_perf_lines_the_page_quotes_are_the_lines_the_gate_prints():
     assert '"--rebaseline", action="store_true"' in gate, (
         "the gate's parser no longer takes --rebaseline, which §2(d) tells an operator "
         "to ask for")
-    assert "PERF_REBASELINE_ARGS=(--rebaseline)" in RUNNER.read_text(encoding="utf-8"), (
-        "the runner no longer hands --rebaseline to the gate, so the lift §2(d) names "
-        "would be a request nothing acts on")
+    assert "rebaseline needs a fresh signed report from isolated staging" in RUNNER.read_text(encoding="utf-8")
+    assert "PERF_REBASELINE_ARGS" not in RUNNER.read_text(encoding="utf-8")
 
 
 def test_the_flags_the_page_types_are_in_the_parsers_that_take_them():

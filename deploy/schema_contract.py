@@ -316,8 +316,11 @@ def columns_of(select: str, table: str, out: list[dict], site: str = ""):
                         "where": f"embed in a select of {table}{tail}"})
             columns_of(part[part.index("(") + 1: part.rindex(")")], name, out, site)
             continue
-        alias = ALIAS.match(part)
-        out.append({"kind": "column", "name": (alias.group(2) if alias else part).strip(),
+        # PostgREST JSON projections name a database column followed by a
+        # JSON path. Only the column is part of the SQL schema.
+        column = part.split("->", 1)[0].strip()
+        alias = ALIAS.match(column)
+        out.append({"kind": "column", "name": (alias.group(2) if alias else column).strip(),
                     "owner": table, "where": f"select of {table}{tail}"})
 
 

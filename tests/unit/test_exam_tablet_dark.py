@@ -44,7 +44,7 @@ EXAM_PAGE = Path(__file__).resolve().parents[2] / "app" / "templates" / "student
 #: literal check pass by looking at nothing.
 TOKEN_RULES = (
     (".exam-qcol", "var(--bg-card)"),
-    (".math-tools-toggle", "var(--bg-card)"),
+    (".draw-toolbar.paper-tool-shelf", "var(--bg-subtle)"),
     (".draw-toolbar button", "var(--bg-card)"),
     (".draw-toolbar button:hover", "var(--bg-hover)"),
     (".full-canvas-wrap", "var(--paper)"),

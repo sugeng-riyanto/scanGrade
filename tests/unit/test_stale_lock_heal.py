@@ -134,7 +134,7 @@ def test_it_runs_twice_and_the_second_time_is_immediately_before_the_merge():
     # quotes the guard it exists for, and searching for the words found that first.
     dirty = script.index("status --porcelain 2>&1")
     snapshot = script.index('--keep "$BACKUP_KEEP"')
-    merge = script.index('merge --ff-only --quiet "origin/$BRANCH" 2>&1')
+    merge = script.index('merge --ff-only --quiet "$AFTER_FULL" 2>&1')
     assert first < dirty, (
         "the heal runs after the dirty guard, so a lock that makes `git status` "
         "fail still reports an unreadable checkout every tick")
@@ -163,7 +163,7 @@ def test_a_merge_that_still_fails_names_who_holds_the_lock():
     `stat` for them.
     """
     script = _script()
-    merge = script.index('merge --ff-only --quiet "origin/$BRANCH" 2>&1')
+    merge = script.index('merge --ff-only --quiet "$AFTER_FULL" 2>&1')
     branch = script[merge:script.index("PREFLIGHT_GATE=merge_refused", merge)]
     assert "lock_path" in branch and "lock_holders" in branch, (
         "a failed merge does not say whether the index was locked, so the journal "

@@ -1,9 +1,14 @@
 import json
+import math
 import io
 import os
 import re
 import logging
 import dataclasses
+from uuid import uuid4
+
+from itsdangerous import BadData, URLSafeTimedSerializer
+from werkzeug.datastructures import FileStorage
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, jsonify, render_template, request, redirect, url_for, flash, g, send_file, current_app
@@ -22,6 +27,7 @@ from app.utils.exam_access import (
     managed_exam, EXAM_OK, EXAM_MISSING, EXAM_UNVERIFIABLE, EXAM_DENIED_ELSEWHERE,
 )
 from app.services.export_service import export_to_xlsx, export_to_pdf
+from app.services import result_order
 from app.services.answer_sheet_generator import generate_answer_sheet
 from app.services.question_types import (
     CHOICE_MODE_SINGLE, CHOICE_OPTIONS, KEY_MODE_LOST, KEY_MODE_NARROW, KEY_STALE,
@@ -31,12 +37,12 @@ from app.services.question_types import (
     ambiguous_choice_keys, answer_letters,
     canonical_type, choice_mode, default_weights, describe_answer,
     essay_marker,
-    grade_answer, has_answer, is_essay, is_objective, key_mode_drift, key_state,
+    grade_answer, has_answer, is_essay, is_objective, key_has_answer, key_mode_drift, key_state,
     normalise_key,
     objective_result, question_kind, scheme_in,
 )
 from app.services.essay_text import essay_answer_text
-from app.services import exam_scoring
+from app.services import exam_management, exam_scoring
 from app.services import mark_scheme
 from app.services import assignments as assignments_service
 from app.services import exam_media
@@ -49,7 +55,7 @@ from app.services import attempt_timeline
 from app.services import invigilation
 from app.services import invigilation_matrix
 from app.services import session_review
-from app.services import seb_door_log
+from app.services import seb_door_log, seb_service
 from app.services import teacher_assignments as ta_service
 from app.services import grade_weighting
 from app.services import subject_kkm as kkm_service
@@ -60,8 +66,8 @@ from app.services.pdf_service import upload_pdf
 from app.services import pdf_service
 from app.services.audit_service import log_activity
 from app.utils.req_cache import (invalidate_school, invalidate_teacher_assignments,
-                                 school_classes, school_subjects, teacher_assignments_for,
-                                 teacher_dashboard_key)
+                                 school_classes, school_row, school_subjects,
+                                 teacher_assignments_for, teacher_dashboard_key)
 from app.utils import exam_window
 from app.utils import denials
 from app.services import (analysis_frameworks, analysis_report, analysis_scope,
@@ -124,6 +130,12 @@ def _off_calendar_message(period) -> str:
             f"{window}. Sesuaikan tanggal ujian, atau minta wakil kepala sekolah "
             "menyesuaikan kalender penilaian.")
 NO_SUCH_EXAM = denials.NO_SUCH_EXAM
+
+
+def _exam_list_url():
+    if g.get("user_role") == "admin_sekolah":
+        return "/admin-sekolah/invigilation/exams"
+    return "/teacher/exams"
 
 
 def _deny(message, as_json, redirect_to="/teacher/exams"):
@@ -231,10 +243,39 @@ def _exam_save_refused(autosave, message):
     the field the teacher is editing instead of replacing the page with an exam
     list they did not ask for.
     """
-    if autosave:
+    if autosave or _wants_json():
         return jsonify({"ok": False, "error": message}), 400
     flash(message, "error")
     return redirect(request.referrer or "/teacher/exams")
+
+
+def _exam_publish_refusal(title, subject_id, class_ids, count, question_types, answer_key):
+    """Validate the builder's publish action before writing the exam or targets."""
+    missing = []
+    if not (title or "").strip():
+        missing.append(("Isi judul ujian / Enter an exam title", "title"))
+    if not subject_id:
+        missing.append(("Pilih mata pelajaran / Select a subject", "subject_id"))
+    if not class_ids:
+        missing.append(("Pilih kelas tujuan / Select a destination class", "class_ids"))
+    if count < 1:
+        missing.append(("Tambahkan minimal satu soal / Add at least one question", ""))
+    else:
+        unkeyed = []
+        for i in range(count):
+            index = str(i)
+            question_type = question_types.get(index, MCQ)
+            if is_objective(question_type) and not key_has_answer(question_type, answer_key.get(index)):
+                unkeyed.append(str(i + 1))
+        if unkeyed:
+            numbers = ", ".join(unkeyed)
+            missing.append((f"Lengkapi kunci jawaban / Complete the answer key ({numbers})", ""))
+    if not missing:
+        return None
+    message = " · ".join(text for text, _ in missing)
+    if _wants_json():
+        return jsonify({"ok": False, "error": message, "field": missing[0][1]}), 400
+    return _exam_save_refused(False, message)
 
 
 def _owned_draft(supabase, draft_id, school_id, user_id):
@@ -353,24 +394,28 @@ def _relocate_question_media(supabase, from_exam_id, to_exam_id, question_audio)
     prefix = f"{from_exam_id}/"
     relocated = {}
     for key, entry in question_audio.items():
-        if not (isinstance(entry, dict) and entry.get("file")):
+        if not isinstance(entry, dict):
             relocated[key] = entry
-            continue
-        source = str(entry["file"])
-        if not source.startswith(prefix):
-            relocated[key] = entry
-            continue
-        target = f"{to_exam_id}/{source[len(prefix):]}"
-        try:
-            exam_media.ensure_bucket(supabase)
-            supabase.storage.from_(exam_media.MEDIA_BUCKET).copy(source, target)
-        except Exception as exc:
-            current_app.logger.warning("could not copy question media %s -> %s: %s",
-                                       source, target, exc)
             continue
         copied = dict(entry)
-        copied["file"] = target
-        relocated[key] = copied
+        audio_path = exam_media.private_audio_path(entry.get("audio"), from_exam_id)
+        copy_failed = False
+        for field, source in (("file", entry.get("file")), ("audio", audio_path)):
+            if not isinstance(source, str) or not source.startswith(prefix):
+                continue
+            target = f"{to_exam_id}/{source[len(prefix):]}"
+            try:
+                exam_media.ensure_bucket(supabase)
+                supabase.storage.from_(exam_media.MEDIA_BUCKET).copy(source, target)
+            except Exception as exc:
+                current_app.logger.warning("could not copy question media %s -> %s: %s",
+                                           source, target, exc)
+                copy_failed = True
+                copied.pop(field, None)
+                continue
+            copied[field] = target if field == "file" else exam_media.PRIVATE_AUDIO_PREFIX + target
+        if not copy_failed or any(copied.get(field) for field in ("file", "audio", "youtube")):
+            relocated[key] = copied
     return relocated
 
 
@@ -498,17 +543,21 @@ def _recalculate_scores(exam_id):
     updates = []
     for sub in subs:
         final, score = exam_scoring.rescore(sub, parts=parts)
-        updates.append((sub["id"], score, final))
+        updates.append((sub["id"], sub.get("student_id"), score, final))
     # Parallel DB updates — 300 subs / 20 threads ≈ 3s instead of 60s serial
     def _update_one(item):
-        sub_id, sc, fs = item
+        sub_id, student_id, sc, fs = item
         try:
             supabase.table("submissions").update({"score": sc, "final_score": fs}).eq("id", sub_id).execute()
+            if student_id:
+                cache_delete(f"dash:v5:{student_id}")
+            return True
         except Exception as exc:
             logger.warning("_recalculate_scores: failed sub %s: %s", sub_id, exc)
+            return False
     max_workers = min(len(updates), 20)
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        list(pool.map(_update_one, updates))
+        return sum(not ok for ok in pool.map(_update_one, updates))
 
 
 #: How a question's type reads in a spreadsheet export. A kind, not a type, so
@@ -720,23 +769,14 @@ def _needs_class_assignment(exam: dict) -> bool:
         and not exam_class_ids(exam)
 
 
-def _invalidate_teacher_dashboard() -> None:
-    """Drop this teacher's cached dashboard row **for the school they act in**.
-
-    The dashboard caches for 20 seconds, so without this a teacher saves an
-    answer key, comes back, and sees the page exactly as it was — which is what
-    "I filled it in and nothing changed" looked like from the outside.
-
-    The row is school-scoped (`req_cache.teacher_dashboard_key`), and so is this
-    invalidation: every writer here runs in the request's own school, which is the
-    page it dirties. The other school's cached page is not stale — nothing in this
-    request changed it — and dropping it would only cost that teacher a cold load
-    in the school they are not even in.
-    """
-    try:
-        cache_delete(teacher_dashboard_key(g.user_id, g.get("user_school_id")))
-    except Exception:
-        pass
+def _invalidate_teacher_dashboard(owner_id=None) -> None:
+    """Refresh the writer and the exam owner's dashboard in the acting school."""
+    school_id = g.get("user_school_id")
+    for user_id in dict.fromkeys((g.user_id, owner_id or g.user_id)):
+        try:
+            cache_delete(teacher_dashboard_key(user_id, school_id))
+        except Exception:
+            pass
 
 
 @teacher_bp.route("/dashboard")
@@ -763,7 +803,12 @@ def dashboard():
     # answered its error page on 2 of 5 loads while nothing was wrong. A retry is
     # what `read_with_retry` exists for, and this is the page a teacher opens
     # first.
-    res = read_with_retry(lambda: supabase.table("exams").select("id,title,subject,question_types,answer_key,total_questions,status,is_published,created_at,start_at,question_canvas,question_audio,class_ids").eq("teacher_id", g.user_id).order("created_at", desc=True).execute())
+    school_id = g.get("user_school_id")
+
+    school_filter = ("eq", school_id) if school_id else ("is", "null")
+    res = read_with_retry(lambda: supabase.table("exams").select("id,title,subject,question_types,answer_key,total_questions,status,is_published,created_at,start_at,question_canvas,question_audio,class_ids,school_id,require_seb,seb_config_key").eq("teacher_id", g.user_id)
+                          .filter("school_id", *school_filter)
+                          .order("created_at", desc=True).execute())
     exams = res.data or []
 
     exam_ids = [e["id"] for e in exams]
@@ -883,9 +928,6 @@ def dashboard():
         student_improvement.append({"student_id": sid, "first": sc["first"], "latest": sc["latest"], "diff": round(diff, 1)})
     student_improvement.sort(key=lambda x: x["diff"], reverse=True)
 
-    # The session carries the school, so no profile round-trip here.
-    school_id = g.get("user_school_id")
-
     # `teachers.id` *is* `profiles.id`, so the session's own id is the teacher's id —
     # no lookup, and no page can ask for someone else's duties.
     board = (invigilation.teacher_board(get_supabase(), school_id, g.user_id)
@@ -903,6 +945,7 @@ def dashboard():
     avg_score = round(sum(all_scores) / len(all_scores), 1) if all_scores else "-"
 
     template_data = {
+        "dashboard_school": school_row(school_id) or {},
         "exams": exams, "total_students": total_students,
         "avg_score": avg_score, "all_scores": all_scores, "user_name": user_name,
         "assignments": assignments, "classes": classes, "subjects": subjects,
@@ -918,6 +961,12 @@ def dashboard():
         # cache, so the reads behind them happen once per teacher per 20 seconds
         # rather than once per load. A teacher with no duty pays one read (the
         # assignment lookup, which comes back empty).
+        "seb_exams": [
+            {"id": exam["id"], "title": exam["title"]}
+            for exam in exams
+            if exam.get("school_id") == g.get("user_school_id")
+            and exam.get("require_seb") and exam.get("seb_config_key")
+        ][:20],
         "invigilation_tasks": board["tasks"],
         "invigilation_requests": board["pending_requests"],
     }
@@ -942,6 +991,67 @@ def exam_templates():
             .order("created_at", desc=True) \
             .execute().data or []
     return render_template("teacher/templates.html", templates=templates, school_id=school_id)
+
+
+def _builder_pdf_signer():
+    return URLSafeTimedSerializer(current_app.secret_key, salt="exam-builder-pdf")
+
+
+def _builder_pdf_receipt(token, purpose):
+    try:
+        data = _builder_pdf_signer().loads(token, max_age=86400)
+    except BadData:
+        raise ValueError("Referensi PDF kedaluwarsa atau tidak valid.") from None
+    if (data["purpose"], data["user"], data["school"]) != (
+        purpose, g.user_id, g.get("user_school_id")
+    ):
+        raise ValueError("Referensi PDF tidak berlaku untuk sekolah aktif.")
+    return data
+
+
+@teacher_bp.route("/exams/render-uploaded-pdf", methods=["POST"])
+@teacher_or_admin_required
+def render_uploaded_pdf():
+    """Retry rendering the same upload without rerunning extraction or classification."""
+    try:
+        source = _builder_pdf_receipt(request.form.get("pdf_token", ""), "source")
+        local_pdf = pdf_service.local_path_for_url(source["url"])
+        if not local_pdf:
+            return jsonify({"error": "PDF tersimpan tidak ditemukan."}), 404
+        with open(local_pdf, "rb") as file:
+            result = pdf_service.upload_pdf(FileStorage(file, filename="exam.pdf"), source["id"])
+        from pathlib import Path
+        staged_md = Path(local_pdf).with_suffix(".md")
+        if staged_md.is_file():
+            pdf_service.save_markdown(result["pdf_path"], staged_md.read_bytes())
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+    except Exception:
+        current_app.logger.exception("Could not render builder PDF")
+        return jsonify({"error": "Pratinjau PDF gagal dibuat. Coba lagi."}), 503
+    fields = {"pdf_url": result["pdf_path"], "pdf_page_urls": result["page_urls"]}
+    receipt = _builder_pdf_signer().dumps({**source, **fields, "purpose": "pages"})
+    return jsonify({"pdf_receipt": receipt, "page_urls": result["page_urls"]})
+
+
+def _builder_pdf_fields(form):
+    token = form.get("pdf_upload_token")
+    receipt = form.get("pdf_render_receipt")
+    if not token and not receipt:
+        if form.get("pdf_preview_url"):
+            raise ValueError("Formulir PDF lama. Buka ulang editor sebelum menyiapkan PDF.")
+        return {}
+    if not receipt:
+        raise ValueError("Pratinjau PDF belum siap. Selesaikan penyiapan PDF dahulu.")
+    source = _builder_pdf_receipt(token or "", "source")
+    rendered = _builder_pdf_receipt(receipt, "pages")
+    if source["id"] != rendered["id"]:
+        raise ValueError("Pratinjau PDF belum cocok dengan unggahan ini.")
+    fields = {key: rendered[key] for key in ("pdf_url", "pdf_page_urls")}
+    if not all(pdf_service.local_path_for_url(url)
+               for url in [fields["pdf_url"], *fields["pdf_page_urls"]]):
+        raise ValueError("Halaman PDF belum lengkap. Coba siapkan pratinjau lagi.")
+    return fields
 
 
 @teacher_bp.route("/exams/parse-pdf", methods=["POST"])
@@ -1058,19 +1168,17 @@ def exam_parse_pdf():
             parsed["mcq_count"] = 0
             parsed["essay_count"] = 0
 
-        # Step 4: Save PDF for exam canvas
-        pdf_url = ""
-        try:
-            import uuid
-            upload_dir = os.path.join(current_app.root_path, "static", "uploads", "exams")
-            os.makedirs(upload_dir, exist_ok=True)
-            pdf_filename = f"temp_{str(uuid.uuid4())[:12]}.pdf"
-            pdf_path = os.path.join(upload_dir, pdf_filename)
-            with open(pdf_path, "wb") as f:
-                f.write(raw)
-            pdf_url = f"/static/uploads/exams/{pdf_filename}"
-        except Exception as e:
-            current_app.logger.warning("PDF save skipped: %s", e)
+        upload_id = f"upload-{uuid4().hex}"
+        pdf_url = f"/static/uploads/exams/temp_{upload_id}.pdf"
+        upload_dir = os.path.join(current_app.static_folder, "uploads", "exams")
+        os.makedirs(upload_dir, exist_ok=True)
+        with open(os.path.join(upload_dir, os.path.basename(pdf_url)), "xb") as file:
+            file.write(raw)
+        pdf_service.save_markdown(pdf_url, parsed["markdown"].encode("utf-8"))
+        pdf_token = _builder_pdf_signer().dumps({
+            "purpose": "source", "user": g.user_id, "school": g.get("user_school_id"),
+            "url": pdf_url, "id": upload_id,
+        })
 
         # Step 4: Generate rubrics for essay questions
         lang = request.form.get("lang", "en")
@@ -1096,6 +1204,7 @@ def exam_parse_pdf():
             "questions": questions,
             "preview_html": preview,
             "pdf_url": pdf_url,
+            "pdf_token": pdf_token,
             "pdf_id": pdf_url.split("/")[-1].replace(".pdf", "").replace("temp_", "") if pdf_url else "",
         })
     except Exception as e:
@@ -1335,13 +1444,33 @@ def _recorded_violations_for_builder(supabase, exam_row, exam_id) -> int:
 @teacher_or_admin_required
 def exam_form():
     supabase = get_supabase()
+    school_admin = g.get("user_role") == "admin_sekolah"
+    teacher_id = g.user_id
+    teachers = []
+    if school_admin:
+        sid = g.get("user_school_id")
+        if not sid:
+            return _deny(NO_EXAM_ACCESS, _wants_json())
+        if request.method == "GET":
+            teachers = ta_service.staff_directory(supabase, sid)
+        chosen = request.form.get("teacher_id") if request.method == "POST" else None
+        if chosen and chosen != g.user_id:
+            if not ta_service.teacher_in_school(supabase, sid, chosen):
+                return _deny(NO_EXAM_ACCESS, _wants_json())
+            teacher_id = chosen
     if request.method == "GET":
         supabase = get_supabase()
         sid = g.get("user_school_id")
         # The admin's own matrix scopes both lists: a class is offered for a
         # subject only when the admin assigned that pair (`_builder_scope`).
         subjects, classes, classes_by_subject = _builder_scope(supabase, sid)
-        return render_template("teacher/exam_form.html", exam=None, subjects=subjects, classes=classes,
+        now = datetime.now(timezone(timedelta(hours=g.get("tz_offset", 7))))
+        default_start = now.replace(hour=7, minute=30, second=0, microsecond=0)
+        if default_start < now:
+            default_start += timedelta(days=1)
+        return render_template("teacher/exam_form.html", exam=None,
+                               default_exam_start=default_start.strftime("%Y-%m-%dT%H:%M"), subjects=subjects, classes=classes,
+                               exam_teachers=teachers, school_admin=school_admin,
                                classes_by_subject=classes_by_subject,
                                grade_components=_grade_components_by_subject(supabase, sid),
                                option_letters=list(CHOICE_OPTIONS),
@@ -1362,8 +1491,13 @@ def exam_form():
     # The dropdown is scoped; the write must be too, or the scoping is just a
     # suggestion the browser is free to disagree with. Admins are not scoped.
     if assignments_service.is_scoped_role(g.get("user_role")):
+        # The grant is per-year, like the dropdown and the dashboard: a pair the
+        # admin assigned only for a past year no longer authorises a new paper.
+        _year_name = (ta_service.active_school_year(
+            supabase, g.get("user_school_id")) or {}).get("name")
         _unassigned = assignments_service.unassigned_class_ids(
-            supabase, g.user_id, g.get("user_school_id"), subject_id, class_ids)
+            supabase, g.user_id, g.get("user_school_id"), subject_id, class_ids,
+            year_name=_year_name)
         if _unassigned:
             # 403 for a programmatic caller, so the refusal is legible instead of
             # arriving as a redirect it follows to a page that looks fine; a
@@ -1377,7 +1511,7 @@ def exam_form():
     max_attempts = int(request.form.get("max_attempts", 1))
     publish_mode = request.form.get("publish_mode", "manual")
     total_questions = int(request.form.get("total_questions", 10))
-    if total_questions < 1:
+    if total_questions < 0 or (total_questions == 0 and action not in ("autosave", "publish")):
         return _exam_save_refused(autosave, "Minimal 1 soal")
     duration_minutes = int(request.form.get("duration_minutes", 60))
     passing_score = int(request.form.get("passing_score", 70))
@@ -1417,6 +1551,11 @@ def exam_form():
 
     question_types = json.loads(request.form.get("question_types", "{}"))
     answer_key = json.loads(request.form.get("answer_key", "{}"))
+    if action == "publish":
+        refusal = _exam_publish_refusal(
+            title, subject_id, class_ids, total_questions, question_types, answer_key)
+        if refusal is not None:
+            return refusal
     question_weights = json.loads(request.form.get("question_weights", "{}"))
     # A stimulus is a container, not a question: it carries no type, no key and no
     # marks, so it is stored beside the others rather than becoming a seventh kind
@@ -1441,7 +1580,7 @@ def exam_form():
     penalty_per_violation = int(request.form.get("penalty_per_violation", 5))
     max_violations = int(request.form.get("max_violations", 5))
     auto_submit_on_max = request.form.get("auto_submit_on_max") == "true"
-    fullscreen_required = request.form.get("fullscreen_required") == "true"
+    fullscreen_required = False
     randomize_questions = request.form.get("randomize_questions", "false") == "true"
     randomize_options = request.form.get("randomize_options", "false") == "true"
     watermark_name = request.form.get("watermark_name") == "true"
@@ -1490,8 +1629,13 @@ def exam_form():
     # the class a pupil is in this year, and a closed year stays read-only.
     active_year_id = (ta_service.active_school_year(
         supabase, g.get("user_school_id")) or {}).get("id")
+    try:
+        pdf_fields = _builder_pdf_fields(request.form)
+    except ValueError as exc:
+        return _exam_save_refused(autosave, str(exc))
     data = {
-        "teacher_id": g.user_id,
+        **pdf_fields,
+        "teacher_id": teacher_id,
         "school_id": school_id,
         "title": title,
         "subject": subject,
@@ -1540,7 +1684,7 @@ def exam_form():
     # A draft save writes the row the page already holds; a paper never saved mints
     # one. `_owned_draft` decides, so a `draft_id` naming another school's paper —
     # or a published one — is ignored rather than written.
-    draft_row = _owned_draft(supabase, draft_id, g.get("user_school_id"), g.user_id)
+    draft_row = _owned_draft(supabase, draft_id, g.get("user_school_id"), teacher_id)
     # A paper's school is decided when it is minted, and this door cannot move it. Not a
     # promise, an arrangement: `school_id` above comes from `filing_school_for_request`,
     # which answers the school this request is *verified* in and refuses a form field
@@ -1553,10 +1697,23 @@ def exam_form():
     # whatever the save is called (draft, save, publish). `school_id` here is the
     # school this request is *verified* in, so the allowance is charged to the tenant
     # the paper is actually filed under — see `filing_school_for_request` above.
+    if school_admin and draft_id and not draft_row:
+        return _deny(NO_EXAM_ACCESS, _wants_json())
     if not draft_row:
         allowed, refusal = check_feature_limit(school_id, "create_exam")
         if not allowed:
             return _exam_save_refused(autosave, refusal)
+    try:
+        points = exam_management.parse_points(request.form.get("total_points", 100))
+    except ValueError as exc:
+        return _exam_save_refused(autosave, str(exc))
+    if points != 100 or (draft_row and request.form.get("total_points")):
+        data["total_points"] = points
+    # Keep the new paper private until its credentials and matching Config Key exist.
+    setup_seb = not draft_row and request.form.get("require_seb") == "true"
+    if setup_seb:
+        publish_state = {"status": data["status"], "is_published": data["is_published"]}
+        data.update(status="draft", is_published=False)
     try:
         if draft_row:
             res = supabase.table("exams").update(data, returning="minimal").eq("id", draft_row["id"]).execute()
@@ -1571,6 +1728,8 @@ def exam_form():
             # calendar suite's "inside the window" case reaches exactly this line.
             exam_id = res.data[0]["id"]
     except Exception:
+        if "total_points" in data:
+            return _exam_save_refused(autosave, "Total poin gagal disimpan.")
         for key in ["question_weights", "question_texts", "question_stimuli", "anti_cheat_enabled", "penalty_per_violation", "max_violations", "auto_submit_on_max", "fullscreen_required", "randomize_questions", "randomize_options", "watermark_name", "block_copy_paste", "block_right_click", "block_screenshot", "allow_calculator", "lock_pending_resume", "resume_code_limit", "grade_component_type_id", "school_year_id", "subject_id", "class_ids", "start_at", "end_at", "assessment_period_id", "auto_submit_on_window_end", "is_template", "source_exam_id", "max_attempts", "publish_mode", "question_pages", "question_cognitive"]:
             data.pop(key, None)
         if draft_row:
@@ -1579,16 +1738,41 @@ def exam_form():
         else:
             res = supabase.table("exams").insert(data).execute()
             exam_id = res.data[0]["id"]
+    if setup_seb:
+        try:
+            issued = seb_service.issue(
+                supabase, {**data, **res.data[0]},
+                start_url=seb_service.start_url(exam_id), actor_id=g.user_id,
+            )
+            if not issued.get("ok"):
+                raise RuntimeError("SEB credential issuance failed")
+            enabled = supabase.table("exams").update(
+                {**publish_state, "require_seb": True},
+            ).eq("id", exam_id).eq("school_id", school_id).execute()
+            if not enabled.data:
+                raise RuntimeError("Could not enable SEB for the new exam")
+        except Exception:
+            current_app.logger.exception("SEB setup failed for new exam %s", exam_id)
+            try:
+                supabase.table("exams").delete().eq("id", exam_id).eq(
+                    "school_id", school_id
+                ).eq("status", "draft").eq("require_seb", False).execute()
+            except Exception:
+                current_app.logger.exception("Could not clear incomplete SEB draft %s", exam_id)
+            return _exam_save_refused(autosave, "seb_issue_failed")
     # Logged once, when the row is minted. An autosave that keeps writing the same
     # draft is not a new paper, and a "created" entry every few seconds would bury
     # the one that matters.
     if not draft_row:
-        log_activity("create", "exam", exam_id, new_data={"title": title, "subject": subject, "total_questions": total_questions}, user_id=g.user_id)
+        log_activity("create", "exam", exam_id, new_data={"title": title, "subject": subject, "total_questions": total_questions,
+                               "teacher_id": teacher_id, "start_at": start_at, "total_points": points}, user_id=g.user_id)
     # The builder's background save stops here. Everything below — the weight-gap
-    # flash, the PDF re-upload, the publish side effects and the redirect — belongs
+    # flash, the legacy PDF upload, the publish side effects and the redirect — belongs
     # to a *reported* save; an autosave answers JSON and writes the paper's own
     # fields, nothing else. The per-pupil roster sync waits for the explicit save
     # too: a background write every few seconds is the load it must not become.
+    if school_admin and autosave:
+        _invalidate_teacher_dashboard(teacher_id)
     if autosave:
         return jsonify({"ok": True, "exam_id": exam_id})
     _sync_exam_targets(supabase, exam_id, class_ids, request.form)
@@ -1610,37 +1794,6 @@ def exam_form():
             }).eq("id", exam_id).execute()
         except Exception as e:
             current_app.logger.error(f"PDF upload failed: {e}")
-    # Handle AJAX-uploaded PDF via pdf_preview_url
-    pdf_preview = request.form.get("pdf_preview_url", "")
-    if pdf_preview and not pdf_preview.startswith("http") and not (pdf_file and pdf_file.filename):
-        try:
-            local_path = os.path.join(current_app.root_path, "static", "uploads", "exams", os.path.basename(pdf_preview))
-            pdf_bytes = None
-            if os.path.exists(local_path):
-                with open(local_path, "rb") as f:
-                    pdf_bytes = f.read()
-            else:
-                # Try alternative: maybe root_path is project root, not app/
-                alt_path = os.path.join(os.path.dirname(current_app.root_path), "static", "uploads", "exams", os.path.basename(pdf_preview))
-                if os.path.exists(alt_path):
-                    with open(alt_path, "rb") as f:
-                        pdf_bytes = f.read()
-            if pdf_bytes:
-                from app.services.pdf_service import upload_pdf
-                class _MF:
-                    def __init__(self, d, n): self._d = d; self.filename = n
-                    def read(self): return self._d
-                result = upload_pdf(_MF(pdf_bytes, "exam.pdf"), exam_id)
-                supabase.table("exams").update({
-                    "pdf_url": result["pdf_path"],
-                    "pdf_page_urls": result["page_urls"],
-                }).eq("id", exam_id).execute()
-                current_app.logger.info("PDF processed for exam %s: %d pages", exam_id, result["total_pages"])
-            else:
-                current_app.logger.warning("PDF temp file not found for exam %s: %s", exam_id, pdf_preview)
-        except Exception as e:
-            current_app.logger.warning(f"PDF preview processing failed: {e}")
-            flash("PDF gagal diproses untuk canvas siswa. Upload ulang PDF setelah menyimpan.", "warning")
     # If action is publish, also publish scores automatically
     if action == "publish":
         try:
@@ -1653,8 +1806,10 @@ def exam_form():
         flash("✅ Ujian berhasil disimpan.", "success")
     # A new exam is a new row on the dashboard, including its own "no answer key"
     # card if it has MCQ questions.
-    _invalidate_teacher_dashboard()
-    return redirect("/teacher/exams" if action == "publish" else f"/teacher/exams/{exam_id}")
+    _invalidate_teacher_dashboard(teacher_id)
+    if action == "publish" and _wants_json():
+        return jsonify({"ok": True, "redirect": url_for("teacher.my_exams")})
+    return redirect(_exam_list_url() if action == "publish" else f"/teacher/exams/{exam_id}")
 
 
 @teacher_bp.route("/api/exam-roster")
@@ -1742,8 +1897,16 @@ def exam_detail(exam_id):
     if err:
         return err
     if request.method == "DELETE":
-        supabase.table("exams").delete().eq("id", exam_id).execute()
-        _invalidate_teacher_dashboard()
+        if exam_management.has_sittings(supabase, exam_id):
+            return _deny(exam_management.SITTING_LOCKED, True)
+        try:
+            supabase.table("exams").delete().eq("id", exam_id).execute()
+        except Exception as exc:
+            if "exam_sitting_started" in str(exc):
+                return _deny(exam_management.SITTING_LOCKED, True)
+            raise
+        log_activity("delete", "exam", exam_id, user_id=g.user_id)
+        _invalidate_teacher_dashboard(exam_row["teacher_id"])
         return jsonify({"success": True})
     if request.method == "GET":
         exam_data = _normalise_exam_json(exam_row)
@@ -1781,6 +1944,8 @@ def exam_detail(exam_id):
             supabase, exam_row, exam_id)
         return render_template("teacher/exam_form.html", exam=exam_data, subjects=subjects, classes=classes,
                                classes_by_subject=classes_by_subject,
+                               school_admin=g.get("user_role") == "admin_sekolah",
+                               sitting_started=exam_management.has_sittings(supabase, exam_id),
                                saved_targets=saved_targets,
                                component_gap=component_gap,
                                recorded_violations=recorded_violation_count,
@@ -1803,8 +1968,13 @@ def exam_detail(exam_id):
     # The dropdown is scoped; the write must be too, or the scoping is just a
     # suggestion the browser is free to disagree with. Admins are not scoped.
     if assignments_service.is_scoped_role(g.get("user_role")):
+        # The grant is per-year, like the dropdown and the dashboard: a pair the
+        # admin assigned only for a past year no longer authorises a new paper.
+        _year_name = (ta_service.active_school_year(
+            supabase, g.get("user_school_id")) or {}).get("name")
         _unassigned = assignments_service.unassigned_class_ids(
-            supabase, g.user_id, g.get("user_school_id"), subject_id, class_ids)
+            supabase, g.user_id, g.get("user_school_id"), subject_id, class_ids,
+            year_name=_year_name)
         if _unassigned:
             # 403 for a programmatic caller, so the refusal is legible instead of
             # arriving as a redirect it follows to a page that looks fine; a
@@ -1818,7 +1988,7 @@ def exam_detail(exam_id):
     max_attempts = int(request.form.get("max_attempts", 1))
     publish_mode = request.form.get("publish_mode", "manual")
     total_questions = int(request.form.get("total_questions", 10))
-    if total_questions < 1:
+    if total_questions < 0 or (total_questions == 0 and action not in ("autosave", "publish")):
         return _exam_save_refused(autosave, "Minimal 1 soal")
     duration_minutes = int(request.form.get("duration_minutes", 60))
     passing_score = int(request.form.get("passing_score", 70))
@@ -1858,6 +2028,11 @@ def exam_detail(exam_id):
 
     question_types = json.loads(request.form.get("question_types", "{}"))
     answer_key = json.loads(request.form.get("answer_key", "{}"))
+    if action == "publish":
+        refusal = _exam_publish_refusal(
+            title, subject_id, class_ids, total_questions, question_types, answer_key)
+        if refusal is not None:
+            return refusal
     question_weights = json.loads(request.form.get("question_weights", "{}"))
     # A stimulus is a container, not a question: it carries no type, no key and no
     # marks, so it is stored beside the others rather than becoming a seventh kind
@@ -1885,7 +2060,7 @@ def exam_detail(exam_id):
     penalty_per_violation = int(request.form.get("penalty_per_violation", 5))
     max_violations = int(request.form.get("max_violations", 5))
     auto_submit_on_max = request.form.get("auto_submit_on_max") == "true"
-    fullscreen_required = request.form.get("fullscreen_required") == "true"
+    fullscreen_required = False
     randomize_questions = request.form.get("randomize_questions", "false") == "true"
     randomize_options = request.form.get("randomize_options", "false") == "true"
     watermark_name = request.form.get("watermark_name") == "true"
@@ -1941,8 +2116,39 @@ def exam_detail(exam_id):
     # the class a pupil is in this year, and a closed year stays read-only.
     active_year_id = (ta_service.active_school_year(
         supabase, g.get("user_school_id")) or {}).get("id")
+    old_points = float(exam_row.get("total_points") or 100)
+    try:
+        points = exam_management.parse_points(request.form.get("total_points", old_points))
+    except ValueError as exc:
+        return _exam_save_refused(autosave, str(exc))
+    old_start = exam_window.parse_dt(exam_row.get("start_at"))
+    if old_start and old_start.replace(second=0, microsecond=0) == _start_dt:
+        start_at = exam_row["start_at"]
+        _start_dt = old_start
+    start_changed = old_start != _start_dt
+    points_changed = points != old_points
+    old_end = exam_window.parse_dt(exam_row.get("end_at"))
+    old_duration = int(exam_row.get("duration_minutes") or 0)
+    duration_shortened = duration_minutes > 0 and (old_duration <= 0 or duration_minutes < old_duration)
+    window_shortened = auto_submit_on_window_end and _end_dt and (
+        not exam_row.get("auto_submit_on_window_end") or not old_end
+        or _end_dt < old_end.replace(second=0, microsecond=0)
+    )
+    if (start_changed or points_changed or duration_shortened or window_shortened) and exam_management.has_sittings(supabase, exam_id):
+        if duration_shortened or window_shortened:
+            message = "Siswa sudah mulai mengerjakan. Waktu ujian hanya dapat diperpanjang."
+        elif start_changed:
+            message = exam_management.SITTING_LOCKED
+        else:
+            message = "Konfirmasi perubahan total poin melalui tombol Hitung Ulang Nilai."
+        return _exam_save_refused(autosave, message)
+    try:
+        pdf_fields = _builder_pdf_fields(request.form)
+    except ValueError as exc:
+        return _exam_save_refused(autosave, str(exc))
     data = {
-        "teacher_id": g.user_id,
+        **pdf_fields,
+        "teacher_id": exam_row["teacher_id"],
         "title": title,
         "subject": subject,
         "subject_id": subject_id,
@@ -1984,24 +2190,56 @@ def exam_detail(exam_id):
         "lock_pending_resume": lock_pending_resume,
         "resume_code_limit": resume_code_limit,
         "grade_component_type_id": grade_component_id,
-        "school_year_id": active_year_id,
+        "school_year_id": exam_row.get("school_year_id") or active_year_id,
     }
+    if points_changed:
+        data["total_points"] = points
     if filing_school_id:
         # A row that had no school gets one now, and it is the school this request
         # was verified in — the only repair an edit is allowed to make.
         data["school_id"] = filing_school_id
+    # Before publication, keep the draft's file in sync without rotating its
+    # exit password. Published papers keep the SEB panel's explicit reissue flow.
+    if (exam_row.get("status") == "draft" and not exam_row.get("is_published")
+            and exam_row.get("require_seb") and any(
+                data[column] != exam_row.get(column)
+                for column in set(seb_service.EXAM_OWNS.values())
+            )):
+        credential = seb_service.credentials_for(supabase, exam_id)
+        key = seb_service.current_key({**exam_row, **data}, credential)
+        if not key:
+            return _exam_save_refused(autosave, "seb_issue_failed")
+        data["seb_config_key"] = key
     try:
         supabase.table("exams").update(data, returning="minimal").eq("id", exam_id).execute()
     except Exception:
+        if "seb_config_key" in data:
+            return _exam_save_refused(autosave, "seb_issue_failed")
+        if points_changed or start_changed:
+            return _exam_save_refused(autosave, "Perubahan jadwal atau total poin gagal disimpan. Muat ulang untuk memeriksa apakah siswa sudah mulai.")
         for key in ["question_weights", "question_texts", "question_stimuli", "anti_cheat_enabled", "penalty_per_violation", "max_violations", "auto_submit_on_max", "fullscreen_required", "randomize_questions", "randomize_options", "watermark_name", "block_copy_paste", "block_right_click", "block_screenshot", "allow_calculator", "lock_pending_resume", "resume_code_limit", "grade_component_type_id", "school_year_id", "subject_id", "class_ids", "start_at", "end_at", "assessment_period_id", "auto_submit_on_window_end", "is_template", "source_exam_id", "max_attempts", "publish_mode", "question_pages", "question_cognitive"]:
             data.pop(key, None)
         supabase.table("exams").update(data, returning="minimal").eq("id", exam_id).execute()
 
-    # The builder's background save stops here. Everything below — the weight-gap
+    # A background edit can save a new key before the teacher presses Save. Everything below — the weight-gap
     # flash, the PDF re-upload, the publish side effects and the redirect — belongs
     # to a *reported* save; an autosave answers JSON and writes the paper's own
     # fields, nothing else. The per-pupil roster sync waits for the explicit save
     # too: a background write every few seconds is the load it must not become.
+    if autosave and (start_changed or points_changed):
+        log_activity("update", "exam", exam_id,
+                     old_data={"start_at": exam_row.get("start_at"), "total_points": old_points},
+                     new_data={"start_at": start_at, "total_points": points},
+                     user_id=g.user_id)
+    if autosave and g.get("user_role") == "admin_sekolah":
+        _invalidate_teacher_dashboard(exam_row["teacher_id"])
+    if (autosave and (exam_row.get("status") != "draft" or exam_row.get("is_published"))
+            and (any(_as_dict(exam_row.get(field)) != _as_dict(data[field])
+                     for field in ("answer_key", "question_types", "question_weights") if field in data)
+                 or exam_row.get("total_questions") != total_questions)):
+        if _recalculate_scores(exam_id):
+            return jsonify({"ok": False, "exam_id": exam_id,
+                            "error": "Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai."}), 409
     if autosave:
         return jsonify({"ok": True, "exam_id": exam_id})
     _sync_exam_targets(supabase, exam_id, class_ids, request.form)
@@ -2011,44 +2249,47 @@ def exam_detail(exam_id):
         supabase, g.get("user_school_id"), subject_id, grade_component_id,
         active_year_id))
 
-    # Process PDF: upload to Supabase, generate page images for student canvas
-    pdf_preview = request.form.get("pdf_preview_url", "")
-    if pdf_preview and not pdf_preview.startswith("http"):
-        try:
-            local_path = os.path.join(current_app.root_path, "static", "uploads", "exams", os.path.basename(pdf_preview))
-            pdf_bytes = None
-            if os.path.exists(local_path):
-                with open(local_path, "rb") as f:
-                    pdf_bytes = f.read()
-            else:
-                alt_path = os.path.join(os.path.dirname(current_app.root_path), "static", "uploads", "exams", os.path.basename(pdf_preview))
-                if os.path.exists(alt_path):
-                    with open(alt_path, "rb") as f:
-                        pdf_bytes = f.read()
-            if pdf_bytes:
-                from app.services.pdf_service import upload_pdf
-                class MockFile:
-                    def __init__(self, data, name):
-                        self._data = data
-                        self.filename = name
-                    def read(self): return self._data
-                result = upload_pdf(MockFile(pdf_bytes, "exam.pdf"), exam_id)
-                supabase.table("exams").update({
-                    "pdf_url": result["pdf_path"],
-                    "pdf_page_urls": result["page_urls"],
-                }).eq("id", exam_id).execute()
-                current_app.logger.info("PDF processed for exam %s: %d pages", exam_id, result["total_pages"])
-            else:
-                current_app.logger.warning("PDF temp file not found for exam %s: %s", exam_id, pdf_preview)
-        except Exception as e:
-            current_app.logger.warning("PDF processing failed for exam %s: %s", exam_id, e)
-
-    _recalculate_scores(exam_id)
-    log_activity("update", "exam", exam_id, new_data={"title": title, "status": data.get("status")}, user_id=g.user_id)
+    if _recalculate_scores(exam_id):
+        flash("Ujian tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai.", "warning")
+    log_activity("update", "exam", exam_id, new_data={"title": title, "status": data.get("status"),
+                           "start_at": start_at, "total_points": points,
+                           "teacher_id": exam_row["teacher_id"]}, user_id=g.user_id)
     # Everything the dashboard shows about this exam just changed — its key, its
     # question types, its status — and that page is cached for 20 seconds.
+    _invalidate_teacher_dashboard(exam_row["teacher_id"])
+    if action == "publish" and _wants_json():
+        return jsonify({"ok": True, "redirect": _exam_list_url()})
+    return redirect(_exam_list_url() if action in ("publish", "save_active") else f"/teacher/exams/{exam_id}")
+
+
+@teacher_bp.route("/exams/<exam_id>/total-points", methods=["POST"])
+@subscription_write_required
+@teacher_or_admin_required
+@open_year_required("exam_id")
+def rescale_exam_points(exam_id):
+    supabase = get_supabase()
+    exam, err = _guard_exam(supabase, exam_id, columns="id,teacher_id,school_id,total_points")
+    if err:
+        return err
+    try:
+        previous = exam_management.parse_points(request.form.get("previous_total_points"))
+        points = exam_management.parse_points(request.form.get("total_points"))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    if previous != float(exam["total_points"]):
+        return jsonify(error="Total poin sudah diubah. Muat ulang halaman dan periksa kembali."), 409
+    updated = supabase.rpc("apply_exam_point_scale", {
+        "paper_id": exam_id, "previous_points": previous, "new_points": points,
+    }).execute().data
+    if not updated:
+        return jsonify(error="Total poin sudah diubah. Muat ulang halaman dan periksa kembali."), 409
+    # The stored grades are percentages. Every released point score is calculated
+    # from that percentage using the new denominator, so all results change together.
+    log_activity("update", "exam", exam_id,
+                 old_data={"total_points": previous}, new_data={"total_points": points},
+                 user_id=g.user_id)
     _invalidate_teacher_dashboard()
-    return redirect("/teacher/exams" if action in ("publish", "save_active") else f"/teacher/exams/{exam_id}")
+    return jsonify(ok=True, total_points=points)
 
 
 @teacher_bp.route("/exams/<exam_id>/preprocess-essays", methods=["POST"])
@@ -2221,21 +2462,39 @@ def _upload_size(storage) -> int:
 @teacher_bp.route("/exams")
 @teacher_or_admin_required
 def my_exams():
+    school_admin = g.get("user_role") == "admin_sekolah"
+    if school_admin and not g.get("user_school_id"):
+        return _deny(NO_EXAM_ACCESS, True)
+    return render_template("teacher/exams.html", **exam_list_context(school_admin=school_admin))
+
+
+def exam_list_context(*, school_admin):
     supabase = get_supabase()
-    # A teacher sees their own exams; an admin sees the school's. Previously this
-    # filtered by teacher_id for everyone, so an admin_sekolah — who is allowed on
-    # this page — got a permanently empty list, with no clue why.
-    # Cards and their warnings need metadata and the key, never the large
-    # question_canvas/question_texts/stimuli payload used by the editor.
+    sid = g.get("user_school_id")
     columns = (
-        "id,title,subject,duration_minutes,total_questions,status,is_published,"
-        "is_template,start_at,anti_cheat_enabled,class_ids,question_types,answer_key"
+        "id,teacher_id,title,subject,duration_minutes,total_questions,status,is_published,"
+        "is_template,start_at,anti_cheat_enabled,require_seb,class_ids,question_types,answer_key"
     )
-    query = supabase.table("exams").select(columns).eq("teacher_id", g.user_id)
-    if g.get("user_role") == "admin_sekolah" and g.get("user_school_id"):
-        query = supabase.table("exams").select(columns).eq("school_id", g.get("user_school_id"))
-    res = query.order("created_at", desc=True).execute()
-    exams = res.data or []
+    query = supabase.table("exams").select(columns)
+    if school_admin:
+        query = query.eq("school_id", sid)
+    else:
+        query = query.eq("teacher_id", g.user_id)
+    exams = []
+    page_size = 500
+    while True:
+        offset = len(exams)
+        page = (query.order("created_at", desc=True).order("id")
+                .range(offset, offset + page_size - 1).execute().data or [])
+        exams.extend(page)
+        if len(page) < page_size:
+            break
+        query = supabase.table("exams").select(columns)
+        query = query.eq("school_id", sid) if school_admin else query.eq("teacher_id", g.user_id)
+    offset = exam_management.school_timezone_offset(supabase, sid, g.get("tz_offset", 7))
+    exams = exam_management.order_exams(exams, offset)
+    teachers = ({str(t["id"]): t["name"] for t in ta_service.staff_directory(supabase, sid)}
+                if school_admin else {})
     # Which cards get the "no class" badge. Computed here rather than in the
     # template because `class_ids` arrives as jsonb — a JSON *string* is truthy in
     # Jinja, so `{% if not exam.class_ids %}` would miss exactly the empty case it
@@ -2250,10 +2509,8 @@ def my_exams():
     # "0 ujian tersisa" on the page a teacher starts a paper from, rather than after a
     # save that failed. Two reads (the plan, then this year's papers), not one per row.
     quota = exam_quota(g.get("user_school_id"))
-    return render_template("teacher/exams.html", exams=exams,
-                           unassigned_ids=unassigned_ids,
-                           ambiguous_ids=ambiguous_ids,
-                           exam_quota=quota)
+    return dict(exams=exams, unassigned_ids=unassigned_ids, ambiguous_ids=ambiguous_ids,
+                exam_quota=quota, school_admin=school_admin, teacher_names=teachers)
 
 
 #: The three sizes a paper is checked at, and each one's two orientations. A real
@@ -2283,7 +2540,7 @@ def exam_preview(exam_id):
     """
     supabase = get_supabase()
     exam, err = _guard_exam(supabase, exam_id,
-                            columns="id,title,teacher_id,school_id,total_questions",
+                            columns="id,title,teacher_id,school_id,total_questions,pdf_url",
                             as_json=_wants_json(), access=ACCESS_READ)
     if err:
         return err
@@ -2292,6 +2549,8 @@ def exam_preview(exam_id):
         exam=exam,
         devices=[dict(d) for d in PREVIEW_DEVICES],
         paper_url=url_for("teacher.exam_preview_paper", exam_id=exam_id),
+        can_rebuild_pdf=bool(exam.get("pdf_url")) and can_manage_exam(
+            g.user_id, g.get("user_role"), g.get("user_school_id"), exam),
     )
 
 
@@ -2321,7 +2580,7 @@ def exam_preview_paper(exam_id):
     `test_exam_preview.py` asserts against a supabase that records every call.
     """
     from app.services.anti_cheat_service import (
-        AWAY_GRACE_CHANCES, AWAY_GRACE_SECONDS, ROTATION_GRACE_SECONDS,
+        AWAY_GRACE_CHANCES, AWAY_GRACE_SECONDS,
     )
 
     supabase = get_supabase()
@@ -2382,7 +2641,6 @@ def exam_preview_paper(exam_id):
         window_end=None,
         away_grace_seconds=AWAY_GRACE_SECONDS,
         away_grace_chances=AWAY_GRACE_CHANCES,
-        rotation_grace_seconds=ROTATION_GRACE_SECONDS,
         student_name=(g.get("user_name") or ""),
         student_class_label="",
         student_key=g.user_id,
@@ -2444,16 +2702,19 @@ def delete_exam(exam_id):
     _, err = _guard_exam(supabase, exam_id, as_json=_wants_json())
     if err:
         return err
-    supabase.table("violation_logs").delete(returning="minimal").eq("exam_id", exam_id).execute()
-    supabase.table("exam_access_codes").delete(returning="minimal").eq("exam_id", exam_id).execute()
-    supabase.table("analytics_cache").delete(returning="minimal").eq("exam_id", exam_id).execute()
-    supabase.table("submissions").delete(returning="minimal").eq("exam_id", exam_id).execute()
-    supabase.table("exams").delete(returning="minimal").eq("id", exam_id).execute()
+    if exam_management.has_sittings(supabase, exam_id):
+        return _deny(exam_management.SITTING_LOCKED, _wants_json(), _exam_list_url())
+    try:
+        supabase.table("exams").delete(returning="minimal").eq("id", exam_id).execute()
+    except Exception as exc:
+        if "exam_sitting_started" in str(exc):
+            return _deny(exam_management.SITTING_LOCKED, _wants_json(), _exam_list_url())
+        raise
     _invalidate_teacher_dashboard()
     log_activity("delete", "exam", exam_id, user_id=g.user_id)
     if request.headers.get("Accept", "") == "application/json" or request.is_json:
         return jsonify({"success": True})
-    return redirect("/teacher/exams")
+    return redirect(_exam_list_url())
 
 
 @teacher_bp.route("/exams/<exam_id>/duplicate", methods=["POST"])
@@ -2505,21 +2766,13 @@ def duplicate_exam(exam_id):
         return redirect("/teacher/exams")
 
 
-#: The ceiling on one question's marks. The column is a float and every scorer
-#: divides by the paper's total, so a typo of 1000 is not a rounding error — it is
-#: a question that decides the paper. Refused at the door, with the number named.
-MAX_QUESTION_POINTS = 100.0
-
-
 def _marks_from_form(stored, form) -> tuple[bool, dict, list[str]]:
     """Merge the per-question marks this page posted (`points_<n>`) into the stored map.
 
     Real form fields rather than one JSON blob on purpose: the blob needs a script
     to assemble it, and a page that can only save with scripting on is a page half
     its users cannot save. An empty box **clears** the question's own marks — that
-    is the delete half of the CRUD — while a value out of range is refused and
-    named, because silently clamping 1000 to 100 would write a number the teacher
-    did not type.
+    is the delete half of the CRUD — while invalid or non-finite values are refused.
     """
     base = {}
     if isinstance(stored, str):
@@ -2549,15 +2802,9 @@ def _marks_from_form(stored, form) -> tuple[bool, dict, list[str]]:
         except ValueError:
             refused.append(index)
             continue
-        if points <= 0:
-            if index in base:
-                base.pop(index, None)
-                changed = True
-            continue
-        if points > MAX_QUESTION_POINTS:
+        if not math.isfinite(points):
             refused.append(index)
             continue
-        points = round(points, 2)
         if base.get(index) != points:
             base[index] = points
             changed = True
@@ -2602,6 +2849,116 @@ def _references_from_form(stored, form) -> tuple[bool, dict]:
     return changed, base
 
 
+def _refresh_after_key_change(exam, *, notify=True):
+    exam_id = exam["id"]
+    try:
+        failed = _recalculate_scores(exam_id)
+    except Exception:
+        failed = True
+        logger.exception("could not recalculate exam %s after a key edit", exam_id)
+    _invalidate_teacher_dashboard(exam.get("teacher_id"))
+    if not notify:
+        return not failed
+    if failed:
+        flash("Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai.", "warning")
+    else:
+        flash("Kunci jawaban berhasil disimpan & nilai diperbarui!", "success")
+
+
+def _answer_key_workbook_post(supabase, exam):
+    from app.services import answer_key_exchange as exchange
+
+    action = request.form.get("xlsx_action")
+    source = action in ("source_preview", "source_apply")
+    signer = URLSafeTimedSerializer(current_app.secret_key,
+                                    salt="answer-key-source" if source else "answer-key-xlsx")
+    scope = [str(g.user_id), exchange.revision(exam)]
+    exam_id = exam["id"]
+    editor = url_for("teacher.answer_keys", exam_id=exam_id)
+    try:
+        if action in ("preview", "source_preview"):
+            upload = request.files.get("workbook")
+            if not upload or not upload.filename:
+                raise ValueError("Pilih file kunci jawaban untuk diunggah.")
+            raw = upload.read(exchange.MAX_UPLOAD + 1)
+            evidence, warnings = {}, []
+            if source:
+                from app.services import answer_key_source_import as source_import
+                filename = upload.filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+                found = (source_import.read_workbook_source(raw, exam) if filename.lower().endswith(".xlsx")
+                         else source_import.read_source(raw, filename, exam,
+                                                        request.form.get("ocr_language", "ind")))
+                answers, issues, evidence, warnings = found.answers, found.issues, found.evidence, found.warnings
+            else:
+                answers, issues = exchange.read_import(raw, exam)
+                filename = ""
+            _, _, proposed = exchange.changes(exam, answers)
+            types = exchange.question_types_for_exam(exam)
+            current = exchange.mapping(exam.get("answer_key"))
+            refs = exchange.mapping(exam.get("question_rubrics"))
+            absent = [i + 1 for i in range(len(types)) if str(i) not in answers]
+            unresolved = [n for n in absent if (
+                not str(refs.get(str(n - 1)) or "").strip() if exchange.qt.is_essay(types[n - 1])
+                else exchange.qt.key_state(types[n - 1], current.get(str(n - 1))) != exchange.qt.KEY_SET
+            )]
+            ticket = signer.dumps([scope, answers]) if proposed and not issues else None
+            if ticket and len(ticket) > 400_000:
+                issues.append("Impor terlalu besar. Isi sebagian baris saja, lalu unduh paket baru setelah menyimpan.")
+                ticket = None
+            return render_template("teacher/answer_key_workbook_preview.html", exam=exam,
+                                   proposed=proposed, issues=issues, ticket=ticket,
+                                   visuals=exchange.preview_visuals(proposed) if ticket else {},
+                                   source=source, filename=filename, evidence=evidence, warnings=warnings,
+                                   matched=len(answers), total=len(types), absent=absent, unresolved=unresolved)
+        if action not in ("apply", "source_apply"):
+            raise ValueError("Tindakan impor tidak dikenal.")
+        preview_scope, answers = signer.loads(request.form.get("ticket", ""), max_age=1800)
+        if preview_scope != scope:
+            raise ValueError("Ujian berubah sejak pratinjau. Buka ujian versi terbaru dan ulangi impor.")
+        if source:
+            now = datetime.now(timezone.utc)
+            start = exam_window.parse_dt(exam.get("start_at"))
+            end = exam_window.parse_dt(exam.get("end_at"))
+            if exam.get("is_published"):
+                if (start or end) and (not start or start <= now + timedelta(minutes=20)) and (not end or end >= now):
+                    raise ValueError("Jadwal ujian sedang berjalan atau akan mulai. Simpan setelah sesi selesai.")
+                try:
+                    sitting = (supabase.table("submissions").select("id").eq("exam_id", exam_id)
+                               .eq("status", "draft").gte("updated_at", (now - timedelta(minutes=5)).isoformat())
+                               .limit(1).execute().data)
+                except Exception as exc:
+                    raise ValueError("Status sesi murid tidak dapat dipastikan. Coba lagi setelah ujian.") from exc
+                if sitting:
+                    raise ValueError("Masih ada sesi murid yang aktif. Simpan setelah sesi selesai.")
+            selected = set(request.form.getlist("include"))
+            if request.form.get("source_reviewed") != "yes" or not selected or not selected <= answers.keys():
+                raise ValueError("Centang jawaban yang sudah dicocokkan dengan sumber sebelum menyimpan.")
+            answers = {i: answers[i] for i in selected}
+        keys, rubrics, proposed = exchange.changes(exam, answers)
+        if not proposed:
+            raise ValueError("Tidak ada perubahan kunci untuk disimpan.")
+
+        updates = {}
+        if keys:
+            updates["answer_key"] = json.dumps({**_as_dict(exam.get("answer_key")), **keys})
+        if rubrics:
+            updates["question_rubrics"] = json.dumps({**_as_dict(exam.get("question_rubrics")), **rubrics})
+        # The exams trigger advances updated_at on every write. Use it as the
+        # compare-and-swap condition after verifying the full preview fingerprint.
+        previous = exam.get("updated_at")
+        updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+        write = supabase.table("exams").update(updates).eq("id", exam_id)
+        write = write.eq("updated_at", previous) if previous else write.is_("updated_at", "null")
+        if not write.execute().data:
+            raise ValueError("Ujian berubah saat menyimpan. Buka ujian versi terbaru dan ulangi impor.")
+        _refresh_after_key_change(exam)
+    except BadData:
+        flash("Pratinjau kedaluwarsa. Unggah ulang file sumber.", "error")
+    except ValueError as exc:
+        flash(failure.sentence(exc), "error")
+    return redirect(editor)
+
+
 @teacher_bp.route("/exams/<exam_id>/answer-keys", methods=["GET", "POST"])
 @teacher_or_admin_required
 @open_year_required("exam_id")
@@ -2616,12 +2973,70 @@ def answer_keys(exam_id):
         flash("Ujian tidak ditemukan", "error")
         return redirect("/teacher/exams")
 
-    # Parse JSON fields
-    for fld in ("answer_key", "question_types"):
-        v = exam.get(fld)
-        if isinstance(v, str):
-            try: exam[fld] = json.loads(v)
-            except: exam[fld] = {}
+    from app.services import answer_key_exchange as exchange
+    from app.services import answer_key_sharing as sharing
+
+    download = request.args.get("download", "")
+    if request.method == "GET" and download == "web":
+        try:
+            return sharing.preview(exam)
+        except ValueError as exc:
+            flash(failure.sentence(exc), "error")
+            return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
+
+    if request.method == "GET" and download in (
+        "xlsx-package", "xlsx-template", "saved-xlsx", "saved-pdf", "saved-docx", "saved-md", "saved-qmd", "saved-zip",
+    ):
+        try:
+            language = request.args.get("language", "id")
+            if download.startswith("saved-"):
+                from app.services import answer_key_report
+
+                format_name = download.removeprefix("saved-")
+                payload = answer_key_report.export(
+                    exam, format_name, pdf_service.local_path_for_url(exam.get("pdf_url")))
+                mimetype = answer_key_report.MIME_TYPES[format_name]
+                filename = f"Soal_dan_Jawaban_{exam_id[:8]}.{format_name}"
+            elif download == "xlsx-template":
+                payload = exchange.export_workbook(exam, language)
+                mimetype = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                filename = exchange.TEMPLATE_NAMES[language]
+            else:
+                payload = exchange.export_package(
+                    exam, pdf_service.local_path_for_url(exam.get("pdf_url")), language)
+                mimetype = "application/zip"
+                filename = f"Kunci_Jawaban_{exam_id[:8]}_{language.upper()}.zip"
+        except ValueError as exc:
+            flash(failure.sentence(exc), "error")
+            return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
+        except OSError:
+            logger.exception("could not read exam source for answer key download %s", exam_id)
+            flash("Dokumen soal tidak bisa dibaca. Coba unduh lagi.", "error")
+            return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
+        response = send_file(payload, mimetype=mimetype, as_attachment=True, download_name=filename)
+        response.cache_control.private = True
+        response.cache_control.no_store = True
+        return response
+
+    if request.method == "POST" and "share_action" in request.form:
+        action = request.form["share_action"]
+        if action == "private":
+            sharing.revoke(supabase, exam_id)
+        elif action == "public":
+            from app.services import answer_key_report
+
+            try:
+                answer_key_report.render_report(exam, lambda *_: None)
+            except ValueError as exc:
+                flash(failure.sentence(exc), "error")
+            else:
+                sharing.publish(supabase, exam_id)
+        else:
+            return "Unknown share action", 400
+        return redirect(url_for("teacher.answer_keys", exam_id=exam_id))
+
+    if request.method == "POST" and "xlsx_action" in request.form:
+        return _answer_key_workbook_post(supabase, exam)
 
     if request.method == "POST":
         answer_key = request.form.get("answer_key", "{}")
@@ -2629,13 +3044,8 @@ def answer_keys(exam_id):
             answer_key = json.loads(answer_key)
         except json.JSONDecodeError:
             answer_key = {}
-        qtypes = exam.get("question_types", {}) or {}
-        stored = exam.get("answer_key", {}) or {}
-        if isinstance(stored, str):
-            try:
-                stored = json.loads(stored)
-            except (json.JSONDecodeError, TypeError):
-                stored = {}
+        qtypes = _as_dict(exam.get("question_types"))
+        stored = _as_dict(exam.get("answer_key"))
         # This page edits choice keys. It used to write `essay` over every other
         # question it did not understand — which is now a matching question's pairs
         # and the sequence a drag & drop or ordering question asks for — so saving a
@@ -2687,19 +3097,16 @@ def answer_keys(exam_id):
             updates["question_weights"] = json.dumps(marks)
         if refs_changed:
             updates["question_rubrics"] = json.dumps(references)
+        autosave = request.form.get("autosave") == "1"
+        if autosave and (bad_marks or refused):
+            return jsonify(ok=False), 422
         if updates:
             supabase.table("exams").update(updates).eq("id", exam_id).execute()
-            # Recalculate scores. A marks edit moves every mark on the paper, so
-            # the published numbers would otherwise be arithmetic on yesterday's
-            # denominators until somebody opened the exam form.
-            try:
-                from app.routes.teacher import _recalculate_scores
-                _recalculate_scores(exam_id)
-            except Exception:
-                logger.exception("could not recalculate exam %s after a key edit", exam_id)
-            # The dashboard's warning is about this key, and that page is cached.
-            _invalidate_teacher_dashboard()
-            flash("Kunci jawaban berhasil disimpan & nilai diperbarui!", "success")
+            if autosave:
+                return jsonify(ok=True, recalculated=_refresh_after_key_change(exam, notify=False))
+            _refresh_after_key_change(exam)
+        elif autosave:
+            return jsonify(ok=True)
         else:
             flash("Tidak ada perubahan pada kunci jawaban.", "success")
         if refused:
@@ -2714,14 +3121,14 @@ def answer_keys(exam_id):
         if bad_marks:
             flash(
                 "Poin maksimal soal " + ", ".join(sorted(bad_marks, key=int))
-                + f" tidak disimpan: isi angka 1-{int(MAX_QUESTION_POINTS)}\u00a0poin.",
+                + " tidak disimpan: masukkan angka yang valid.",
                 "error",
             )
         return redirect(f"/teacher/exams/{exam_id}/answer-keys")
 
     # GET: build question list from question_types
-    qtypes = exam.get("question_types", {})
-    akey = exam.get("answer_key", {})
+    qtypes = _as_dict(exam.get("question_types"))
+    akey = _as_dict(exam.get("answer_key"))
     # The page also edits what each question is worth and the reference answer an
     # essay is compared against, so both are read here — one row per question, the
     # same shape the rest of the page already uses.
@@ -2746,9 +3153,8 @@ def answer_keys(exam_id):
             "index": int(idx),
             "type": qtype,
             # What this question is worth, or None when the app's default
-            # distribution is still in charge. A stored 0 is not a mark, so it
-            # reads as unset.
-            "points": weights.get(idx) if weights.get(idx) else None,
+            # distribution is still in charge. An explicit zero is preserved.
+            "points": weights.get(idx),
             # The reference answer for a question the AI grades. Empty is the
             # normal state for an objective question.
             "reference": rubrics.get(idx, "") or "",
@@ -2775,7 +3181,8 @@ def answer_keys(exam_id):
         })
 
     return render_template("teacher/answer_keys.html", exam=exam, questions=questions,
-                           option_letters=list(CHOICE_OPTIONS))
+                           option_letters=list(CHOICE_OPTIONS), workbook_prompts=exchange.conversion_prompts(exam),
+                           share_token=sharing.token_for_exam(supabase, exam_id))
 
 
 #: The two resolutions a single-answer question with a multi-letter key can be
@@ -2880,14 +3287,7 @@ def answer_key_review_exam(exam_id):
 @teacher_or_admin_required
 @open_year_required("exam_id")
 def answer_key_review_apply(exam_id):
-    """Write one resolution, and rewrite marks only if asked — in the same breath.
-
-    The key (or the type) is written by this request; the marks are not. Those are
-    two decisions with different costs: keeping a key changes what the paper *means*
-    from here on, while recomputing changes numbers already handed to pupils. So the
-    recompute is a separate, explicit tick — offered beside the impact it would have,
-    never taken on the teacher's behalf — and each one it is taken for is recorded.
-    """
+    """Save the corrected key and regrade the submitted papers."""
     supabase = get_supabase()
     exam, err = _guard_exam(supabase, exam_id, columns="*")
     if err:
@@ -2929,15 +3329,16 @@ def answer_key_review_apply(exam_id):
                            "answer_key": stored.get(index), "resolution": resolution},
                  user_id=g.user_id)
     _invalidate_teacher_dashboard()
-    if request.form.get("recompute") == "1":
-        _recalculate_scores(exam_id)
-        log_activity("recompute", "exam", exam_id,
-                     new_data={"index": index, "reason": "resolve_ambiguous_key"},
-                     user_id=g.user_id)
-        flash("Kunci diperbarui dan skor murid dihitung ulang.", "success")
+    failed = _recalculate_scores(exam_id)
+    log_activity("recompute", "exam", exam_id,
+                 new_data={"index": index, "reason": "resolve_ambiguous_key"},
+                 user_id=g.user_id)
+    if not notify:
+        return not failed
+    if failed:
+        flash("Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai.", "warning")
     else:
-        flash("Kunci diperbarui. Skor murid belum diubah — buka panel ini lagi bila "
-              "ingin menghitung ulang dengan pratinjau dampaknya.", "success")
+        flash("Kunci diperbarui dan skor murid dihitung ulang.", "success")
     return redirect(f"/teacher/answer-key-review/{exam_id}")
 
 
@@ -2955,23 +3356,58 @@ def scan_page():
 @teacher_or_admin_required
 def retraction_requests():
     supabase = get_supabase()
-    exam_ids = [e["id"] for e in supabase.table("exams").select("id").eq("teacher_id", g.user_id).execute().data or []]
+    exam_query = supabase.table("exams").select("id")
+    school_id = g.get("user_school_id")
+    if g.get("user_role") == "admin_sekolah":
+        if not school_id:
+            return render_template("teacher/retractions.html", requests=[]), 403
+        exam_query = exam_query.eq("school_id", school_id)
+    else:
+        exam_query = exam_query.eq("teacher_id", g.user_id)
+    exam_ids = [exam["id"] for exam in exam_query.execute().data or []]
     requests = []
-    if exam_ids:
-        subs = supabase.table("submissions").select("id,student_id,exam_id,answers,submitted_at,exams(title),profiles(full_name)").in_("exam_id", exam_ids).execute().data or []
-        for s in subs:
-            answers = s.get("answers")
-            if isinstance(answers, str):
-                try:
-                    answers = json.loads(answers)
-                except (json.JSONDecodeError, TypeError):
-                    answers = {}
-            if isinstance(answers, dict) and answers.get("_retract_request", {}).get("status") == "pending":
-                s["exam_title"] = (s.get("exams") or {}).get("title", "-")
-                s["student_name"] = (s.get("profiles") or {}).get("full_name", "-")
-                s["requested_at"] = answers["_retract_request"].get("requested_at", "")
-                requests.append(s)
+    for start in range(0, len(exam_ids), 100):
+        exam_batch = exam_ids[start:start + 100]
+        offset = 0
+        while True:
+            subs = (
+                supabase.table("submissions")
+                .select("id,answers,exams(title),profiles(full_name)")
+                .in_("exam_id", exam_batch).in_("status", ["draft", "submitted"])
+                .order("id").offset(offset).limit(100).execute().data or []
+            )
+            for sub in subs:
+                pending = _pending_retraction(sub.get("answers"))
+                if pending:
+                    requests.append({
+                        "id": sub["id"],
+                        "exam_title": (sub.get("exams") or {}).get("title", "-"),
+                        "student_name": (sub.get("profiles") or {}).get("full_name", "-"),
+                        "requested_at": pending["_retract_request"].get("requested_at", ""),
+                    })
+            if len(subs) < 100:
+                break
+            offset += 100
+    requests.sort(key=lambda item: item["requested_at"], reverse=True)
     return render_template("teacher/retractions.html", requests=requests)
+
+
+def _pending_retraction(answers):
+    if isinstance(answers, str):
+        try:
+            answers = json.loads(answers)
+        except (json.JSONDecodeError, TypeError):
+            return None
+    pending = answers.get("_retract_request") if isinstance(answers, dict) else None
+    if isinstance(pending, dict) and pending.get("status") == "pending":
+        return answers
+    return None
+
+
+def _retraction_queue_url():
+    if g.get("user_role") == "admin_sekolah":
+        return url_for("admin_sekolah.retraction_requests")
+    return url_for("teacher.retraction_requests")
 
 
 @teacher_bp.route("/retractions/<submission_id>/approve", methods=["POST"])
@@ -2985,30 +3421,15 @@ def approve_retraction(submission_id):
     # be approved by anyone in the school — and an official assigned to teach is
     # held to the very same line as a guru.
     _, err = _guard_submission(supabase, submission_id, as_json=_wants_json(),
-                               redirect_to="/teacher/retractions")
+                               redirect_to=_retraction_queue_url())
     if err:
         return err
-    sub = supabase.table("submissions").select("answers").eq("id", submission_id).single().execute().data
-    if not sub:
-        flash("Submission tidak ditemukan", "error")
-        return redirect(url_for("teacher.retraction_requests"))
-    answers = sub.get("answers")
-    if isinstance(answers, str):
-        try:
-            answers = json.loads(answers)
-        except (json.JSONDecodeError, TypeError):
-            answers = {}
-    if not isinstance(answers, dict) or "_retract_request" not in answers or not isinstance(answers["_retract_request"], dict):
-        flash("Tidak ada permintaan retraction", "error")
-        return redirect(url_for("teacher.retraction_requests"))
-    answers["_retract_request"]["status"] = "approved"
-    try:
-        supabase.table("submissions").update({"answers": json.dumps(answers), "status": "retracted"}).eq("id", submission_id).execute()
-    except Exception:
-        supabase.table("submissions").update({"answers": json.dumps(answers)}).eq("id", submission_id).execute()
+    if not _resolve_retraction(supabase, submission_id, "approved"):
+        flash("Permintaan sudah ditangani atau tidak lagi dapat ditarik.", "warning")
+        return redirect(_retraction_queue_url())
     log_activity("retract_approve", "submission", submission_id, user_id=g.user_id)
     flash("Retraction berhasil disetujui", "success")
-    return redirect(url_for("teacher.retraction_requests"))
+    return redirect(_retraction_queue_url())
 
 
 @teacher_bp.route("/retractions/<submission_id>/reject", methods=["POST"])
@@ -3018,27 +3439,35 @@ def approve_retraction(submission_id):
 def reject_retraction(submission_id):
     supabase = get_supabase()
     _, err = _guard_submission(supabase, submission_id, as_json=_wants_json(),
-                               redirect_to="/teacher/retractions")
+                               redirect_to=_retraction_queue_url())
     if err:
         return err
-    sub = supabase.table("submissions").select("answers").eq("id", submission_id).single().execute().data
-    if not sub:
-        flash("Submission tidak ditemukan", "error")
-        return redirect(url_for("teacher.retraction_requests"))
-    answers = sub.get("answers")
-    if isinstance(answers, str):
-        try:
-            answers = json.loads(answers)
-        except (json.JSONDecodeError, TypeError):
-            answers = {}
-    if not isinstance(answers, dict) or "_retract_request" not in answers or not isinstance(answers["_retract_request"], dict):
-        flash("Tidak ada permintaan retraction", "error")
-        return redirect(url_for("teacher.retraction_requests"))
-    answers["_retract_request"]["status"] = "rejected"
-    supabase.table("submissions").update({"answers": json.dumps(answers)}).eq("id", submission_id).execute()
+    if not _resolve_retraction(supabase, submission_id, "rejected"):
+        flash("Permintaan sudah ditangani atau tidak lagi dapat ditarik.", "warning")
+        return redirect(_retraction_queue_url())
     log_activity("retract_reject", "submission", submission_id, user_id=g.user_id)
     flash("Retraction ditolak", "success")
-    return redirect(url_for("teacher.retraction_requests"))
+    return redirect(_retraction_queue_url())
+
+
+def _resolve_retraction(supabase, submission_id, decision):
+    sub = row_or_none(supabase.table("submissions").select("answers,status")
+                      .eq("id", submission_id).maybe_single().execute())
+    if not sub or sub["status"] not in ("draft", "submitted"):
+        return False
+    previous = json.dumps(sub["answers"])
+    answers = _pending_retraction(sub["answers"])
+    if not answers:
+        return False
+    answers["_retract_request"]["status"] = decision
+    values = {"answers": answers}
+    if decision == "approved":
+        values["status"] = "retracted"
+    updated = (
+        supabase.table("submissions").update(values).eq("id", submission_id)
+        .eq("status", sub["status"]).eq("answers", previous).execute().data
+    )
+    return bool(updated)
 
 
 # The mark the roster colours green and calls a pass. One constant, because the
@@ -3054,7 +3483,7 @@ def _teacher_exams(supabase, user_role, school_id):
     return query.execute().data or []
 
 
-def _exam_results(supabase, exam_id):
+def _exam_results(supabase, exam_id, *, school_id=None):
     """Every row the results page and the printed sheet both show.
 
     Returns ``(subs, scan_subs, online_subs, stats)``. Two renderings of one
@@ -3068,12 +3497,8 @@ def _exam_results(supabase, exam_id):
     a teacher who edits the exam's window after the sitting cannot change what a
     paper's result says about when it arrived.
     """
-    subs = supabase.table("submissions").select("*, profiles(full_name)") \
+    subs = supabase.table("submissions").select("*, profiles(full_name,class_id)") \
         .eq("exam_id", exam_id).execute().data or []
-
-    for s in subs:
-        if s.get("profiles"):
-            s["student_name"] = s.pop("profiles").get("full_name", "")
 
     # Deduplicate: keep latest per (student_id, source)
     seen = {}
@@ -3089,12 +3514,19 @@ def _exam_results(supabase, exam_id):
         # printed sheet looks up the NISN on a scan submission, and a row that
         # still held its JSON as text would print a dash instead of a number.
         s["answers"] = ans
-        source = "scan" if isinstance(ans, dict) and ans.get("_nisn") else "online"
+        source = "scan" if isinstance(ans, dict) and (ans.get("_nisn") or ans.get("_paper_submission")) else "online"
         key = (sid, source)
         if key not in seen:
             s["_source"] = source
             seen[key] = s
     subs = list(seen.values())
+    if school_id:
+        subs = result_order.arrange(supabase, subs, school_id)
+    else:
+        for row in subs:
+            profile = row.pop("profiles", None)
+            if profile:
+                row["student_name"] = profile.get("full_name", "")
     scan_subs = [s for s in subs if s.get("_source") == "scan"]
     online_subs = [s for s in subs if s.get("_source") != "scan"]
 
@@ -3177,14 +3609,14 @@ def results():
 
     # exam_id comes from the query string and the submissions used to be fetched
     # before any check, so another school's names and scores were rendered on demand.
-    _, err = _guard_exam(supabase, exam_id, as_json=_wants_json(),
+    guarded_exam, err = _guard_exam(supabase, exam_id, as_json=_wants_json(),
                          redirect_to="/teacher/results", access=ACCESS_READ)
     if err:
         return err
 
     exams = _teacher_exams(supabase, user_role, school_id)
     exam = next((e for e in exams if e["id"] == exam_id), {})
-    subs, scan_subs, online_subs, stats = _exam_results(supabase, exam_id)
+    subs, scan_subs, online_subs, stats = _exam_results(supabase, exam_id, school_id=guarded_exam.get("school_id"))
 
     return render_template("teacher/results.html", submissions=subs, stats=stats, exam_id=exam_id, exams=exams, exam=exam, scan_subs=scan_subs, online_subs=online_subs)
 
@@ -3196,7 +3628,7 @@ def results_print():
 
     The results page prints as the app: a toolbar, a row of buttons and cards.
     What a school actually files is a sheet — exam identity, class statistics,
-    the ranked roster and somewhere to sign — so this renders that instead.
+    the class roster and somewhere to sign — so this renders that instead.
     """
     from app.services.report_card_service import print_stamp, profile_name, school_for
 
@@ -3215,8 +3647,8 @@ def results_print():
     from app.services.subject_lookup import annotate as annotate_subject
     annotate_subject(supabase, exam)
 
-    subs, scan_subs, online_subs, stats = _exam_results(supabase, exam_id)
-    roster = sorted(subs, key=_final_score, reverse=True)
+    subs, scan_subs, online_subs, stats = _exam_results(supabase, exam_id, school_id=exam.get("school_id"))
+    roster = subs
 
     return render_template(
         "teacher/print_exam_report.html",
@@ -4005,6 +4437,620 @@ def _class_names(supabase, class_ids):
     return [named[i] for i in ids if named.get(i)]
 
 
+
+def _essay_exchange_scope(supabase, exam_id, class_id):
+    exam, error = _guard_exam(supabase, exam_id, columns="*", as_json=_wants_json())
+    if error:
+        return None, [], None, [], error
+    assigned = set(exam_class_ids(exam))
+    if exam.get("class_id"):
+        assigned.add(exam["class_id"])
+    classes = []
+    if assigned:
+        classes = (supabase.table("classes").select("id,name")
+                   .eq("school_id", exam["school_id"]).in_("id", sorted(assigned))
+                   .order("name").execute().data or [])
+    if class_id == "all" and classes:
+        papers = {}
+        for school_class in classes:
+            _, _, _, batch, error = _essay_exchange_class(
+                supabase, exam, classes, school_class["id"])
+            if error is not None:
+                return exam, classes, None, [], error
+            papers.update((row["id"], row) for row in batch)
+        return exam, classes, {"id": "all", "name": "All classes"}, list(papers.values()), None
+    return _essay_exchange_class(supabase, exam, classes, class_id)
+
+
+def _essay_exchange_class(supabase, exam, classes, class_id):
+    exam_id = exam["id"]
+    selected = next((row for row in classes if row["id"] == class_id), None)
+    if not selected:
+        return exam, classes, None, [], None
+    # The roster snapshot preserves the class the pupil sat in.
+    pupils = []
+    for offset in range(0, 10000, 500):
+        targets = (supabase.table("exam_target_student").select("student_id")
+                   .eq("exam_id", exam_id).eq("class_id", class_id)
+                   .eq("status", "included").order("student_id")
+                   .range(offset, offset + 499).execute().data or [])
+        pupils.extend(row["student_id"] for row in targets)
+        if len(targets) < 500:
+            break
+    else:
+        return exam, classes, selected, [], (jsonify(error="Daftar kelas terlalu besar."), 422)
+    if not pupils:
+        any_targets = (supabase.table("exam_target_student").select("student_id")
+                       .eq("exam_id", exam_id).limit(1).execute().data or [])
+        if not any_targets:
+            for offset in range(0, 10000, 500):
+                current = (supabase.table("profiles").select("id")
+                           .eq("school_id", exam["school_id"]).eq("class_id", class_id)
+                           .order("id").range(offset, offset + 499).execute().data or [])
+                pupils.extend(row["id"] for row in current)
+                if len(current) < 500:
+                    break
+            else:
+                return exam, classes, selected, [], (jsonify(error="Daftar kelas terlalu besar."), 422)
+    papers = []
+    for start in range(0, len(pupils), 100):
+        for offset in range(0, 10000, 500):
+            batch = (supabase.table("submissions")
+                     .select("id,student_id,answers,status,teacher_feedback,penalty,is_published,submitted_at,profiles(full_name)")
+                     .eq("exam_id", exam_id).in_("student_id", pupils[start:start + 100])
+                     .in_("status", list(exam_scoring.MARKED_STATUSES))
+                     .order("id").range(offset, offset + 499).execute().data or [])
+            papers.extend(batch)
+            if len(batch) < 500:
+                break
+        else:
+            return exam, classes, selected, [], (jsonify(error="Jawaban terlalu banyak."), 422)
+    papers.sort(key=lambda row: ((row.get("profiles") or {}).get("full_name") or "", row["id"]))
+    return exam, classes, {**selected, "pupils": pupils}, papers, None
+
+
+def _essay_exchange_indexes(exam, value):
+    indexes = range(int(exam.get("total_questions") or 0))
+    if value in (None, ""):
+        return list(indexes)
+    try:
+        index = int(value)
+    except (ValueError, TypeError):
+        return []
+    return [index] if index in indexes else []
+
+
+def _essay_exchange_rows(exam, papers, class_id, indexes, *, full=False):
+    from app.services import essay_exchange
+    secret = current_app.secret_key
+    if isinstance(secret, str):
+        secret = secret.encode()
+    return essay_exchange.answer_rows(exam, papers, class_id, secret, indexes, full=full)
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review")
+@teacher_or_admin_required
+def essay_review(exam_id):
+    from app.services import essay_exchange, paper_answer_images
+    from app.services import ai_grading_suggestion
+    supabase = get_supabase()
+    exam, classes, selected, papers, error = _essay_exchange_scope(
+        supabase, exam_id, request.args.get("class_id"))
+    if error is not None:
+        return error
+    indexes = _essay_exchange_indexes(exam, request.args.get("question"))
+    imported = {}
+    for start in range(0, len(papers), 100):
+        ids = [row["id"] for row in papers[start:start + 100]]
+        for offset in range(0, 10000, 500):
+            batch = (supabase.table(ai_grading_suggestion.TABLE)
+                     .select("id,attempt_id,question_index,skor_saran,poin_maks,alasan,anomaly,error_message,model,status")
+                     .in_("attempt_id", ids).eq("provider", "xlsx").neq("status", "ignored").order("id")
+                     .range(offset, offset + 499).execute().data or [])
+            for row in batch:
+                imported.setdefault(row["attempt_id"], {})[row["question_index"]] = {
+                    **row, "editable": essay_exchange.editable_ai_fields(row),
+                }
+            if len(batch) < 500:
+                break
+    display_indexes = indexes
+    context = [{"index": i, "text": ai_grading_suggestion.question_text_of(exam, i),
+                "rubric": ai_grading_suggestion.rubric_of(exam, i),
+                "page": essay_exchange.mapping(exam.get("question_pages")).get(str(i))}
+               for i in indexes] if request.args.get("question") else []
+    all_questions = _essay_exchange_indexes(exam, "")
+    work = {}
+
+    def photo_fields(feedback, selected_index):
+        images = paper_answer_images.records(feedback, selected_index)
+        counts = paper_answer_images.scope_counts(feedback, all_questions)
+        return {
+            "photo_total": sum(counts.values()),
+            "photos": [dict(photo, revision=paper_answer_images.revision(photo)) for photo in images],
+            "photo_scope_revision": paper_answer_images.scope_revision(images),
+            "other_photo_scopes": [{"question": "" if index == paper_answer_images.PAPER_PACKET else index,
+                                    "number": None if index == paper_answer_images.PAPER_PACKET else index + 1,
+                                    "count": count}
+                                   for index, count in counts.items() if index != selected_index],
+        }
+
+    if request.args.get("question", "") and len(indexes) == 1:
+        from app.services.question_types import describe_answer, describe_attempt
+        key = str(indexes[0])
+        parts = exam_scoring.exam_parts(exam)
+        kind = parts.question_types.get(key)
+        for paper in papers:
+            feedback = essay_exchange.mapping(paper.get("teacher_feedback"))
+            entry = essay_exchange.mapping(paper.get("answers")).get(key)
+            work[paper["id"]] = {
+                "answer": (essay_answer_text(entry) if is_essay(kind)
+                           else describe_attempt(kind, entry, parts.answer_key.get(key))),
+                "key": (ai_grading_suggestion.rubric_of(exam, indexes[0]) if is_essay(kind)
+                        else describe_answer(kind, parts.answer_key.get(key))),
+                "score": essay_exchange.mapping(feedback.get("scores")).get(key),
+                "comment": essay_exchange.mapping(feedback.get("comments")).get(key, ""),
+                **photo_fields(feedback, indexes[0]),
+                "revision": essay_exchange.grading_revision(paper.get("teacher_feedback")),
+                "manual_mark": is_essay(kind) or essay_exchange.is_paper_submission(paper),
+                "decision": essay_exchange.mapping(
+                    essay_exchange.mapping(feedback.get("grading_decisions")).get(key)),
+            }
+    if not request.args.get("question"):
+        for paper in papers:
+            feedback = essay_exchange.mapping(paper.get("teacher_feedback"))
+            work[paper["id"]] = {
+                "revision": essay_exchange.grading_revision(feedback),
+                **photo_fields(feedback, paper_answer_images.PAPER_PACKET),
+            }
+    candidates = []
+    if selected and selected.get("pupils"):
+        existing = {paper["student_id"] for paper in papers}
+        missing = [pupil for pupil in selected["pupils"] if pupil not in existing]
+        for start in range(0, len(missing), 100):
+            candidates.extend(supabase.table("profiles").select("id,full_name")
+                              .eq("school_id", exam["school_id"])
+                              .in_("id", missing[start:start + 100]).execute().data or [])
+        candidates.sort(key=lambda row: row.get("full_name") or "")
+    return render_template("teacher/essay_review.html", exam=exam, classes=classes,
+                           selected=selected, papers=papers, indexes=indexes, context=context, candidates=candidates,
+                           photo_max_bytes=paper_answer_images.MAX_BYTES, photo_max_mb=paper_answer_images.MAX_MB,
+                           question=request.args.get("question", ""),
+                           essay_indexes=essay_exchange.questions(exam),
+                           question_indexes=range(int(exam.get("total_questions") or 0)),
+                           answer_count=len(display_indexes) * len(papers), display_indexes=display_indexes, imported=imported, prompt=essay_exchange.PROMPT, prompt_en=essay_exchange.PROMPT_EN, work=work,
+                           school=school_row(exam["school_id"]) or {},
+                           pdf_available=bool(pdf_service.local_path_for_url(exam.get("pdf_url"))),
+                           ready_ids={row["id"] for row in papers if not row.get("is_published")
+                                      and essay_exchange.ready_to_publish(exam, row)})
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/package")
+@teacher_or_admin_required
+def essay_review_package(exam_id):
+    from pathlib import Path
+    from app.services import essay_exchange
+    from app.services.pdf_parser import pdf_to_markdown
+    class_id = request.args.get("class_id")
+    storage = get_supabase()
+    exam, _, selected, papers, error = _essay_exchange_scope(storage, exam_id, class_id)
+    if error is not None:
+        return error
+    if not selected:
+        return jsonify(error="Pilih kelas ujian."), 400
+    if request.args.get("question"):
+        indexes = _essay_exchange_indexes(exam, request.args["question"])
+    else:
+        indexes = list(range(int(exam.get("total_questions") or 0)))
+    if not indexes:
+        return jsonify(error="Belum ada soal yang bisa diekspor."), 422
+    if len(papers) * len(indexes) >= essay_exchange.MAX_ROWS:
+        return jsonify(error="Paket terlalu besar. Pilih satu kelas atau soal."), 422
+    rows = _essay_exchange_rows(exam, papers, class_id, indexes, full=True)
+    path = pdf_service.local_path_for_url(exam.get("pdf_url"))
+    markdown = ""
+    try:
+        if path:
+            source = Path(path)
+            sidecar = source.with_suffix(".md")
+            if sidecar.is_file():
+                markdown = sidecar.read_text(encoding="utf-8")
+            else:
+                markdown = pdf_to_markdown(source.read_bytes()).get("markdown") or ""
+        if not markdown.strip():
+            markdown = "\n\n".join(f"## Soal {i + 1}\n{essay_exchange.suggestions.question_text_of(exam, i)}"
+                                     for i in indexes)
+        package = essay_exchange.export_package(
+            exam, indexes, rows, markdown, path if request.args.get("pdf") == "1" else None,
+            full=True, storage=storage)
+    except (ValueError, OSError) as exc:
+        return jsonify(error=str(exc)), 422
+    try:
+        length = package.seek(0, io.SEEK_END)
+        package.seek(0)
+        if request.args.get("inline_transfer") == "1" and length > essay_exchange.MAX_INLINE_DOWNLOAD:
+            package.close()
+            return jsonify(error="Paket terlalu besar untuk unduhan dalam halaman."), 413
+        response = send_file(package, mimetype="application/zip", as_attachment=True,
+                             download_name=f"Koreksi_Ujian_{exam_id[:8]}.zip", conditional=False)
+        # FileWrapper closes the anonymous spool on completion or disconnect.
+        # No generated archive is named or retained for a later request.
+        response.content_length = length
+    except BaseException:
+        package.close()
+        raise
+    response.cache_control.private = True
+    response.cache_control.no_store = True
+    return response
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/import", methods=["POST"])
+@subscription_write_required
+@teacher_or_admin_required
+@open_year_required("exam_id")
+def essay_review_import(exam_id):
+    from app.services import essay_exchange, ai_grading_suggestion
+    supabase = get_supabase()
+    class_id = request.form.get("class_id")
+    exam, _, selected, papers, error = _essay_exchange_scope(supabase, exam_id, class_id)
+    if error is not None:
+        return error
+    file = request.files.get("xlsx")
+    if not selected or not file:
+        return jsonify(error="Pilih kelas ujian dan file XLSX."), 400
+    raw = file.read(essay_exchange.MAX_UPLOAD + 1)
+    question = request.form.get("question")
+    indexes = (_essay_exchange_indexes(exam, question) if question
+               else range(int(exam.get("total_questions") or 0)))
+    if len(papers) * len(indexes) >= essay_exchange.MAX_ROWS:
+        return jsonify(error="Pilih kelas atau soal yang sesuai dengan paket."), 422
+    rows = _essay_exchange_rows(exam, papers, class_id, indexes, full=True)
+    rows.update(_essay_exchange_rows(exam, papers, class_id, essay_exchange.questions(exam)))
+    try:
+        accepted, issues = essay_exchange.read_import(raw, rows, g.user_id, exam=exam)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 422
+    signer = URLSafeTimedSerializer(current_app.secret_key, salt="essay-review-import")
+    expected = [g.user_id, exam_id, class_id, essay_exchange.fingerprint(raw),
+                essay_exchange.fingerprint(json.dumps(accepted, sort_keys=True).encode())]
+    if not request.form.get("confirm"):
+        return jsonify(valid=len(accepted), issue_count=len(issues), issues=issues[:25],
+                       confirm=signer.dumps(expected))
+    try:
+        confirmed = signer.loads(request.form["confirm"], max_age=900)
+    except BadData:
+        confirmed = None
+    if confirmed != expected:
+        return jsonify(error="Data jawaban atau file berubah. Periksa ulang impor."), 409
+    written = 0
+    for start in range(0, len(accepted), 200):
+        answer = supabase.table(ai_grading_suggestion.TABLE).upsert(
+            accepted[start:start + 200], on_conflict="attempt_id,question_index",
+            ignore_duplicates=True,
+        ).execute()
+        written += len(answer.data or [])
+    return jsonify(saved=written, existing=len(accepted) - written)
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/paper", methods=["POST"])
+@subscription_write_required
+@teacher_or_admin_required
+@open_year_required("exam_id")
+def essay_review_add_paper(exam_id):
+    supabase = get_supabase()
+    class_id = request.form.get("class_id")
+    student_id = request.form.get("student_id")
+    exam, _, selected, _, error = _essay_exchange_scope(supabase, exam_id, class_id)
+    if error is not None:
+        return error
+    if not selected or student_id not in selected.get("pupils", []):
+        return jsonify(error="Pilih murid yang terdaftar di kelas ujian."), 400
+    rows = (supabase.table("submissions").upsert({
+        "exam_id": exam_id, "student_id": student_id, "status": "submitted",
+        "submitted_at": datetime.now(timezone.utc).isoformat(),
+        "answers": {"_paper_submission": True}, "score": 0, "max_score": 100,
+        "is_published": False,
+    }, on_conflict="exam_id,student_id", ignore_duplicates=True).execute().data or [])
+    if not rows:
+        flash("Murid sudah memiliki percobaan untuk ujian ini.", "warning")
+    return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,
+                            question=request.form.get("question", ""), _anchor=("paper-" + rows[0]["id"]) if rows else None))
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/photos/<submission_id>/<int:page>")
+@teacher_or_admin_required
+def essay_review_photo_original(exam_id, submission_id, page):
+    from app.services import essay_exchange, paper_answer_images
+
+    supabase = get_supabase()
+    exam, _, selected, papers, error = _essay_exchange_scope(
+        supabase, exam_id, request.args.get("class_id"))
+    if error is not None:
+        return error
+    question = request.args.get("question")
+    indexes = _essay_exchange_indexes(exam, question)
+    sub = next((row for row in papers if row["id"] == submission_id), None)
+    if not selected or (question and len(indexes) != 1) or sub is None:
+        return jsonify(error="Foto tidak ditemukan / Photo not found."), 404
+    index = indexes[0] if question else paper_answer_images.PAPER_PACKET
+    photos = paper_answer_images.records(essay_exchange.mapping(sub.get("teacher_feedback")), index)
+    # A stale link must not open a different photo after a concurrent edit.
+    if page >= len(photos) or photos[page].get("path") != request.args.get("photo_ref"):
+        return jsonify(error="Foto tidak ditemukan / Photo not found."), 404
+    try:
+        raw, mime = paper_answer_images.original(supabase, exam_id, submission_id, index, photos[page])
+    except Exception:
+        current_app.logger.warning("Could not open a scoped paper answer photo")
+        return jsonify(error="Foto tidak dapat dibuka / Photo could not be opened."), 404
+    response = send_file(io.BytesIO(raw), mimetype=mime, conditional=False)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/photos", methods=["POST"])
+@subscription_write_required
+@teacher_or_admin_required
+@open_year_required("exam_id")
+def essay_review_photos(exam_id):
+    from app.services import essay_exchange, paper_answer_images
+
+    supabase = get_supabase()
+    class_id = request.form.get("class_id")
+    question = request.form.get("question")
+    exam, _, selected, papers, error = _essay_exchange_scope(supabase, exam_id, class_id)
+    if error is not None:
+        return error
+    indexes = _essay_exchange_indexes(exam, question)
+    sub = next((row for row in papers if row["id"] == request.form.get("submission_id")), None)
+    if not selected or (question and len(indexes) != 1) or sub is None:
+        return jsonify(error="Jawaban tidak tersedia untuk kelas ini."), 404
+    def back():
+        return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,
+                                question=question, _anchor="paper-" + sub["id"]))
+
+    def invalid(message, code=422):
+        if _wants_json():
+            return jsonify(error=message), code
+        flash(message, "error")
+        return back()
+
+    index = indexes[0] if question else paper_answer_images.PAPER_PACKET
+    prior = sub.get("teacher_feedback")
+    feedback = dict(essay_exchange.mapping(prior))
+    images = dict(essay_exchange.mapping(feedback.get("paper_images")))
+    previous = paper_answer_images.records(feedback, index)
+    files = [file for file in request.files.getlist("photos") if file.filename]
+    new = []
+    removed = []
+    action = request.form.get("photo_action", "upload")
+    if action == "clear":
+        if request.form.get("photo_scope_revision") != paper_answer_images.scope_revision(previous):
+            return jsonify(error="Daftar foto berubah. Muat ulang sebelum menghapus semua / Photo list changed. Reload before clearing all."), 409
+        images.pop(str(index), None)
+        removed = previous
+    elif action in ("save_transcript", "retry_ocr", "remove", "move_up", "move_down", "replace"):
+        ref = request.form.get("photo_ref")
+        position = next((i for i, photo in enumerate(previous) if photo.get("path") == ref and ref), None)
+        if position is None:
+            return jsonify(error="Foto tidak ditemukan / Photo not found."), 404
+        photo = previous[position]
+        if request.form.get("photo_revision") != paper_answer_images.revision(photo):
+            return jsonify(error="Transkripsi telah berubah. Muat ulang / Transcript changed. Reload and try again."), 409
+        if action == "remove":
+            removed = [photo]
+            images[str(index)] = [*previous[:position], *previous[position + 1:]]
+        elif action in ("move_up", "move_down"):
+            other = position + (-1 if action == "move_up" else 1)
+            if not 0 <= other < len(previous):
+                return invalid("Posisi foto tidak tersedia.")
+            ordered = list(previous)
+            ordered[position], ordered[other] = ordered[other], ordered[position]
+            images[str(index)] = ordered
+        elif action == "replace":
+            if len(files) != 1:
+                return invalid("Pilih satu foto pengganti.")
+            try:
+                new = paper_answer_images.store(
+                    supabase, exam, sub["id"], index, files, request.form.get("ocr_language", "subject"))
+            except ValueError as exc:
+                return invalid(str(exc))
+            images[str(index)] = [*previous[:position], new[0], *previous[position + 1:]]
+            removed = [photo]
+        elif action == "save_transcript":
+            transcript = request.form.get("transcript", "").strip()
+            if len(transcript) > paper_answer_images.MAX_TRANSCRIPT:
+                return jsonify(error="Transkripsi maksimal 12.000 karakter / Transcript exceeds 12,000 characters."), 422
+            updated = dict(photo, reviewed_transcript=transcript)
+            images[str(index)] = [*previous[:position], updated, *previous[position + 1:]]
+        else:
+            try:
+                updated = paper_answer_images.retry(
+                    supabase, exam, sub["id"], index, photo, request.form.get("ocr_language", "subject"))
+            except ValueError as exc:
+                return invalid(str(exc))
+            except Exception:
+                current_app.logger.warning("Could not retry OCR for a scoped paper answer photo")
+                return jsonify(error="OCR gagal / OCR could not be completed."), 422
+            images[str(index)] = [*previous[:position], updated, *previous[position + 1:]]
+    elif action == "upload":
+        if not files:
+            return invalid("Pilih foto dari galeri atau ambil foto dengan kamera sebelum menekan Unggah.")
+        if len(previous) + len(files) > paper_answer_images.MAX_IMAGES:
+            return invalid("Maksimal 6 halaman foto. Hapus satu halaman sebelum menambah.")
+        try:
+            new = paper_answer_images.store(
+                supabase, exam, sub["id"], index, files, request.form.get("ocr_language", "subject"))
+        except ValueError as exc:
+            return invalid(str(exc))
+        images[str(index)] = previous + new
+    else:
+        return jsonify(error="Aksi tidak didukung / Unsupported action."), 422
+    feedback["paper_images"] = images
+    update = (supabase.table("submissions").update({"teacher_feedback": feedback})
+              .eq("id", sub["id"]).eq("exam_id", exam_id).eq("status", sub["status"]))
+    update = (update.is_("teacher_feedback", "null") if prior is None
+              else update.eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
+    if not update.execute().data:
+        paper_answer_images.discard(supabase, new)
+        return jsonify(error="Jawaban berubah di tab lain. Muat ulang sebelum mencoba lagi."), 409
+    if removed:
+        paper_answer_images.discard(supabase, removed)
+    if action == "upload":
+        drafts = sum(photo.get("ocr_status") == "draft" and bool((photo.get("transcript") or "").strip())
+                     for photo in new)
+        if drafts == len(new):
+            flash("Foto tersimpan. Draf hasil baca siap ditinjau.", "success")
+        elif drafts:
+            flash(f"Foto tersimpan. Draf hasil baca tersedia untuk {drafts}/{len(new)} foto.", "success")
+        else:
+            flash("Foto tersimpan. Belum ada draf hasil baca; tinjau foto asli atau coba OCR ulang.", "warning")
+        if _wants_json():
+            response = jsonify(saved=len(new), total=len(previous) + len(new), ocr_drafts=drafts)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+    else:
+        flash("Lampiran jawaban diperbarui.", "success")
+    return back()
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/mark", methods=["POST"])
+@subscription_write_required
+@teacher_or_admin_required
+@open_year_required("exam_id")
+def essay_review_mark(exam_id):
+    import math
+    from app.services import essay_exchange, paper_answer_images
+    supabase = get_supabase()
+    class_id = request.form.get("class_id")
+    question = request.form.get("question")
+    exam, _, selected, papers, error = _essay_exchange_scope(supabase, exam_id, class_id)
+    if error is not None:
+        return error
+    indexes = _essay_exchange_indexes(exam, question)
+    target = request.form.get("submission_id")
+    index = next((i for i, row in enumerate(papers) if row["id"] == target), None)
+    autosave = request.form.get("autosave") == "1"
+    patches = request.form.getlist("photo_ink")
+    ink_only = autosave and bool(patches) and request.form.get("ink_only") == "1"
+    packet = not question and ink_only
+    if not selected or index is None or (not packet and (len(indexes) != 1 or not question)):
+        return jsonify(error="Jawaban tidak tersedia untuk kelas ini."), 404
+    sub = papers[index]
+    photo_index = paper_answer_images.PAPER_PACKET if packet else indexes[0]
+    key = str(photo_index)
+    is_written = (is_essay(essay_exchange.mapping(exam.get("question_types")).get(key))
+                  or essay_exchange.is_paper_submission(sub))
+    clear = request.form.get("decision_action") == "clear"
+    category = request.form.get("category", "")
+    remedial = request.form.get("remedial", "")
+    if not clear and (category not in essay_exchange.CATEGORIES | {""}
+                      or remedial not in essay_exchange.REMEDIAL | {""}):
+        return jsonify(error="Kategori atau keputusan remedial tidak valid."), 422
+    score = None
+    if is_written and not clear and not ink_only:
+        try:
+            score = float(request.form.get("score", ""))
+        except ValueError:
+            score = math.nan
+        if not 0 <= score <= 100:
+            return jsonify(error="Nilai final harus antara 0 dan 100 persen."), 422
+    prior = sub.get("teacher_feedback")
+    expected = request.form.get("revision")
+    if autosave and (clear or sub.get("is_published")):
+        return jsonify(error="Simpan otomatis hanya tersedia sebelum hasil diterbitkan."), 409
+    if (autosave or expected) and expected != essay_exchange.grading_revision(prior):
+        return jsonify(error="Koreksi berubah di tab lain. Periksa sebelum memuat ulang."), 409
+    feedback = dict(essay_exchange.mapping(prior))
+    scores = dict(essay_exchange.mapping(feedback.get("scores")))
+    comments = dict(essay_exchange.mapping(feedback.get("comments")))
+    decisions = dict(essay_exchange.mapping(feedback.get("grading_decisions")))
+    old = scores.get(key)
+    if clear:
+        if is_written:
+            scores.pop(key, None)
+        comments.pop(key, None)
+        decisions.pop(key, None)
+    elif not ink_only:
+        if is_written:
+            scores[key] = score
+        comments[key] = request.form.get("comment", "")[:4000]
+        decisions[key] = {"category": category, "remedial": remedial,
+                          "practice": request.form.get("practice", "")[:1000]}
+    feedback.update(scores=scores, comments=comments, grading_decisions=decisions)
+    if patches and not clear:
+        images = dict(essay_exchange.mapping(feedback.get("paper_images")))
+        try:
+            images[key] = paper_answer_images.apply_teacher_ink(
+                paper_answer_images.records(feedback, photo_index), patches)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 422
+        feedback["paper_images"] = images
+    changes = {"teacher_feedback": feedback}
+    if not ink_only:
+        final, objective = exam_scoring.rescore({**sub, "teacher_feedback": feedback},
+                                               parts=exam_scoring.exam_parts(exam))
+        published = sub.get("is_published") and not (is_written and clear)
+        changes.update(score=objective, final_score=final,
+                       status="published" if published else "graded", is_published=bool(published))
+    update = (supabase.table("submissions").update(changes)
+              .eq("id", sub["id"]).eq("exam_id", exam_id).eq("status", sub["status"]))
+    update = (update.is_("teacher_feedback", "null") if prior is None
+              else update.eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
+    if not update.execute().data:
+        return jsonify(error="Nilai telah berubah di tab lain. Muat ulang dan periksa kembali."), 409
+    if is_written and not ink_only and old != score:
+        try:
+            grading_assist.record_score_change(supabase, sub["id"], indexes[0], g.user_id, old, score)
+        except Exception:
+            logger.exception("Could not audit exam review mark")
+    if sub.get("student_id"):
+        cache_delete(f"dash:{sub['student_id']}")
+    if autosave:
+        return jsonify(saved=True, revision=essay_exchange.grading_revision(feedback))
+    next_paper = papers[min(index + 1, len(papers) - 1)]
+    flash("Keputusan koreksi dihapus." if clear else "Keputusan koreksi tersimpan.", "success")
+    return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id,
+                            question=question, _anchor="paper-" + next_paper["id"]))
+
+
+@teacher_bp.route("/exams/<exam_id>/essay-review/publish", methods=["POST"])
+@subscription_write_required
+@teacher_or_admin_required
+@open_year_required("exam_id")
+def essay_review_publish(exam_id):
+    from app.services import essay_exchange
+    supabase = get_supabase()
+    class_id = request.form.get("class_id")
+    exam, _, selected, papers, error = _essay_exchange_scope(supabase, exam_id, class_id)
+    if error is not None:
+        return error
+    target = request.form.get("submission_id")
+    ready = [row for row in papers if not row.get("is_published")
+             and (target == "all" or target == row["id"])
+             and essay_exchange.ready_to_publish(exam, row)]
+    if not selected or not ready or not exam.get("total_questions"):
+        flash("Belum ada nilai lengkap untuk dipublikasikan.", "warning")
+        return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id))
+    parts = exam_scoring.exam_parts(exam)
+    published = 0
+    for row in ready:
+        final, objective = exam_scoring.rescore(row, parts=parts)
+        prior = row.get("teacher_feedback")
+        update = (supabase.table("submissions")
+                  .update({"is_published": True, "status": "published",
+                           "final_score": final, "score": objective})
+                  .eq("id", row["id"]).eq("exam_id", exam_id)
+                  .eq("status", row["status"])
+                  .eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
+        result = update.execute()
+        if result.data:
+            published += 1
+            cache_delete(f"dash:{row['student_id']}")
+    _invalidate_teacher_dashboard()
+    flash(f"{published} hasil dipublikasikan.", "success")
+    if published != len(ready):
+        flash("Sebagian nilai berubah saat diterbitkan. Tinjau kembali hasil yang belum terbit.", "warning")
+    return redirect(url_for("teacher.essay_review", exam_id=exam_id, class_id=class_id))
+
 @teacher_bp.route("/grade-question/<exam_id>/<int:question_index>")
 @teacher_or_admin_required
 def grade_question(exam_id, question_index):
@@ -4014,7 +5060,7 @@ def grade_question(exam_id, question_index):
     # did not, so any teacher could read any exam's key just by typing the URL.
     exam, err = _guard_exam(
         supabase, exam_id, as_json=_wants_json(),
-        columns="id,teacher_id,school_id,title,total_questions,question_types,answer_key")
+        columns="id,teacher_id,school_id,title,total_questions,question_types,answer_key,question_weights")
     if err:
         return err
     for f in ("question_types", "answer_key"):
@@ -4022,7 +5068,12 @@ def grade_question(exam_id, question_index):
         if isinstance(v, str):
             try: exam[f] = json.loads(v)
             except: exam[f] = {}
-    return render_template("teacher/grade_question.html", exam=exam, exam_id=exam_id)
+    total_questions = int(exam.get("total_questions") or 0)
+    question_types = exam.get("question_types") or {}
+    objective_questions = [is_objective(question_types.get(str(i))) for i in range(total_questions)]
+    return render_template("teacher/grade_question.html", exam=exam, exam_id=exam_id,
+                           objective_questions=objective_questions,
+                           question_index=min(question_index, max(0, total_questions - 1)))
 
 
 def _review_flags_for(supabase, submission_ids):
@@ -4103,11 +5154,18 @@ def grade_question_api(exam_id, question_index):
 
         if isinstance(ans_data, dict):
             answer_val = ans_data.get("answer", "")
-            if ans_data.get("pages"):
-                has_canvas = True
+            pages = ans_data.get("pages")
+            has_canvas = bool(ans_data.get("text_boxes") or ans_data.get("boxes"))
+            if isinstance(pages, dict):
+                has_canvas = has_canvas or any(
+                    isinstance(page, dict) and (page.get("canvas") or page.get("textBoxes"))
+                    for page in pages.values()
+                )
             if ans_data.get("text"):
                 essay_text = ans_data["text"]
-            feedback["score"] = ans_data.get("ai_score") or ans_data.get("score")
+            feedback["score"] = ans_data.get("ai_score")
+            if feedback["score"] is None:
+                feedback["score"] = ans_data.get("score")
             feedback["feedback"] = ans_data.get("feedback") or ans_data.get("ai_feedback")
         elif isinstance(ans_data, str):
             answer_val = ans_data
@@ -4185,7 +5243,7 @@ def grade_question_save(exam_id, question_index):
     if "answer" in data:
         current["answer"] = data["answer"]
     if "essay_score" in data:
-        current["ai_score"] = float(data["essay_score"]) if data.get("essay_score") else None
+        current["ai_score"] = float(data["essay_score"]) if data["essay_score"] not in (None, "") else None
     if "essay_feedback" in data:
         current["feedback"] = data["essay_feedback"]
 
@@ -4497,7 +5555,9 @@ def grade_detail(submission_id):
         # nothing here writes a mark.
         from app.services import ai_grading_suggestion as ai_suggestions
         saved_suggestions = ai_suggestions.for_submission(supabase, submission_id)
+        from app.services.essay_exchange import grading_revision
         return render_template("teacher/grade_detail.html", submission=sub, exam=exam,
+                               grading_revision=grading_revision(sub.get("teacher_feedback")),
                                exam_id=sub["exam_id"], student=student,
                                violation_events=violation_events,
                                ai_suggestions=saved_suggestions,
@@ -4603,10 +5663,32 @@ def override_score(submission_id):
             feedback = json.loads(feedback_raw)
         except json.JSONDecodeError:
             feedback = {}
+    from app.services.essay_exchange import grading_revision, mapping, preserve_teacher_metadata
+
+    revision = data.get("revision") if request.is_json else None
+    prior = sub.get("teacher_feedback")
+    if revision is not None and revision != grading_revision(prior):
+        return jsonify(error="Koreksi berubah. Salin perubahan Anda sebelum memuat ulang."), 409
+
+    feedback = preserve_teacher_metadata(sub, feedback)
     # Accepted, not trusted. Both screens that post here derive the final from the
     # per-question marks alone (see `_mark_of`); it is written only when the exam
     # cannot be read, which is the one case where nothing better is available.
     posted_final = float(posted) if posted is not None and posted != '' else None
+    update_data = {
+        "status": "graded",
+        "teacher_feedback": feedback,
+    }
+    # If teacher provides penalty override, update it
+    if penalty_override is not None and penalty_override != '':
+        update_data["penalty"] = round(float(penalty_override), 2)
+    update = supabase.table("submissions").update(update_data).eq("id", submission_id)
+    if revision is not None:
+        update = (update.is_("teacher_feedback", "null") if prior is None
+                  else update.eq("teacher_feedback", json.dumps(mapping(prior))))
+    result = update.execute()
+    if revision is not None and not result.data:
+        return jsonify(error="Koreksi berubah. Salin perubahan Anda sebelum memuat ulang."), 409
     # Each per-question mark this edit moves is recorded, with both ends. The
     # previous feedback is the guarded row's — read before the update overwrites it,
     # because after the write the old marks exist only here.
@@ -4620,14 +5702,6 @@ def override_score(submission_id):
                 supabase, submission_id, qi, g.user_id, prior_scores.get(qi), new_val)
     except Exception:
         logger.exception("could not audit the score change for %s", submission_id)
-    update_data = {
-        "status": "graded",
-        "teacher_feedback": feedback,
-    }
-    # If teacher provides penalty override, update it
-    if penalty_override is not None and penalty_override != '':
-        update_data["penalty"] = round(float(penalty_override), 2)
-    supabase.table("submissions").update(update_data).eq("id", submission_id).execute()
     # Recalculate after grading
     try:
         sub_updated = supabase.table("submissions").select("exam_id").eq("id", submission_id).single().execute().data
@@ -4662,7 +5736,8 @@ def override_score(submission_id):
                 {"final_score": final_score_val, "score": objective}
             ).eq("id", submission_id).execute()
     if request.is_json:
-        return jsonify({"success": True, "final_score": final_score_val})
+        return jsonify({"success": True, "final_score": final_score_val,
+                        "revision": grading_revision(feedback)})
     return redirect(request.referrer or "/teacher/results")
 
 
@@ -5033,9 +6108,8 @@ def export_xlsx():
     exam, err = _guard_exam(supabase, exam_id, columns="*", access=ACCESS_READ)
     if err:
         return err
-    subs = supabase.table("submissions").select("*, profiles(full_name)").eq("exam_id", exam_id).execute().data or []
-    for s in subs:
-        s["student_name"] = (s.pop("profiles", None) or {}).get("full_name", s.get("student_id", "")[:12])
+    subs = supabase.table("submissions").select("*, profiles(full_name,class_id)").eq("exam_id", exam_id).execute().data or []
+    subs = result_order.arrange(supabase, subs, exam.get("school_id"))
     buf = export_to_xlsx(subs, exam)
     return send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                      as_attachment=True, download_name=f"nilai_{exam_id[:8]}.xlsx")
@@ -5049,9 +6123,8 @@ def export_pdf():
     exam, err = _guard_exam(supabase, exam_id, columns="*", access=ACCESS_READ)
     if err:
         return err
-    subs = supabase.table("submissions").select("*, profiles(full_name)").eq("exam_id", exam_id).execute().data or []
-    for s in subs:
-        s["student_name"] = (s.pop("profiles", None) or {}).get("full_name", s.get("student_id", "")[:12])
+    subs = supabase.table("submissions").select("*, profiles(full_name,class_id)").eq("exam_id", exam_id).execute().data or []
+    subs = result_order.arrange(supabase, subs, exam.get("school_id"))
     buf = export_to_pdf(subs, exam.get("title", "Hasil"), exam)
     return send_file(buf, mimetype="application/pdf", as_attachment=True,
                      download_name=f"nilai_{exam_id[:8]}.pdf")
@@ -5954,6 +7027,8 @@ def ai_suggestion_apply(suggestion_id):
     _gb, err = _guard_submission(supabase, row["attempt_id"], as_json=True)
     if err:
         return err
+    if row.get("model") == "objective-feedback" and row.get("provider") == "xlsx":
+        return jsonify({"error": "Nilai soal objektif dihitung oleh ScanGrade."}), 409
     if row.get("status") != "done" or row.get("skor_saran") is None:
         return jsonify({"error": "Saran AI belum selesai"}), 409
 
@@ -6406,65 +7481,27 @@ def exam_check_pdf(exam_id):
 @require_school_access("exams", "exam_id")
 @open_year_required("exam_id")
 def exam_reprocess_pdf(exam_id):
-    """Reprocess PDF for existing exam: regenerate local page images."""
-    from app.services.pdf_service import upload_pdf
-
+    """Rebuild page images from this exam's saved source."""
     supabase = get_supabase()
-    exam = supabase.table("exams").select("pdf_url,pdf_page_urls,title").eq("id", exam_id).single().execute().data
-    if not exam:
-        return jsonify({"error": "not found"}), 404
-
-    # Strategy 1: the PDF this exam actually stored → regenerate from that.
-    # Resolved from `pdf_url` rather than rebuilt as `<exam_id>/exam.pdf`: a paper
-    # rendered into a generation directory (see pdf_service.generation_dir) lives
-    # one level deeper, and the fixed path reported "No PDF source found" for
-    # every paper whose PDF had been replaced.
+    exam, err = _guard_exam(supabase, exam_id,
+                            columns="id,teacher_id,school_id,pdf_url")
+    if err:
+        return err
     local_pdf = pdf_service.local_path_for_url(exam.get("pdf_url"))
-    if local_pdf:
-        try:
-            with open(local_pdf, "rb") as f:
-                raw = f.read()
-            if raw[:4] == b'%PDF':
-                class _MF:
-                    def __init__(self, d, n): self._d = d; self.filename = n
-                    def read(self): return self._d
-                result = upload_pdf(_MF(raw, "exam.pdf"), exam_id)
-                supabase.table("exams").update({
-                    "pdf_url": result["pdf_path"],
-                    "pdf_page_urls": result["page_urls"],
-                }).eq("id", exam_id).execute()
-                return jsonify({"success": True, "source": "local_pdf", "pages": result["total_pages"]})
-        except Exception as e:
-            current_app.logger.warning("Reprocess from local PDF failed: %s", e)
-
-    # Strategy 2: look for temp files in uploads/exams
-    upload_dir = os.path.join(current_app.root_path, "static", "uploads", "exams")
-    if os.path.isdir(upload_dir):
-        temp_files = sorted(
-            [os.path.join(upload_dir, f) for f in os.listdir(upload_dir)
-             if f.startswith("temp_") and f.endswith(".pdf")],
-            key=os.path.getmtime, reverse=True
-        )
-        for fp in temp_files:
-            try:
-                with open(fp, "rb") as f:
-                    raw = f.read()
-                if raw[:4] != b'%PDF':
-                    continue
-                class _MF:
-                    def __init__(self, d, n): self._d = d; self.filename = n
-                    def read(self): return self._d
-                result = upload_pdf(_MF(raw, "exam.pdf"), exam_id)
-                supabase.table("exams").update({
-                    "pdf_url": result["pdf_path"],
-                    "pdf_page_urls": result["page_urls"],
-                }).eq("id", exam_id).execute()
-                return jsonify({"success": True, "source": "temp_file", "file": os.path.basename(fp), "pages": result["total_pages"]})
-            except Exception as e:
-                current_app.logger.warning("Reprocess from temp file failed: %s", e)
-                continue
-
-    return jsonify({"error": "No PDF source found (no local PDF, no temp files)"}), 404
+    if not local_pdf:
+        return jsonify({"error": "PDF sumber untuk ujian ini tidak ditemukan."}), 404
+    try:
+        with open(local_pdf, "rb") as file:
+            result = pdf_service.upload_pdf(FileStorage(file, filename="exam.pdf"), exam_id)
+        changed = supabase.table("exams").update({
+            "pdf_url": result["pdf_path"], "pdf_page_urls": result["page_urls"],
+        }).eq("id", exam_id).eq("pdf_url", exam["pdf_url"]).execute()
+        if not changed.data:
+            return jsonify({"error": "PDF ujian sudah berubah. Muat ulang pratinjau."}), 409
+    except Exception:
+        current_app.logger.exception("Could not rebuild exam PDF %s", exam_id)
+        return jsonify({"error": "Pratinjau PDF gagal dibuat. Coba lagi."}), 503
+    return jsonify({"success": True, "source": "local_pdf", "pages": result["total_pages"]})
 
 
 @teacher_bp.route("/exams/<exam_id>/sessions")
@@ -6691,8 +7728,12 @@ def cheat_analysis(exam_id):
 def accreditation_report(exam_id):
     """Generate school accreditation report as PDF."""
     supabase = get_supabase()
-    exam = supabase.table("exams").select("title,subject,teacher_id,total_questions,passing_score").eq("id", exam_id).single().execute().data or {}
-    subs = supabase.table("submissions").select("score,final_score,status,student_id,profiles(full_name)").eq("exam_id", exam_id).in_("status", ["graded", "published"]).execute().data or []
+    exam, err = _guard_exam(supabase, exam_id,
+                            columns="id,title,subject,teacher_id,school_id,total_questions,passing_score",
+                            access=ACCESS_READ)
+    if err:
+        return err
+    subs = supabase.table("submissions").select("id,score,final_score,status,student_id,profiles(full_name,class_id)").eq("exam_id", exam_id).in_("status", ["graded", "published"]).execute().data or []
 
     from app.services.export_service import _wrap_text
     from reportlab.lib.pagesizes import A4
@@ -6712,7 +7753,7 @@ def accreditation_report(exam_id):
     story.append(Spacer(1, 12))
 
     # Stats
-    scores = [float(s.get("final_score") or s.get("score") or 0) for s in subs]
+    scores = [_final_score(s) for s in subs]
     avg = sum(scores) / len(scores) if scores else 0
     passed = sum(1 for s in scores if s >= (exam.get("passing_score", 70)))
     story.append(Paragraph(f"Jumlah Siswa: {len(subs)}", styles["Normal"]))
@@ -6744,23 +7785,24 @@ def accreditation_report(exam_id):
     story.append(t)
     story.append(Spacer(1, 20))
 
+    subs = result_order.arrange(supabase, subs, exam.get("school_id"))
+
     # Student list
     story.append(Paragraph("Daftar Nilai Siswa:", styles["Heading3"]))
-    student_data = [["No", "Nama", "Nilai", "Status"]]
+    student_data = [["No", "Kelas", "Nama", "Nilai", "Status"]]
     for i, s in enumerate(subs, 1):
-        profile = s.get("profiles") or {}
-        name = profile.get("full_name", s["student_id"][:12])
-        score = float(s.get("final_score") or s.get("score") or 0)
+        name = s["student_name"] or s["student_id"][:12]
+        score = _final_score(s)
         passed_txt = "Lulus" if score >= (exam.get("passing_score", 70)) else "Remedial"
-        student_data.append([str(i), name, f"{score:.0f}", passed_txt])
+        student_data.append([str(i), s["class_name"] or "-", name, f"{score:.0f}", passed_txt])
 
-    t2 = Table(student_data, colWidths=[30, 200, 60, 80])
+    t2 = Table(student_data, colWidths=[30, 65, 200, 60, 80], repeatRows=1)
     t2.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#3b82f6")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTSIZE", (0, 0), (-1, -1), 9),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-        ("ALIGN", (2, 0), (3, -1), "CENTER"),
+        ("ALIGN", (3, 0), (4, -1), "CENTER"),
     ]))
     story.append(t2)
     story.append(Spacer(1, 12))
@@ -6951,6 +7993,8 @@ def invigilation_duties():
     # lists because one is a sitting of a class and the other is a slot in a room.
     matrix_duties = invigilation_matrix.duties_for_teacher(supabase, school_id,
                                                            g.user_id)
+    today_wib = datetime.now(attempt_timeline.WIB).date().isoformat()
+    matrix_duties.sort(key=lambda duty: str(duty.get("exam_date") or "") < today_wib)
     # The pupil's recovery code, for the sittings this teacher holds — so an
     # invigilator asked to let a locked pupil back in has the number to compare
     # against rather than reading it off the pupil's screen. Read-only.
@@ -6962,6 +8006,7 @@ def invigilation_duties():
     return render_template("teacher/invigilation.html",
                            tasks=board["tasks"],
                            matrix_duties=matrix_duties,
+                           today_wib=today_wib,
                            requests=board["pending_requests"],
                            codes=codes,
                            timelines=timelines)

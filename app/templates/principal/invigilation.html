@@ -15,6 +15,9 @@
 {% block page_title %}{{ 'Jadwal Pengawasan' if lang == 'id' else 'Invigilation' }}{% endblock %}
 {% block content %}
 <div class="space-y-6">
+    {% if role == 'admin_sekolah' %}
+    {% include "shared/_admin_invigilation_tabs.html" %}
+    {% endif %}
 
     <div class="rounded-2xl bg-sky-50 border border-sky-200 p-3 flex items-start gap-3">
         <i class="fas fa-clipboard-check text-sky-600 mt-0.5"></i>
@@ -264,7 +267,7 @@
                             <ol class="space-y-0.5">
                                 {% for ev in tl.entries %}
                                 <li class="text-xs text-surface-600">
-                                    <span class="font-mono text-surface-400">{{ ev.at }}</span>
+                                    <span class="font-mono text-surface-400">{{ ev.at }}{% if ev.at != '?' %} WIB{% endif %}</span>
                                     <span class="text-surface-700">{{ ev.label }}</span>
                                     {% if ev.detail %}<span class="text-surface-400">({{ ev.detail }})</span>{% endif %}
                                 </li>

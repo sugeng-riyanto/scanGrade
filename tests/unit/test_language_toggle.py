@@ -426,10 +426,14 @@ def test_the_button_label_offers_the_other_language():
 # would just assert the whole app is translated, which it is not yet — that
 # failure would be noise, and noise is how a guard gets switched off.
 TRANSLATED = [
+    "teacher/answer_keys.html",
+    "teacher/answer_key_workbook_preview.html",
+    "teacher/essay_review.html",
     # Every role's landing page. These are the cards a user sees first and the
     # ones reported as "content di dalam cards belum eng/id": a card body here is
     # an Alpine binding, so the text-node-only sweep never looked at it.
     "student/dashboard.html",
+    "student/class_subjects.html",
     # The student's own results page. It used to pin itself to Indonesian —
     # `content_lang = 'id'` above `{% extends %}` — because its copy had no English
     # half; it has one now, so the pin is gone and the page switches like the
@@ -460,6 +464,13 @@ TRANSLATED = [
     # a page that answers the toggle has to say so here as well as bind the pairs:
     # the guard below reads this list, and the coverage floor reads the template.
     "super_admin/scanmeet_schools.html",
+    "scanmeet/attendance.html",
+    "scanmeet/archives.html",
+    "scanmeet/broadcast_guide.html",
+    "scanmeet/offers.html",
+    "scanmeet/room.html",
+    "scanmeet/rooms.html",
+    "scanmeet/whiteboard_result.html",
     # The filed report: every word on it is a pair, including the band names, the
     # descriptors and the findings, which arrive from the service as `(id, en)`.
     # It belongs here for the same reason the dashboard does — a school that reads
@@ -1044,7 +1055,8 @@ def test_the_translated_list_only_grows_with_intent():
     # 63: `super_admin/scanmeet_schools.html`, the per-NPSN ScanMeet licence page.
     # It arrived in Indonesian only; its copy is pairs now (18 of them, 0
     # leftovers), which is what this bump turns the sweep on for.
-    assert len(TRANSLATED) == 63, (
+    # 70: the ScanMeet schedule and waiting room are bilingual from their first release.
+    assert len(TRANSLATED) == 74, (
         f"{len(TRANSLATED)} pages are on the translated list. Bump this number when "
         f"you translate another one — and if you *removed* a page, put it back, "
         f"because dropping it turns the sweep off for that page: {TRANSLATED}")
@@ -1190,7 +1202,7 @@ def test_the_language_control_is_reachable_while_the_paper_is_open():
     needs it. The exam carries its own control in all three places."""
     buttons = len(re.findall(r"""@click="setLang\(lang === 'id' \? 'en' : 'id'\)""", _exam()))
 
-    assert buttons >= 3, (
+    assert buttons >= 2, (
         f"the exam has {buttons} language control(s); it needs one in the exam bar, "
-        "one in the fullscreen overlay and one in the agreement modal, because each "
-        "of the latter two covers the bar")
+        "and one in the agreement modal, because it "
+        "covers the bar")
