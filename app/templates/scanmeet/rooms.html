@@ -72,6 +72,8 @@
           {% if join_error %}<p class="smh-error" role="alert" id="scanmeet-join-error" x-text="t('Gunakan tautan dari ScanGrade ini atau kode rapat lengkap.','Use a link from this ScanGrade site or the full meeting code.')"></p>{% endif %}
           <button type="submit" class="smh-button {% if featured.room or can_create %}smh-secondary{% else %}smh-primary{% endif %}"><span x-text="t('Buka undangan','Open invitation')"></span>{{ icon('arrow') }}</button>
         </form>
+        <a class="inline-flex min-h-[44px] items-center text-primary-700 underline" href="{{ url_for('scanmeet.guide') }}"
+           x-text="t('Panduan bergambar','Illustrated guide')"></a>
       </section>
       {% if can_create %}
       <details class="smh-panel smh-create" id="scanmeet-create">
@@ -170,7 +172,14 @@
     {% endif %}
   </div>
   <nav class="smh-utilities" aria-label="ScanMeet">
-    <a href="{{ url_for('scanmeet.offers') }}" x-text="t('Paket ScanMeet','ScanMeet plans')"></a>
+    <a href="{{ url_for('scanmeet.broadcast_guide') }}" x-text="t('Panduan siaran','Broadcast guide')"></a>
+    {% if archives_on %}
+    <a href="{{ url_for('scanmeet.archives.index') }}">
+      <span x-text="t('Arsip rapat','Meeting archives')">Arsip rapat</span>
+      {% if archive_notice %}<span data-sm-retention-badge class="text-sm font-bold text-amber-700"
+        x-text="t('Unduh sebelum dihapus','Download before deletion')"></span>{% endif %}
+    </a>
+    {% endif %}
     {% if attendance_on %}<a href="{{ url_for('scanmeet_attendance.index') }}" x-text="t('Riwayat kehadiran','Attendance history')"></a>{% endif %}
   </nav>
 </div>

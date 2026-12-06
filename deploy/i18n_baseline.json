@@ -1050,6 +1050,18 @@
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
+    },
+    "scanmeet/unavailable.html": {
+      "pairs": 4,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/guide.html": {
+      "pairs": 52,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
     }
   }
 }

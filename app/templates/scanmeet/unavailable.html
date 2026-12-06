@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}ScanMeet · ScanGrade{% endblock %}
+{% block page_title %}ScanMeet{% endblock %}
+{% block content %}
+<section class="card p-6 md:p-10 space-y-4" aria-labelledby="scanmeet-unavailable-title" data-scanmeet-unavailable>
+  <p class="text-sm font-bold text-primary-700"><i class="fas fa-video" aria-hidden="true"></i> ScanMeet</p>
+  <h1 id="scanmeet-unavailable-title" class="text-3xl font-extrabold text-surface-900"
+      x-text="t('Ruang rapat belum tersedia','Meeting rooms are not available yet')"></h1>
+  {% if reason == 'school' %}
+  <p class="text-surface-600" x-text="t('Akses rapat belum aktif untuk akun atau sekolah Anda. Hubungi admin sekolah jika ini tidak sesuai.','Meeting access is not active for your account or school. Contact your school administrator if this is unexpected.')"></p>
+  {% else %}
+  <p class="text-surface-600" x-text="t('ScanMeet belum tersedia untuk digunakan. Coba kembali nanti.','ScanMeet is not available for use yet. Please check again later.')"></p>
+  {% endif %}
+  <a href="{{ url_for('scanmeet.guide') }}" class="btn btn-secondary min-h-[44px]"
+     x-text="t('Panduan bergambar','Illustrated guide')"></a>
+</section>
+{% endblock %}

@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}ScanMeet · Panduan · Guide{% endblock %}
+{% block page_title %}ScanMeet{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ asset_v('css/scanmeet-guide.css') }}">
+{% endblock %}
+{% block content %}
+{% set teacher = audience|default('viewer') == 'teacher' %}
+<article class="smg-guide" data-scanmeet-practical-guide>
+  <header class="smg-panel smg-header">
+    <a class="smg-action" href="{{ url_for('scanmeet.home') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')"></a>
+    <p class="smg-kicker">ScanMeet</p>
+    <h1 x-text="t('Panduan masuk dan memakai ScanMeet','How to join and use ScanMeet')"></h1>
+    <p x-text="t('Ikuti langkah sesuai perangkat. Untuk bergabung, siapkan akun ScanGrade dan tautan atau kode dari penyelenggara.','Follow the steps for your device. To join, have your ScanGrade account and the organizer’s link or code ready.')"></p>
+    <nav class="smg-nav" :aria-label="t('Bagian panduan','Guide sections')">
+      <a class="smg-action" href="#smg-join" x-text="t('1. Masuk rapat','1. Join a meeting')"></a>
+      <a class="smg-action" href="#smg-devices" x-text="t('2. Kamera dan mikrofon','2. Camera and microphone')"></a>
+      {% if teacher %}
+      <a class="smg-action" href="#smg-schedule" x-text="t('3. Jadwalkan rapat','3. Schedule a meeting')"></a>
+      <a class="smg-action" href="#smg-share" x-text="t('4. Bagikan layar','4. Share your screen')"></a>
+      {% endif %}
+      <a class="smg-action" href="#izin-perangkat" x-text="t('Perbaiki izin browser','Fix browser permissions')"></a>
+    </nav>
+    <p class="smg-note" x-text="t('Gambar diambil dari antarmuka ScanMeet dengan akun dan materi contoh, bukan rapat produksi. Pengambilan gambar: Chromium 158 di Linux; tampilan HP memakai emulasi ukuran layar 390 piksel, bukan HP fisik.','Images come from the ScanMeet interface using sample accounts and material, not a production meeting. Captured with Chromium 158 on Linux; phone views use a 390-pixel emulated viewport, not a physical phone.')"></p>
+  </header>
+
+  <section class="smg-panel" id="smg-join" aria-labelledby="smg-join-title">
+    <h2 id="smg-join-title" x-text="t('1. Buka undangan dan tunggu host','1. Open the invitation and wait for the host')"></h2>
+    <ol class="smg-steps">
+      <li x-text="t('Di HP, buka tautan dari penyelenggara lewat browser. Di komputer, klik tautan atau buka ScanMeet, pilih Gabung dengan undangan, lalu tempel tautan atau kode rapat. Masuk dengan akun yang diundang.','On a phone, open the organizer’s link in your browser. On a computer, click the link or open ScanMeet, choose Join with an invitation, then paste the link or meeting code. Sign in with the invited account.')"></li>
+      <li x-text="t('Di ruang privat, pilih Minta masuk. Jika muncul Menunggu persetujuan host, tunggu dan gunakan Cek status. Tautan atau kode tidak menggantikan izin masuk.','In a private room, choose Ask to join. If you see Waiting for host approval, wait and use Check status. The link or code does not replace admission.')"></li>
+      <li x-text="t('Setelah disetujui dan rapat siap, ketuk Masuk rapat. Kamera dan mikrofon mulai dalam keadaan mati.','Once admitted and the meeting is ready, select Join meeting. The camera and microphone start off.')"></li>
+    </ol>
+    <div class="smg-gallery">
+      <figure>
+        <img src="{{ asset_v('img/scanmeet-guide/lobby.webp') }}" width="450" height="110" loading="lazy" decoding="async" alt="" :alt="t('Tombol Minta masuk pada ruang privat ScanMeet','Ask to join button in a private ScanMeet room')">
+        <figcaption x-text="t('Komputer: tekan Minta masuk sekali.','Desktop: select Ask to join once.')"></figcaption>
+      </figure>
+      <figure>
+        <img src="{{ asset_v('img/scanmeet-guide/waiting.webp') }}" width="450" height="146" loading="lazy" decoding="async" alt="" :alt="t('Status Menunggu persetujuan host dan tautan Cek status','Waiting for host approval with a Check status link')">
+        <figcaption x-text="t('Komputer: Cek status setelah host memberi izin.','Desktop: use Check status after the host admits you.')"></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="smg-panel" id="smg-devices" aria-labelledby="smg-devices-title">
+    <h2 id="smg-devices-title" x-text="t('2. Pilih kapan mikrofon dan kamera menyala','2. Choose when to turn on the microphone and camera')"></h2>
+    <ol class="smg-steps">
+      <li x-text="t('Sebelum masuk, buka Cek perangkat jika tersedia. Pilih Tes kamera atau Tes mikrofon, beri izin jika diminta, lalu Hentikan tes. Tes ini tidak mengirim audio atau video ke peserta lain.','Before joining, open Device check if available. Select Test camera or Test microphone, allow access if prompted, then select Stop test. This test does not send audio or video to anyone.')"></li>
+      <li x-text="t('Saat rapat, gunakan tombol Mikrofon dan Kamera. Ketuk lagi untuk mematikan perangkat terkait. Matikan mikrofon bila tidak sedang berbicara.','During the meeting, use the Microphone and Camera buttons. Select either again to turn it off. Mute your microphone when you are not speaking.')"></li>
+      <li x-text="t('Buka Perangkat & alat rapat untuk memilih kualitas kamera atau Hemat data: audio saja. Matikan mode audio saja sebelum mengaktifkan kamera atau berbagi layar.','Open Devices & meeting tools to choose camera quality or Save data: audio only. Turn off audio-only mode before enabling the camera or sharing a screen.')"></li>
+      <li x-text="t('Jika peserta lain tidak terdengar, periksa keluaran suara perangkat. Pilih Putar audio jika tombol itu muncul. Gunakan Keluar sendiri untuk meninggalkan rapat tanpa menutupnya bagi orang lain.','If you cannot hear others, check your device’s sound output. Select Enable audio if that button appears. Choose Leave for me to leave without ending the meeting for others.')"></li>
+    </ol>
+    <figure class="smg-device-check">
+      <img src="{{ asset_v('img/scanmeet-guide/device-check.webp') }}" width="358" height="243" loading="lazy" decoding="async" alt="" :alt="t('Panel Cek perangkat dengan Tes kamera, Tes mikrofon dan Hentikan tes','Device check panel with Test camera, Test microphone and Stop test')">
+      <figcaption x-text="t('Emulasi HP: tes perangkat sebelum masuk.','Phone emulation: test your device before joining.')"></figcaption>
+    </figure>
+    <div class="smg-gallery smg-phones">
+      <figure>
+        <img src="{{ asset_v('img/scanmeet-guide/phone-controls.webp') }}" width="336" height="60" loading="lazy" decoding="async" alt="" :alt="t('Tombol Mikrofon, Kamera dan Keluar sendiri pada tampilan HP','Phone layout with Microphone, Camera and Leave for me controls')">
+        <figcaption x-text="t('Emulasi HP: tombol utama setelah masuk.','Phone emulation: main controls after joining.')"></figcaption>
+      </figure>
+      <figure>
+        <img src="{{ asset_v('img/scanmeet-guide/phone-settings.webp') }}" width="336" height="215" loading="lazy" decoding="async" alt="" :alt="t('Panel Perangkat dan alat rapat menampilkan mode audio saja serta kualitas kamera','Devices and meeting tools panel shows audio-only mode and camera quality')">
+        <figcaption x-text="t('Emulasi HP: panel perangkat dan kualitas kamera.','Phone emulation: device controls and camera quality.')"></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  {% if teacher %}
+  <section class="smg-panel" id="smg-schedule" aria-labelledby="smg-schedule-title">
+    <h2 id="smg-schedule-title" x-text="t('3. Guru: jadwalkan dan kirim undangan','3. Teachers: schedule and send invitations')"></h2>
+    <ol class="smg-steps">
+      <li x-text="t('Di beranda ScanMeet, buka Jadwalkan rapat. Jika menu ini tidak tersedia, periksa peran dan izin Anda di sekolah.','From the ScanMeet hub, open Schedule a meeting. If it is unavailable, check your school role and permissions.')"></li>
+      <li x-text="t('Isi judul, waktu mulai dalam WIB, serta jenis rapat dan kelas bila diminta. Pilih Simpan jadwal.','Enter a title, the start time in WIB, the meeting type and class if requested. Choose Save meeting.')"></li>
+      <li x-text="t('Di daftar jadwal, buka undangan rapat. Bagikan tautan atau kode privat hanya kepada peserta yang dituju. Persetujuan masuk tetap berlaku.','Open the meeting invitation from the schedule. Share the private link or code only with intended attendees. Admission still applies.')"></li>
+    </ol>
+    <figure class="smg-wide">
+      <img src="{{ asset_v('img/scanmeet-guide/desktop-schedule.webp') }}" width="432" height="391" loading="lazy" decoding="async" alt="" :alt="t('Formulir Jadwalkan rapat, termasuk kolom waktu mulai dalam WIB','Schedule a meeting form with a start time in WIB')">
+      <figcaption x-text="t('Komputer: formulir jadwal dari akun guru contoh.','Desktop: schedule form from a sample teacher account.')"></figcaption>
+    </figure>
+  </section>
+  <section class="smg-panel" id="smg-share" aria-labelledby="smg-share-title">
+    <h2 id="smg-share-title" x-text="t('4. Host atau co-host: bagikan materi, lalu hentikan','4. Host or co-host: share your material, then stop sharing')"></h2>
+    <ol class="smg-steps">
+      <li x-text="t('Siapkan tab materi terpisah di komputer. Setelah masuk, pilih Bagikan. Jika browser menawarkan pilihan, pilih tab atau jendela materi saja agar notifikasi dan data privat tidak terlihat.','Prepare a separate presentation tab on your computer. After joining, select Share screen. If the browser offers a choice, select only the presentation tab or window so notifications and private data stay hidden.')"></li>
+      <li x-text="t('Konfirmasi pilihan browser dan periksa materi yang tampil. Tekan tombol Bagikan lagi atau Hentikan berbagi pada browser saat selesai. Pastikan pratinjau materi sudah hilang.','Confirm the browser selection and check the material on screen. Select Share screen again or use the browser’s Stop sharing control when done. Make sure the presentation preview is gone.')"></li>
+      <li x-text="t('Jika tombol tidak tersedia di HP, gunakan komputer dengan browser yang mendukung berbagi layar. Akses admin tidak otomatis memberi peran host.','If the control is unavailable on your phone, use a computer with a browser that supports screen sharing. Admin access does not automatically grant the host role.')"></li>
+    </ol>
+    <figure class="smg-wide">
+      <img src="{{ asset_v('img/scanmeet-guide/desktop-share.webp') }}" width="1248" height="680" loading="lazy" decoding="async" alt="" :alt="t('Tombol Bagikan aktif dan materi contoh tampil di ruang rapat komputer','Active Share screen button and sample presentation in the desktop room')">
+      <figcaption x-text="t('Komputer: antarmuka dengan materi contoh dan transport media simulasi, bukan bukti panggilan produksi.','Desktop: interface with sample material and simulated media transport, not a production call.')"></figcaption>
+    </figure>
+    <figure class="smg-device-check smg-after-share">
+      <img src="{{ asset_v('img/scanmeet-guide/desktop-stop.webp') }}" width="460" height="167" loading="lazy" decoding="async" alt="" :alt="t('Tombol Bagikan kembali tidak aktif setelah berbagi dihentikan','Share screen control inactive after sharing is stopped')">
+      <figcaption x-text="t('Sesudah berhenti: tombol Bagikan tidak aktif dan materi tidak lagi tampil.','After stopping: Share screen is inactive and the material is no longer shown.')"></figcaption>
+    </figure>
+  </section>
+  {% endif %}
+
+  <section class="smg-panel" id="izin-perangkat" aria-labelledby="smg-permissions-title">
+    <h2 id="smg-permissions-title" x-text="t('Izin browser ditolak atau perangkat tidak terdeteksi?','Browser blocked access or cannot find the device?')"></h2>
+    <div class="smg-gallery smg-permission-grid">
+      <div>
+        <h3 x-text="t('Komputer: Chrome','Desktop: Chrome')"></h3>
+        <p x-text="t('Buka Setelan → Privasi dan keamanan → Setelan situs → Kamera atau Mikrofon. Pilih situs ScanGrade dan izinkan perangkat yang ingin digunakan. Muat ulang ruang, lalu coba Cek perangkat lagi.','Open Settings → Privacy and security → Site settings → Camera or Microphone. Select the ScanGrade site and allow the device you want to use. Reload the room and try Device check again.')"></p>
+        <a class="smg-action" href="https://support.google.com/chrome/answer/2693767?co=GENIE.Platform%3DDesktop" target="_blank" rel="noopener noreferrer" x-text="t('Bantuan Chrome komputer','Chrome desktop help')"></a>
+      </div>
+      <div>
+        <h3 x-text="t('HP: Chrome Android dan Safari iPhone','Phone: Chrome on Android and Safari on iPhone')"></h3>
+        <p x-text="t('Chrome Android: buka Setelan → Setelan situs, lalu cek Kamera atau Mikrofon dan izin Chrome di setelan HP. Safari iPhone: buka menu halaman pada situs ScanGrade → Pengaturan Situs Web, lalu periksa Kamera atau Mikrofon. Nama menu dapat berbeda menurut versi dan bahasa.','Chrome on Android: open Settings → Site settings, then check Camera or Microphone and Chrome’s permissions in phone settings. Safari on iPhone: open the page menu on the ScanGrade site → Website Settings, then check Camera or Microphone. Menu names vary by version and language.')"></p>
+        <div class="smg-nav">
+          <a class="smg-action" href="https://support.google.com/chrome/answer/114662?co=GENIE.Platform%3DAndroid" target="_blank" rel="noopener noreferrer" x-text="t('Bantuan Chrome Android','Chrome Android help')"></a>
+          <a class="smg-action" href="https://support.apple.com/guide/iphone/iphb01fc3c85/ios" target="_blank" rel="noopener noreferrer" x-text="t('Bantuan Safari iPhone','Safari iPhone help')"></a>
+        </div>
+      </div>
+    </div>
+    <p class="smg-note" x-text="t('Izinkan hanya untuk situs ScanGrade yang Anda kenal. Jika kamera atau mikrofon sedang dipakai aplikasi lain, tutup aplikasi tersebut dan tes ulang. Jika perangkat sekolah tidak mengizinkan perubahan, hubungi admin sekolah.','Allow access only on the ScanGrade site you recognize. If another app is using the camera or microphone, close it and test again. If your school device does not allow changes, contact the school administrator.')"></p>
+  </section>
+</article>
+{% endblock %}

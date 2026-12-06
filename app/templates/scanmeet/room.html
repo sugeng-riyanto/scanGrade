@@ -32,9 +32,9 @@
     <details class="sm-lesson-info">
       <summary x-text="t('Info & undangan','Info & invitation')"></summary>
     <div class="flex flex-wrap gap-x-4">
-    <a class="text-primary-700 underline" href="{{ url_for('scanmeet.offers') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')"></a>
+    <a class="text-primary-700 underline" href="{{ url_for('scanmeet.home') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')"></a>
     <a class="inline-flex min-h-[44px] items-center text-primary-700 underline"
-       href="{{ url_for('scanmeet.broadcast_guide') }}" x-text="t('Panduan resmi','Official guide')"></a>
+       href="{{ url_for('scanmeet.guide') }}#izin-perangkat" target="_blank" rel="noopener noreferrer" x-text="t('Panduan bergambar (tab baru)','Illustrated guide (new tab)')"></a>
     </div>
     <button type="button" class="min-h-[44px] min-w-[44px] rounded-lg border border-surface-200 px-4" data-sm-copy x-text="t('Salin tautan privat','Copy private link')"></button>
     <p class="mt-2 text-sm text-surface-600" role="status" data-sm-copy-status></p>

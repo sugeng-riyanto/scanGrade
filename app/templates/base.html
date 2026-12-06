@@ -538,7 +538,7 @@ window.sgSavePrefs = function (patch) {
             <a href="/wb/student/whiteboard" class="nav-item {% if '/wb/' in request.path %}active{% endif %}"><i class="fas fa-chalkboard"></i><span x-text="t('Whiteboard','Whiteboard')"></span></a>
             {% endif %}
 {% endif %}
-            {% if g.user_role in ['super_admin', 'admin_sekolah', 'principal', 'vice_principal', 'guru', 'murid'] %}
+            {% if g.user_role in ['super_admin', 'admin_sekolah', 'principal', 'vice_principal', 'guru', 'murid'] and (school_nav_visible is undefined or school_nav_visible('scanmeet_plans', 'sidebar')) %}
             <a href="/scanmeet" class="nav-item {% if request.path == '/scanmeet' or (request.path.startswith('/scanmeet/') and request.path != '/scanmeet/packages') %}active{% endif %}"><i class="fas fa-video"></i><span x-text="t('Rapat ScanMeet','ScanMeet meetings')"></span></a>
             {% endif %}
         </nav>
@@ -887,9 +887,11 @@ window.sgSavePrefs = function (patch) {
                         <a href="/auth/change-password" class="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-surface-700 hover:bg-surface-50 transition">
                             <i class="fas fa-key text-xs"></i> <span x-text="t('Ubah Password','Change Password')"></span>
                         </a>
-                        <a href="/scanmeet/panduan/siaran" class="flex min-h-[44px] items-center gap-2 px-4 py-2 text-sm font-semibold text-surface-700 hover:bg-surface-50 transition">
+                        {% if g.user_role in ['super_admin', 'admin_sekolah', 'principal', 'vice_principal', 'guru', 'murid'] %}
+                        <a href="/scanmeet/panduan"{% if request.endpoint == 'scanmeet.rooms.detail' %} target="_blank" rel="noopener noreferrer"{% endif %} class="flex min-h-[44px] items-center gap-2 px-4 py-2 text-sm font-semibold text-surface-700 hover:bg-surface-50 transition">
                             <i class="fas fa-book text-xs" aria-hidden="true"></i><span x-text="t('Panduan ScanMeet','ScanMeet guide')"></span>
                         </a>
+                        {% endif %}
                         <a href="/auth/logout" class="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 transition">
                             <i class="fas fa-sign-out-alt text-xs"></i> <span x-text="t('Keluar','Log out')">Logout</span>
                         </a>

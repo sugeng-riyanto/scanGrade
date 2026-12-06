@@ -1,0 +1,32 @@
+.smg-guide {
+    --smg-ink:#172944; --smg-muted:#435875; --smg-surface:#fff; --smg-tint:#edf4ff;
+    --smg-edge:#c7d5e8; --smg-accent:#17438f;
+    color:var(--smg-ink); width:min(100%,68rem); margin-inline:auto;
+    display:grid; gap:1rem; line-height:1.6;
+}
+:is(.dark,[data-theme="dark"]) .smg-guide {
+    --smg-ink:#edf4ff; --smg-muted:#bfcee6; --smg-surface:#162439; --smg-tint:#1e324f;
+    --smg-edge:#526889; --smg-accent:#a8caff;
+}
+.smg-panel { background:var(--smg-surface); border:1px solid var(--smg-edge); border-radius:1.2rem; padding:clamp(1rem,3vw,2.1rem); min-width:0; scroll-margin-top:5rem; }
+.smg-header { background:var(--smg-tint); }
+.smg-guide h1 { font-size:clamp(1.55rem,4vw,2.6rem); font-weight:800; line-height:1.16; margin:.35rem 0 .65rem; }
+.smg-guide h2 { font-size:clamp(1.2rem,3vw,1.6rem); font-weight:800; line-height:1.25; margin:0 0 .7rem; }
+.smg-guide h3 { font-size:1.05rem; font-weight:750; margin:.2rem 0 .35rem; }
+.smg-guide p { margin:.5rem 0; }
+.smg-guide .smg-kicker { color:var(--smg-accent); font-weight:800; font-size:.9rem; margin-top:1rem; }
+.smg-guide .smg-note { color:var(--smg-muted); font-size:.9rem; margin-top:.8rem; }
+.smg-nav { display:flex; flex-wrap:wrap; gap:.5rem; margin-block:.85rem .25rem; }
+.smg-action { display:inline-flex; align-items:center; min-height:44px; padding:.35rem .7rem; border:1px solid var(--smg-edge); border-radius:.6rem; color:var(--smg-accent); text-decoration:underline; text-underline-offset:.18rem; font-weight:650; }
+.smg-guide :focus-visible { outline:3px solid var(--smg-accent); outline-offset:3px; }
+.smg-steps { list-style:decimal; margin:.25rem 0 1rem; padding-inline-start:1.4rem; }
+.smg-steps li { padding-inline-start:.23rem; margin-block:.55rem; }
+.smg-steps li::marker { color:var(--smg-accent); font-weight:850; }
+.smg-gallery { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:1rem; }
+.smg-gallery > * { min-width:0; }
+.smg-guide figure { margin:0; padding:.65rem; border:1px solid var(--smg-edge); border-radius:.8rem; background:var(--smg-tint); }
+.smg-guide figure img { width:100%; height:auto; border-radius:.45rem; background:#f1f6fe; }
+.smg-guide .smg-phones img { max-width:29rem; display:block; margin:auto; }
+.smg-guide figcaption { color:var(--smg-muted); font-size:.9rem; margin:.45rem .15rem .1rem; }
+.smg-guide .smg-device-check { margin-block:0 1rem; width:min(100%,30rem); }
+.smg-guide .smg-after-share { margin-block:.8rem 0; }
