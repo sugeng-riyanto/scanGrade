@@ -198,6 +198,8 @@
             second: '',
             guessSecond: '',
             strokes: [],
+            pastInk: [],
+            futureInk: [],
             pointer: null,
             recognitionTimer: null,
             manual: false,
@@ -234,27 +236,38 @@
                 this.guessSecond = result.second;
                 if (!this.manual) this.useGuess();
             },
-            undoInk() {
-                if (this.pointer !== null || !this.strokes.length) return;
-                this.strokes.pop();
+            // Each entry is a shallow stroke-list snapshot. Only the active
+            // pointer appends points, to a new stroke that no snapshot contains.
+            rememberInk() {
+                this.pastInk.push(this.strokes.slice());
+                if (this.pastInk.length > 80) this.pastInk.shift();
+                this.futureInk = [];
+            },
+            restoreInk(strokes) {
+                const insertedNotation = this.inserted ? this.notation : null;
+                this.strokes = strokes;
                 this.paintInk();
                 this.guessInk();
+                if (insertedNotation && this.notation === insertedNotation) this.inserted = true;
+            },
+            undoInk() {
+                if (this.pointer !== null || !this.pastInk.length) return;
+                this.futureInk.push(this.strokes);
+                this.restoreInk(this.pastInk.pop());
+            },
+            redoInk() {
+                if (this.pointer !== null || !this.futureInk.length) return;
+                this.pastInk.push(this.strokes);
+                this.restoreInk(this.futureInk.pop());
+            },
+            clearInk() {
+                if (this.pointer !== null || !this.strokes.length) return;
+                this.rememberInk();
+                this.restoreInk([]);
             },
             useGuess() { this.manual = false; this.inserted = false; this.draft = this.guess; this.second = this.guessSecond; },
             editDraft() { this.manual = true; this.inserted = false; },
             addKey(key) { this.editDraft(); this.draft = (this.draft + key).slice(0, 240); },
-            wipe() {
-                clearTimeout(this.recognitionTimer); this.recognitionTimer = null;
-                this.pointer = null;
-                this.strokes = [];
-                this.manual = false;
-                this.guess = '';
-                this.guessSecond = '';
-                this.draft = '';
-                this.second = '';
-                this.inserted = false;
-                this.paintInk();
-            },
             inkPoint(event) {
                 const canvas = event.currentTarget, rect = canvas.getBoundingClientRect();
                 const cap = n => Math.max(0, Math.min(1, n));
@@ -266,8 +279,9 @@
                 clearTimeout(this.recognitionTimer); this.recognitionTimer = null;
                 const canvas = event.currentTarget;
                 canvas.setPointerCapture(event.pointerId);
+                this.rememberInk();
                 this.pointer = event.pointerId;
-                this.strokes.push([this.inkPoint(event)]);
+                this.strokes = [...this.strokes, [this.inkPoint(event)]];
                 this.inserted = false;
             },
             moveInk(event) {

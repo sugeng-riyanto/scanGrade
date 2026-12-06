@@ -37,9 +37,22 @@
         </label>
         <div class="sg-stem-ink-row" data-stem-draft-controls>
             <button type="button" class="tap-44" @click="useGuess()" :disabled="!autoDetect || !guess || recognitionTimer !== null || pointer !== null" x-text="t('Pakai hasil deteksi','Use detected draft')"></button>
-            <button type="button" class="tap-44" @click="undoInk()" :disabled="!strokes.length" x-text="t('Urungkan goresan','Undo stroke')"></button>
-            <button type="button" class="tap-44" @click="wipe()" x-text="t('Bersihkan draf','Clear draft')"></button>
         </div>
+        <div class="sg-stem-ink-row sg-stem-ink-history" role="group" :aria-label="t('Riwayat goresan kanvas','Canvas stroke history')">
+            <button type="button" class="tap-44" data-stem-undo @click="undoInk()" :disabled="pointer !== null || !pastInk.length">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5M4 9h10a5 5 0 0 1 0 10h-3"></path></svg>
+                <span x-text="t('Urungkan','Undo')"></span>
+            </button>
+            <button type="button" class="tap-44" data-stem-redo @click="redoInk()" :disabled="pointer !== null || !futureInk.length">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 14 5-5-5-5m5 5H10a5 5 0 0 0 0 10h3"></path></svg>
+                <span x-text="t('Ulangi','Redo')"></span>
+            </button>
+            <button type="button" class="tap-44" data-stem-clear @click="clearInk()" :disabled="pointer !== null || !strokes.length">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M8 6V4h8v2m3 0-1 15H6L5 6m5 4v7m4-7v7"></path></svg>
+                <span x-text="t('Bersihkan kanvas','Clear canvas')"></span>
+            </button>
+        </div>
+        <p class="sg-stem-ink-history-hint" x-text="t('Bersihkan kanvas bisa diurungkan. Teks yang Anda ketik dan rumus yang sudah disisipkan tidak ikut terhapus.','Clearing the canvas can be undone. Text you typed and equations already inserted are not deleted.')"></p>
         <math display="block" dir="ltr" x-show="notation && structure === 'line'"><mtext x-text="draft"></mtext></math>
         <div class="sg-stem-ink-preview" dir="ltr" x-show="notation && structure === 'multiline'" x-text="notation"></div>
         <math display="block" dir="ltr" x-show="notation && structure === 'fraction'">
