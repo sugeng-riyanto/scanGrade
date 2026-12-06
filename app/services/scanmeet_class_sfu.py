@@ -7,6 +7,9 @@ from urllib.parse import urlsplit
 from app.services.live_policy import setting
 
 
+_MEDIA_OPERATION_TIMEOUT = 5.0
+
+
 def _hostname(value):
     try:
         parsed = urlsplit(value)
@@ -51,7 +54,7 @@ class RoomProvider:
         return api.LiveKitAPI(url="https://" + self._settings["LIVEKIT_URL"][6:].rstrip("/"),
                               api_key=self._settings["LIVEKIT_API_KEY"],
                               api_secret=self._settings["LIVEKIT_API_SECRET"],
-                              timeout=ClientTimeout(total=5), failover=False)
+                              timeout=ClientTimeout(total=_MEDIA_OPERATION_TIMEOUT), failover=False)
 
     async def _exists(self, room):
         from livekit import api
@@ -81,11 +84,17 @@ class RoomProvider:
                 if exc.code != "not_found":
                     raise
 
+    @staticmethod
+    async def _bounded(operation):
+        # The SDK can supply a per-request timeout that overrides the session's
+        # default. Bound the whole operation so one provider can't hold the sweep.
+        return await asyncio.wait_for(operation, timeout=_MEDIA_OPERATION_TIMEOUT)
+
     def exists(self, room):
-        return asyncio.run(self._exists(room))
+        return asyncio.run(self._bounded(self._exists(room)))
 
     def provision(self, room, capacity):
-        asyncio.run(self._provision(room, capacity))
+        asyncio.run(self._bounded(self._provision(room, capacity)))
 
     def delete(self, room):
-        asyncio.run(self._delete(room))
+        asyncio.run(self._bounded(self._delete(room)))
