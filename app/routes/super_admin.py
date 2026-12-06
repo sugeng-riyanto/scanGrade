@@ -2822,6 +2822,11 @@ def scanmeet_ordinary_pilot():
         current_app.logger.warning("Ordinary ScanMeet pilot mutation unavailable")
         return jsonify(error="Pilot belum dapat diperbarui."), 503
     if result in ("ok", "unchanged"):
+        if action == "revoke":
+            # The transaction revokes admission and schedules teardown; it does
+            # not confirm that the media provider closed every connection yet.
+            return jsonify(ok=True, changed=result == "ok", room_shutdown_unverified=True,
+                           message="Izin masuk dicabut. Penutupan ruang media belum terverifikasi."), 202
         return jsonify(ok=True, message="Status pilot ScanMeet tersimpan.", changed=result == "ok")
     if result == "forbidden":
         abort(403)
