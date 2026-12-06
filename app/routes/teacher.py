@@ -3391,12 +3391,15 @@ def answer_key_review_apply(exam_id):
 def scan_page():
     supabase = get_supabase()
     res = supabase.table("exams").select("*").eq("teacher_id", g.user_id).execute()
-    school_id = g.get("user_school_id")
+    school_id, role = g.get("user_school_id"), g.get("user_role")
+    # This is a grading workflow, not the teacher's cross-school preview list.
+    exams = [exam for exam in (res.data or [])
+             if school_id and can_manage_exam(g.user_id, role, school_id, exam)]
     students = []
     if school_id:
         students = (supabase.table("profiles").select("id,full_name")
                     .eq("role", "murid").eq("school_id", school_id).execute().data or [])
-    return render_template("teacher/scan.html", exams=res.data, students=students,
+    return render_template("teacher/scan.html", exams=exams, students=students,
                            login_door=login_door_for("guru", request.path))
 
 

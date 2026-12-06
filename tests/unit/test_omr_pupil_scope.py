@@ -129,3 +129,24 @@ def test_scan_page_without_school_does_not_show_any_pupil(app, monkeypatch):
         g.user_name, g.tz_offset = "Teacher Fixture", 7
         html = unwrap(teacher.scan_page)()
     assert all(identifier not in html for identifier in (ALICE, BOB, STAFF))
+
+
+def test_scan_choices_follow_the_school_switch_without_changing_ownership(app, monkeypatch):
+    from app.routes import teacher
+
+    db = SchoolDb()
+    db.rows["exams"][0]["title"] = "Exam Synthetic A"
+    db.rows["exams"].extend([
+        {"id": "paper-b", "title": "Exam Synthetic B", "school_id": "b", "teacher_id": "owner"},
+        {"id": "paper-other", "title": "Exam Another Owner", "school_id": "b", "teacher_id": "other"},
+        {"id": "paper-legacy", "title": "Exam Unscoped Legacy", "school_id": None, "teacher_id": "owner"},
+    ])
+    monkeypatch.setattr(teacher, "get_supabase", lambda: db)
+    for current, allowed, excluded in (("a", "Exam Synthetic A", "Exam Synthetic B"),
+                                       ("b", "Exam Synthetic B", "Exam Synthetic A")):
+        with app.test_request_context("/teacher/scan"):
+            g.user_id, g.user_role, g.user_school_id = "owner", "guru", current
+            g.user_name, g.tz_offset = "Teacher Fixture", 7
+            html = unwrap(teacher.scan_page)()
+        assert allowed in html and excluded not in html
+        assert "Exam Unscoped Legacy" in html and "Exam Another Owner" not in html
