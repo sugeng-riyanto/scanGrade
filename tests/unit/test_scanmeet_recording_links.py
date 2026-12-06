@@ -195,13 +195,17 @@ def test_folder_public_replacement_requires_confirmation_and_rotates_old_link(re
     old_public_url = "/scanmeet/recordings/public/" + row["public_id"]
     guest = app.test_client()
     assert b"Buka file di Google Drive" in guest.get(old_public_url).data
+    english = guest.get(old_public_url, headers={"Accept-Language": "en-GB,en;q=0.8"})
+    assert b'<html lang="en">' in english.data and b"Open file in Google Drive" in english.data
+    assert b"Private synthetic class" not in english.data and "Accept-Language" in english.headers["Vary"]
     change = dict(revision=row["revision"], visibility="public", drive_url=FOLDER + "?usp=sharing")
     assert save(client, **change).status_code == 400
     assert save(client, confirm_public="yes", **change).status_code == 303
     assert row["drive_url"] == FOLDER
     assert guest.get(old_public_url).status_code == 404
     private_body = client.get(PATH).data
-    assert b"Buka folder di Google Drive" in private_body
+    assert b"folder \xc2\xb7 Google Drive" in private_body
+    assert b"Open in Google Drive (new tab)" in private_body
     assert b"Pratinjau tautan" in private_body and b'target="_blank" rel="noopener noreferrer"' in private_body
     assert b"<iframe" not in private_body
     new_public_url = "/scanmeet/recordings/public/" + row["public_id"]

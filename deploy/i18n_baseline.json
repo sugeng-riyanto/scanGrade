@@ -997,6 +997,18 @@
       "coverage": 100.0,
       "frozen": false
     },
+    "scanmeet/recording_links.html": {
+      "pairs": 27,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/recording_public.html": {
+      "pairs": 0,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
     "scanmeet/rooms.html": {
       "pairs": 18,
       "leftovers": 0,

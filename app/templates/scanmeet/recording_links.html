@@ -1,56 +1,62 @@
 {% extends "base.html" %}
-{% block title %}Materi pascarapat ScanMeet{% endblock %}
-{% block page_title %}Materi pascarapat ScanMeet{% endblock %}
+{% block title %}ScanMeet · Google Drive{% endblock %}
+{% block page_title %}<span x-text="t('Materi pascarapat ScanMeet','ScanMeet post-meeting materials')"></span>{% endblock %}
 {% block content %}
 <main class="mx-auto max-w-3xl min-w-0 space-y-4">
 <section class="card space-y-4 p-4 md:p-6">
-  <a class="inline-flex min-h-[44px] items-center underline" href="{{ url_for('scanmeet.recordings.index') if room else url_for('scanmeet.rooms.index') }}">Kembali</a>
-  <h1 class="text-xl font-bold">Materi pascarapat ScanMeet</h1>
+  <a class="inline-flex min-h-[44px] items-center underline" href="{{ url_for('scanmeet.recordings.index') if room else url_for('scanmeet.rooms.index') }}" x-text="t('Kembali','Back')"></a>
+  <h1 class="text-xl font-bold" x-text="t('Materi pascarapat ScanMeet','ScanMeet post-meeting materials')"></h1>
   {% if not room %}
-    <p>Menampilkan rapat terbaru yang sudah selesai dan boleh Anda akses.</p>
+    <p x-text="t('Menampilkan rapat terbaru yang sudah selesai dan boleh Anda akses.','Shows recent ended meetings that you can access.')"></p>
     {% for meeting in meetings %}
       <a class="block min-h-[44px] break-words rounded-lg border p-3 underline" href="{{ url_for('scanmeet.recordings.detail', room_id=meeting.id) }}">{{ meeting.title }}</a>
-    {% else %}<p>Belum ada rapat selesai yang bisa Anda akses.</p>{% endfor %}
+    {% else %}<p x-text="t('Belum ada rapat selesai yang bisa Anda akses.','No ended meetings are available to you yet.')"></p>{% endfor %}
   {% else %}
     <h2 class="break-words font-semibold">{{ room.title }}</h2>
     {% if record %}
       <details class="rounded-lg border px-3 py-2">
-        <summary class="min-h-[44px] cursor-pointer py-3">Pratinjau tautan</summary>
-        <p>Jenis tautan: {{ material_kind }} Google Drive. Pratinjau tidak memuat isi dan tidak menjamin izin akses di Drive.</p>
+        <summary class="min-h-[44px] cursor-pointer py-3" x-text="t('Pratinjau tautan','Link preview')"></summary>
+        <p><span x-text="t('Jenis tautan','Link type')"></span>: {{ material_kind }} · Google Drive.
+          <span x-text="t('Pratinjau tidak memuat isi dan tidak menjamin izin akses di Drive.','This preview does not load contents or guarantee access in Drive.')"></span>
+        </p>
       </details>
-      <a class="inline-flex min-h-[44px] items-center underline" href="{{ record.drive_url }}" target="_blank" rel="noopener noreferrer">Buka {{ material_kind }} di Google Drive (tab baru)</a>
+      <a class="inline-flex min-h-[44px] items-center underline" href="{{ record.drive_url }}" target="_blank" rel="noopener noreferrer" x-text="t('Buka di Google Drive (tab baru)','Open in Google Drive (new tab)')"></a>
       {% if record.public_id and host %}
-        <p><a class="inline-flex min-h-[44px] items-center underline" href="{{ url_for('scanmeet.recordings.public', public_id=record.public_id) }}" target="_blank" rel="noopener noreferrer">Buka tautan publik ScanMeet (tab baru)</a>. Salin alamatnya dari tab baru untuk membagikan.</p>
+        <p><a class="inline-flex min-h-[44px] items-center underline" href="{{ url_for('scanmeet.recordings.public', public_id=record.public_id) }}" target="_blank" rel="noopener noreferrer" x-text="t('Buka tautan publik ScanMeet (tab baru)','Open the public ScanMeet link (new tab)')"></a>.
+          <span x-text="t('Salin alamatnya dari tab baru untuk membagikan.','Copy the address from the new tab to share it.')"></span>
+        </p>
       {% endif %}
-    {% elif suspended %}<p>Tautan disembunyikan karena penyemat tidak lagi berwenang mengelolanya.</p>
-    {% else %}<p>Belum ada tautan materi.</p>{% endif %}
-    <p>ScanMeet hanya menyimpan satu tautan per rapat, bukan file atau isi foldernya. Atur siapa yang boleh membuka materi di Google Drive. Menyembunyikan atau menghapus tautan di ScanMeet tidak mencabut akses Drive atau salinan tautan yang sudah dibagikan.</p>
+    {% elif suspended %}<p x-text="t('Tautan disembunyikan karena penyemat tidak lagi berwenang mengelolanya.','The link is hidden because the person who added it no longer has permission to manage it.')"></p>
+    {% else %}<p x-text="t('Belum ada tautan materi.','No material link has been added.')"></p>{% endif %}
+    <p x-text="t('ScanMeet hanya menyimpan satu tautan per rapat, bukan isi file atau folder. Atur izin akses di Google Drive. Menghapus tautan dari ScanMeet tidak mencabut akses Drive atau salinan yang sudah dibagikan.','ScanMeet only stores one link per meeting, not file or folder contents. Set access in Google Drive. Removing the ScanMeet link does not revoke Drive access or previously shared copies.')"></p>
     {% if edit %}
-      <p>Hanya penyemat yang masih menjadi host atau cohost yang dapat mengubah atau mencabut tautan ini.</p>
-      {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+      <p x-text="t('Hanya penyemat yang masih menjadi host atau cohost yang dapat mengubah atau mencabut tautan ini.','Only the person who added this link can edit or revoke it, while they are still a host or co-host.')"></p>
+      {% if error == 'changed' %}<p role="alert" x-text="t('Tautan sudah berubah. Muat ulang dan periksa lagi.','The link changed. Reload and check it again.')"></p>
+      {% elif error == 'confirm_public' %}<p role="alert" x-text="t('Konfirmasi akses publik sebelum menyimpan.','Confirm public access before saving.')"></p>
+      {% elif error == 'bad_drive_url' %}<p role="alert" x-text="t('Masukkan tautan file atau folder Google Drive yang valid.','Enter a valid Google Drive file or folder link.')"></p>{% endif %}
       <form method="post" class="grid min-w-0 gap-4">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="revision" value="{{ record.revision if record else '' }}">
         <input type="hidden" name="action" value="save">
-        <label class="block">Tautan file atau folder Google Drive
+        <label class="block"><span x-text="t('Tautan file atau folder Google Drive','Link to a Google Drive file or folder')"></span>
           <input name="drive_url" class="block min-h-[44px] w-full rounded-lg border px-3" type="url" maxlength="512" aria-describedby="drive-examples" required value="{{ record.drive_url if record else '' }}">
         </label>
-        <p id="drive-examples" class="break-words text-sm">Contoh: satu file (video, PDF, atau dokumen) atau satu folder berisi beberapa file. Gunakan tautan dari menu Bagikan di Google Drive.</p>
+        <p id="drive-examples" class="break-words text-sm" x-text="t('Contoh: satu file (video, PDF, atau dokumen) atau satu folder berisi beberapa file. Gunakan tautan dari menu Bagikan di Google Drive.','For example, a file (video, PDF, or document) or a folder containing several files. Use a link from the Share menu in Google Drive.')"></p>
         {% if host %}
         <fieldset class="grid gap-2">
-          <legend>Siapa yang dapat membuka tautan dari ScanMeet?</legend>
-          <label class="flex min-h-[44px] items-center gap-2"><input type="radio" name="visibility" value="private" {% if not record or record.visibility != 'public' %}checked{% endif %}> Peserta rapat yang diizinkan</label>
-          <label class="flex min-h-[44px] items-center gap-2"><input type="radio" name="visibility" value="public" {% if record and record.visibility == 'public' %}checked{% endif %}> Siapa saja yang punya tautan publik ScanMeet</label>
-          <label class="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="confirm_public" value="yes"> Saya berwenang membagikan tautan ini untuk publik dan paham bahwa tautan bisa diteruskan.</label>
+          <legend x-text="t('Siapa yang dapat membuka tautan dari ScanMeet?','Who can open the link from ScanMeet?')"></legend>
+          <label class="flex min-h-[44px] items-center gap-2"><input type="radio" name="visibility" value="private" {% if not record or record.visibility != 'public' %}checked{% endif %}> <span x-text="t('Peserta rapat yang diizinkan','Admitted meeting participants')"></span></label>
+          <label class="flex min-h-[44px] items-center gap-2"><input type="radio" name="visibility" value="public" {% if record and record.visibility == 'public' %}checked{% endif %}> <span x-text="t('Siapa saja yang punya tautan publik ScanMeet','Anyone with the public ScanMeet link')"></span></label>
+          <label class="flex min-h-[44px] items-center gap-2"><input type="checkbox" name="confirm_public" value="yes"> <span x-text="t('Saya berwenang membagikan tautan ini untuk publik dan paham bahwa tautan bisa diteruskan.','I am allowed to share this link publicly and understand that it can be forwarded.')"></span></label>
         </fieldset>
-        {% else %}<input type="hidden" name="visibility" value="private"><p>Hanya host yang dapat membagikan tautan untuk publik.</p>{% endif %}
-        <button class="btn btn-primary min-h-[44px]" type="submit">Simpan tautan</button>
+        {% else %}<input type="hidden" name="visibility" value="private"><p x-text="t('Hanya host yang dapat membagikan tautan untuk publik.','Only the host can share the link publicly.')"></p>{% endif %}
+        <button class="btn btn-primary min-h-[44px]" type="submit" x-text="t('Simpan tautan','Save link')"></button>
       </form>
       {% if record %}
       <form method="post">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="revision" value="{{ record.revision }}">
-        <button name="action" value="delete" class="btn btn-secondary min-h-[44px]" type="submit">Cabut tautan dari ScanMeet</button>
+        <button name="action" value="delete" class="btn btn-secondary min-h-[44px]" type="submit" x-text="t('Cabut tautan dari ScanMeet','Revoke the link from ScanMeet')"></button>
       </form>
       {% endif %}
     {% endif %}

@@ -1,9 +1,37 @@
 <!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow, noarchive"><title>Materi pascarapat ScanMeet</title></head>
+{% set words = {
+  'id': {'title': 'Materi pascarapat ScanMeet',
+         'intro': 'Materi berada di Google Drive. Izin membuka file atau folder tetap ditentukan di Google Drive.',
+         'preview': 'Pratinjau tautan', 'type': 'Jenis tautan',
+         'note': 'Pratinjau tidak memuat isi dan tidak menjamin izin akses di Drive.',
+         'open': 'Buka {kind} di Google Drive (tab baru)'},
+  'en': {'title': 'ScanMeet post-meeting materials',
+         'intro': 'The material is in Google Drive. Access to the file or folder is still set in Google Drive.',
+         'preview': 'Link preview', 'type': 'Link type',
+         'note': 'This preview does not load contents or guarantee access in Drive.',
+         'open': 'Open {kind} in Google Drive (new tab)'}
+}[content_lang] %}
+<html lang="{{ content_lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <title>{{ words.title }}</title>
+  <style>
+    @media (prefers-color-scheme: dark) { :root { color-scheme: dark; } }
+    body { font: 1rem/1.6 system-ui, sans-serif; margin: 0; background: Canvas; color: CanvasText; }
+    main { width: min(36rem, calc(100% - 2rem)); margin: max(2rem, 6vh) auto; }
+    h1 { line-height: 1.2; }
+    summary,a { min-height: 44px; align-content: center; }
+    a { display: inline-flex; align-items: center; }
+  </style>
+</head>
 <body><main>
-<h1>Materi pascarapat ScanMeet</h1>
-<p>Materi berada di Google Drive. Izin membuka file atau folder tetap ditentukan di Google Drive.</p>
-<details><summary>Pratinjau tautan</summary><p>Jenis tautan: {{ material_kind }} Google Drive. Pratinjau tidak memuat isi dan tidak menjamin izin akses di Drive.</p></details>
-<p><a href="{{ drive_url }}" target="_blank" rel="noopener noreferrer">Buka {{ material_kind }} di Google Drive (tab baru)</a></p>
-</main></body></html>
+  <h1>{{ words.title }}</h1>
+  <p>{{ words.intro }}</p>
+  <details><summary>{{ words.preview }}</summary><p>{{ words.type }}: {{ material_kind }} · Google Drive. {{ words.note }}</p></details>
+  <p><a href="{{ drive_url }}" target="_blank" rel="noopener noreferrer">{{ words.open.format(kind=material_kind) }}</a></p>
+</main></body>
+</html>

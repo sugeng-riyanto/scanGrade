@@ -61,20 +61,20 @@ def _context(room_id):
     room = _room(db, room_id)
     if actor.school_id != room["school_id"] or not rooms._enabled_school(db, room["school_id"]):
         abort(404)
-    role = _role(db, actor, room, rooms._assignments(db, actor))
-    if role not in {"host", "cohost", "participant"}:
+    admission = _role(db, actor, room, rooms._assignments(db, actor))
+    if admission not in {"host", "cohost", "participant"}:
         abort(404)
     row = rooms._one(db.table(_TABLE).select(_FIELDS).eq("room_id", str(room_id)))
     if row:
         if row["created_by"] == actor.id:
-            if role not in {"host", "cohost"}:
+            if admission not in {"host", "cohost"}:
                 abort(404)
-            owner_role = role
+            owner_role = admission
         else:
             owner_role = _active_owner_role(db, room, row["created_by"])
         row = dict(row, suspended=owner_role not in {"host", "cohost"} or
                    (row["visibility"] == "public" and owner_role != "host"))
-    return db, actor, room, role, row
+    return db, actor, room, admission, row
 
 
 @recordings_bp.errorhandler(APIError)
@@ -109,34 +109,34 @@ def index():
     return render_template("scanmeet/recording_links.html", meetings=visible)
 
 
-def _screen(room, role, actor, row, error="", status=200):
+def _screen(room, admission, actor, row, error="", status=200):
     suspended = bool(row and row["suspended"])
-    visible = None if suspended and not can_edit(role, actor.id, row) else row
+    visible = None if suspended and not can_edit(admission, actor.id, row) else row
     return render_template("scanmeet/recording_links.html", room=room, record=visible,
                            material_kind=material_label(visible["drive_url"]) if visible else None,
-                           suspended=suspended and role == "host",
-                           edit=can_edit(role, actor.id, row), host=(role == "host"), error=error), status
+                           suspended=suspended and admission == "host",
+                           edit=can_edit(admission, actor.id, row), host=(admission == "host"), error=error), status
 
 
 @recordings_bp.get("/room/<uuid:room_id>")
 @login_required
 def detail(room_id):
-    _, actor, room, role, row = _context(room_id)
-    return _screen(room, role, actor, row)
+    _, actor, room, admission, row = _context(room_id)
+    return _screen(room, admission, actor, row)
 
 
 @recordings_bp.post("/room/<uuid:room_id>")
 @login_required
 @csrf_required
 def mutate(room_id):
-    db, actor, room, role, row = _context(room_id)
-    if not can_edit(role, actor.id, row):
+    db, actor, room, admission, row = _context(room_id)
+    if not can_edit(admission, actor.id, row):
         abort(403)
     form = request.form
     expected = row["revision"] if row else ""
     operation = form.get("action")
     if form.get("revision") != expected:
-        return _screen(room, role, actor, row, "Tautan sudah berubah. Muat ulang dan periksa lagi.", 409)
+        return _screen(room, admission, actor, row, "changed", 409)
     if operation == "delete":
         if not row:
             abort(404)
@@ -148,14 +148,14 @@ def mutate(room_id):
         if visibility not in {"private", "public"}:
             abort(400)
         if visibility == "public":
-            if role != "host":
+            if admission != "host":
                 abort(403)
             if form.get("confirm_public") != "yes":
-                return _screen(room, role, actor, row, "Konfirmasi akses publik sebelum menyimpan.", 400)
+                return _screen(room, admission, actor, row, "confirm_public", 400)
         try:
             link = drive_material_url(form.get("drive_url", "").strip())
         except ValueError:
-            return _screen(room, role, actor, row, "Masukkan tautan file atau folder Google Drive yang valid.", 400)
+            return _screen(room, admission, actor, row, "bad_drive_url", 400)
         public_id = None
         if visibility == "public":
             public_id = (row["public_id"] if row and row["drive_url"] == link and row["public_id"]
@@ -176,7 +176,7 @@ def mutate(room_id):
     else:
         abort(400)
     if not changed:
-        return _screen(room, role, actor, row, "Tautan sudah berubah. Muat ulang dan periksa lagi.", 409)
+        return _screen(room, admission, actor, row, "changed", 409)
     log_activity(action, _TABLE, room_id, old_data={"visibility": row["visibility"]} if row else None,
                  new_data={"visibility": visibility} if visibility else None)
     return redirect(url_for("scanmeet.recordings.detail", room_id=room_id), code=303)
@@ -196,5 +196,10 @@ def public(public_id):
     ):
         abort(404)
     # Intentionally expose neither school, meeting title, room ID, nor uploader.
-    return render_template("scanmeet/recording_public.html", drive_url=row["drive_url"],
-                           material_kind=material_label(row["drive_url"]))
+    lang = request.accept_languages.best_match(("id", "en"), default="id")
+    response = current_app.make_response(render_template(
+        "scanmeet/recording_public.html", drive_url=row["drive_url"],
+        material_kind=material_label(row["drive_url"]), content_lang=lang,
+    ))
+    response.vary.add("Accept-Language")
+    return response
