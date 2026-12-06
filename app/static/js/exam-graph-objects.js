@@ -31,6 +31,26 @@
         const scale = bounded(requestedScale, Math.min(floor, roof), roof);
         return {...object, ...rect({...object, w: object.w * scale, h: object.h * scale})};
     }
+    function resizeCorner(object, requestedScale, corner) {
+        if (!/^(nw|ne|sw|se)$/.test(corner) || !Number.isFinite(requestedScale)) return object;
+        const west = corner[1] === 'w', north = corner[0] === 'n';
+        const anchorX = west ? object.x + object.w : object.x;
+        const anchorY = north ? object.y + object.h : object.y;
+        const floor = Math.max(.045 / object.w, .045 / object.h);
+        const roof = Math.min((west ? anchorX : 1 - anchorX) / object.w,
+                              (north ? anchorY : 1 - anchorY) / object.h);
+        const scale = bounded(requestedScale, Math.min(floor, roof), roof);
+        const w = object.w * scale, h = object.h * scale;
+        return {...object, ...rect({w, h, x: west ? anchorX - w : anchorX, y: north ? anchorY - h : anchorY})};
+    }
+    function resizeCornerFromPointer(object, dx, dy, width, height, corner) {
+        if (!(width > 0 && height > 0) || !/^(nw|ne|sw|se)$/.test(corner)) return object;
+        const x = object.w * width * (corner[1] === 'w' ? -1 : 1);
+        const y = object.h * height * (corner[0] === 'n' ? -1 : 1);
+        // Project the pointer onto the corner diagonal in CSS pixels so an
+        // angled motion preserves the aspect ratio on non-square paper.
+        return resizeCorner(object, 1 + (dx * x + dy * y) / (x * x + y * y), corner);
+    }
     function memo(src, bitmap) {
         resources.set(src, bitmap);
         if (resources.size > 16) resources.delete(resources.keys().next().value);
@@ -102,5 +122,5 @@
         return from.pop();
     }
     window.SGGraphObjects = Object.freeze({MAX_PER_ATTEMPT, MAX_PER_PAGE, capture, clean,
-        copy, rect, move, resize, load, flatten, record, step});
+        copy, rect, move, resize, resizeCorner, resizeCornerFromPointer, load, flatten, record, step});
 })();
