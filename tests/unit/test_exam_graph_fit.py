@@ -23,6 +23,8 @@ def test_fit_tools_are_inside_existing_calculator_permission():
     source = MAIN.read_text(encoding="utf-8")
     assert "{% if exam.get('allow_calculator') and (preview or graph_fit_policy is defined) %}" in source
     assert "{% include 'teacher/_exam_data_fit.html' %}" in source
+    assert "async prepareGraphAnswer(sourceOverride)" in source
+    assert "sourceOverride() : this.graphApi.snapshot()" in source
     assert 'data-fit-paste' not in render(preview=False)
     assert 'data-fit-paste' in render(preview=True)
 
