@@ -7366,8 +7366,8 @@ function examApp(duration, totalQ) {
             else if (event.key === 'Delete') this.deleteGraph(i);
             else this.resetGraphEditing();
         },
-        {% if preview %}
         previewGraphResizeKey(i, id, event, corner) {
+            if (!this.previewMode) return;
             if (!['+', '=', '-', '_'].includes(event.key)) {
                 this.graphObjectKey(i, id, event);
                 return;
@@ -7380,7 +7380,6 @@ function examApp(duration, totalQ) {
             if (object) this.patchGraph(i, window.SGGraphObjects.resizeCorner(
                 object, ['+', '='].includes(event.key) ? 1.1 : .9, corner));
         },
-        {% endif %}
         startGraphPointer(i, id, event, mode, corner) {
             if (event.button !== 0 || event.isPrimary === false || !this.graphPaperActive(i)) return;
             const holder = event.currentTarget;
