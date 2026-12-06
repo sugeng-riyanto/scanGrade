@@ -86,8 +86,8 @@
         <label class="space-y-1">
           <span class="block text-sm" x-text="t('Bahasa aturan','Rules language')"></span>
           <select name="terms_lang" class="input min-h-[44px]" x-model="consentLang">
-            <option value="id" lang="id"{% if terms_lang != 'en' %} selected{% endif %}>Bahasa Indonesia</option>
-            <option value="en" lang="en"{% if terms_lang == 'en' %} selected{% endif %}>English</option>
+            <option value="id"{% if terms_lang != 'en' %} selected{% endif %}>Bahasa Indonesia</option>
+            <option value="en"{% if terms_lang == 'en' %} selected{% endif %}>English</option>
           </select>
         </label>
       </div>

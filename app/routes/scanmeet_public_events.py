@@ -126,10 +126,10 @@ def _event(db, event_id, actor):
     if not compare_digest(access["pin_digest"], invites.verify_digest(key, str(event_id), pin)):
         abort(409)
     event = Event(row["id"], row["school_id"], row["host_id"], row["status"], row["room_kind"])
-    role = _role(db, event, actor)
-    if role is None:
+    seat = _role(db, event, actor)
+    if seat is None:
         abort(404)
-    return row, event, role
+    return row, event, seat
 
 
 def _accepted(db, event, user_id):
@@ -199,14 +199,14 @@ def create():
     return redirect(url_for("scanmeet.events.detail", event_id=room_id), code=303)
 
 
-def _page(row, event, role, *, waiting=(), pending=False, display_name="", origin="",
+def _page(row, event, seat, *, waiting=(), pending=False, display_name="", origin="",
           terms_lang="id", error=()):
-    return render_template("scanmeet/public_event.html", event=row, role=role, waiting=waiting,
+    return render_template("scanmeet/public_event.html", event=row, role=seat, waiting=waiting,
                            pending=pending, display_name=display_name, origin=origin,
                            terms_lang=terms_lang, terms_version=invites.TERMS_VERSION,
                            join_error=error[0] if error else "", join_error_en=error[1] if error else "",
-                           join_path=url_for("scanmeet.events.detail", event_id=event.id) if role == "host" else None,
-                           passcode=invites.issue_passcode(_pin_key(), event.id) if role == "host" else None,
+                           join_path=url_for("scanmeet.events.detail", event_id=event.id) if seat == "host" else None,
+                           passcode=invites.issue_passcode(_pin_key(), event.id) if seat == "host" else None,
                            time_label=_time_label(row["scheduled_at"]))
 
 
@@ -215,10 +215,10 @@ def _page(row, event, role, *, waiting=(), pending=False, display_name="", origi
 def detail(event_id: UUID):
     db = get_supabase()
     actor = _identity(db, g.user_id)
-    row, event, role = _event(db, event_id, actor)
-    pending = bool(role == "lobby" and _accepted(db, event, actor.id))
+    row, event, seat = _event(db, event_id, actor)
+    pending = bool(seat == "lobby" and _accepted(db, event, actor.id))
     waiting = []
-    if role == "host":
+    if seat == "host":
         requests = _rows(db.table(LOBBY).select("user_id").eq("room_id", event.id)
                          .eq("status", "waiting").not_.is_("requested_at", "null").order("requested_at").limit(40))
         if requests:
@@ -228,7 +228,7 @@ def detail(event_id: UUID):
             by_id = {person["user_id"]: person for person in people}
             waiting = [(user_id, by_id[user_id]["display_name"], by_id[user_id]["origin"])
                        for user_id in ids if user_id in by_id]
-    return _page(row, event, role, waiting=waiting, pending=pending)
+    return _page(row, event, seat, waiting=waiting, pending=pending)
 
 
 def _valid_text(value):
@@ -241,8 +241,8 @@ def _valid_text(value):
 def request_admission(event_id: UUID):
     db = get_supabase()
     actor = _identity(db, g.user_id)
-    row, event, role = _event(db, event_id, actor)
-    if role != "lobby":
+    row, event, seat = _event(db, event_id, actor)
+    if seat != "lobby":
         abort(403)
     name = request.form.get("display_name", "").strip()
     origin = request.form.get("origin", "").strip()
@@ -280,8 +280,8 @@ def request_admission(event_id: UUID):
 def review(event_id: UUID, user_id: UUID):
     db = get_supabase()
     actor = _identity(db, g.user_id)
-    _, event, role = _event(db, event_id, actor)
-    if role != "host" or str(user_id) == actor.id:
+    _, event, seat = _event(db, event_id, actor)
+    if seat != "host" or str(user_id) == actor.id:
         abort(403)
     decision = request.form.get("decision")
     if decision not in {"admitted", "denied"}:

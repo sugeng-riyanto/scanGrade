@@ -85,10 +85,10 @@ def admission(actor: Account | None, event: Event, lobby: Lobby | None, *,
     return "lobby" if lobby.status == "waiting" else None
 
 
-def publish_sources(role: str | None) -> tuple[str, ...]:
+def publish_sources(seat: str | None) -> tuple[str, ...]:
     """Parent attendees can speak and use a camera; sharing stays with the host."""
-    if role == "host":
+    if seat == "host":
         return ("camera", "microphone", "screen_share", "screen_share_audio")
-    if role == "attendee":
+    if seat == "attendee":
         return ("camera", "microphone")
     return ()
