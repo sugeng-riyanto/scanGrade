@@ -1,56 +1,129 @@
 {% extends "base.html" %}
 {% block title %}ScanMeet · Kehadiran{% endblock %}
 {% block page_title %}ScanMeet{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-room.css') }}">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ asset_v('css/scanmeet-attendance-report.css') }}">{% endblock %}
 {% block content %}
-<div class="sm-room-shell">
-  <header class="sm-room-hero">
-    <div class="sm-room-overview">
-      <div class="sm-room-meta"><span class="sm-room-brand">ScanMeet</span><span class="sm-room-chip" x-text="t('Khusus host dan co-host','Hosts and co-hosts only')"></span></div>
-      <h1 class="sm-room-title" x-text="t('Pelacak kehadiran','Attendance tracker')"></h1>
-      {% if room %}<p class="mt-2">{{ room.title }}</p>{% endif %}
-      <p class="mt-2 text-surface-600" x-text="t('Berdasarkan koneksi media. Ruang tunggu tidak dihitung.','Based on media connections. Waiting-room access is not counted.')"></p>
+{% set view = visuals|default(none) %}
+<div class="sma-shell">
+  <header class="sma-hero">
+    <div>
+      <p class="sma-tag" x-text="t('ScanMeet · Laporan privat','ScanMeet · Private report')"></p>
+      <h1 x-text="t('Kehadiran rapat','Meeting attendance')"></h1>
+      {% if room %}<p class="sma-title">{{ room.title }}</p>{% endif %}
+      <p x-text="t('Dihitung dari catatan koneksi, bukan ruang tunggu atau penilaian fokus.','Based on connection records, not the lobby or attention scoring.')"></p>
     </div>
-    <div class="sm-room-link">
+    <div class="sma-actions">
       {% if room %}
-      <a class="sm-room-export" href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='xlsx') }}">XLSX</a>
-      <a class="sm-room-export" href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='pdf') }}">PDF</a>
+      <a href="{{ url_for('scanmeet_attendance.index') }}" x-text="t('Riwayat laporan','Report history')"></a>
+      <a href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='xlsx') }}" aria-label="Unduh laporan XLSX">XLSX</a>
+      <a href="{{ url_for('scanmeet_attendance.export', room_id=room.id, kind='pdf') }}" aria-label="Unduh laporan PDF">PDF</a>
       {% else %}
-      <a class="sm-room-export" href="{{ url_for('scanmeet.rooms.index') }}" x-text="t('Kembali ke rapat','Back to meetings')"></a>
+      <a href="{{ url_for('scanmeet.rooms.index') }}" x-text="t('Kembali ke rapat','Back to meetings')"></a>
       {% endif %}
     </div>
   </header>
-  <section class="card sm-room-side">
   {% if room %}
-    <a href="{{ url_for('scanmeet_attendance.index') }}" class="sm-room-export" x-text="t('Riwayat kehadiran','Attendance history')"></a>
-    {% if rows %}
-    <div class="sm-room-attendance-table overflow-x-auto">
-      <table class="min-w-[660px]">
+    {% if view %}
+    <dl class="sma-metrics" aria-label="Ringkasan kehadiran">
+      <div><dt x-text="t('Pernah tersambung','Connected at least once')"></dt><dd>{{ view.participants }}</dd></div>
+      <div><dt x-text="t('Puncak terkonfirmasi','Confirmed peak')"></dt><dd>{{ view.peak if view.peak is not none else '—' }}</dd></div>
+      <div><dt x-text="t('Data parsial','Partial records')"></dt><dd>{{ view.partial }}</dd></div>
+      {% if view.unclosed is not none %}
+      <div><dt x-text="t('Belum tercatat keluar','No leave recorded yet')"></dt><dd>{{ view.unclosed }}</dd></div>
+      {% endif %}
+    </dl>
+    <section class="sma-panel" aria-labelledby="sma-graph">
+      <h2 id="sma-graph" x-text="t('Grafik koneksi','Connection chart')"></h2>
+      <p x-text="t('Puncak peserta yang tersambung bersamaan per rentang waktu. Hanya pasangan masuk dan keluar yang terkonfirmasi dihitung.','Peak simultaneous participants in each time interval. Only verified join and leave pairs are counted.')"></p>
+      {% if view.bins %}
+      <div class="sma-graph" aria-hidden="true">
+        {% for bin in view.bins %}<div class="sma-graph-slot"><span>{{ bin.count }}</span><div class="sma-graph-track"><i style="--amount: {{ bin.percent }}%"></i></div><span>{{ display_stamp(bin.start)[11:16] }}</span></div>{% endfor %}
+      </div>
+      <p class="sma-note">{{ display_stamp(view.start) }} – {{ display_stamp(view.end) }} WIB</p>
+      <details class="sma-disclosure">
+        <summary x-text="t('Lihat angka grafik','View chart values')"></summary>
+        <dl class="sma-values">{% for bin in view.bins %}<div><dt>{{ display_stamp(bin.start)[11:16] }} – {{ display_stamp(bin.end)[11:16] }} WIB</dt><dd>{{ bin.count }}</dd></div>{% endfor %}</dl>
+      </details>
+      {% else %}
+      <p class="sma-empty" x-text="t('Belum ada interval koneksi lengkap untuk digrafikkan. Ini bukan bukti ketidakhadiran.','There are no complete connection intervals to chart. This does not establish absence.')"></p>
+      {% endif %}
+    </section>
+    <section class="sma-panel" aria-labelledby="sma-timeline">
+      <h2 id="sma-timeline" x-text="t('Linimasa peserta','Participant timeline')"></h2>
+      <p x-text="t('Satu peserta bisa masuk beberapa kali. Perangkat yang tersambung bersamaan tidak dihitung dua kali.','A participant can reconnect. Overlapping devices are not counted twice.')"></p>
+      {% if view.timeline %}
+      <ol class="sma-people">
+        {% for line in view.timeline %}{% set row = line.row %}
+        <li><details>
+          <summary>
+            <span class="sma-person"><strong>{{ row.name }}</strong><span class="sma-chip{% if row.status == 'Parsial' %} sma-partial{% endif %}">{{ row.status }}</span></span>
+            <span class="sma-rail" aria-hidden="true">
+              {% for seg in line.segments %}<i style="--from: {{ seg.left }}%; --length: {{ seg.width }}%"></i>{% endfor %}
+            </span>
+            <span class="sma-minutes">{% if row.minutes is not none %}{{ row.minutes }} <span x-text="t('menit','min')"></span>{% else %}—{% endif %}</span>
+          </summary>
+          <p class="sma-note"><span x-text="t('Masuk awal','First join')"></span>: {{ display_stamp(row.first) }} WIB · <span x-text="t('Keluar terakhir','Last leave')"></span>: {{ display_stamp(row.last) }}</p>
+          {% if line.segments %}<ul class="sma-segments">{% for seg in line.segments %}<li>{{ display_stamp(seg.from)[11:] }} – {{ display_stamp(seg.to)[11:] }} WIB</li>{% endfor %}</ul>{% endif %}
+          {% if row.pending %}<p class="sma-note" x-text="t('Ada koneksi masuk tanpa catatan keluar. Durasi tidak ditebak.','A connection has no leave record. Its duration is not inferred.')"></p>{% endif %}
+        </details></li>
+        {% endfor %}
+      </ol>
+      {% else %}<p x-text="t('Belum ada linimasa yang dapat ditampilkan.','No timeline is available to display.')"></p>{% endif %}
+    </section>
+    {% endif %}
+    <section class="sma-panel" aria-labelledby="sma-table">
+      <h2 id="sma-table" x-text="t('Rincian koneksi','Connection details')"></h2>
+      {% if rows %}
+      <div class="sma-table overflow-x-auto" tabindex="0" role="region" aria-labelledby="sma-table"><table class="min-w-[660px]">
         <thead><tr>
           <th scope="col" x-text="t('Peserta','Participant')"></th><th scope="col">Status</th>
-          <th scope="col" x-text="t('Masuk awal','First join')"></th><th scope="col" x-text="t('Keluar terakhir','Last leave')"></th>
+          <th scope="col" x-text="t('Masuk awal (WIB)','First join (WIB)')"></th>
+          <th scope="col" x-text="t('Keluar terakhir (WIB)','Last leave (WIB)')"></th>
           <th scope="col" x-text="t('Menit terkonfirmasi','Verified minutes')"></th>
           <th scope="col" x-text="t('Koneksi','Connections')"></th>
         </tr></thead>
-        <tbody>
-          {% for row in rows %}<tr>
-            <th scope="row">{{ row.name }}</th>
-            <td>{% if row.status == 'Parsial' %}<span class="sm-room-chip" x-text="t('Parsial','Partial')"></span>
-              {% else %}<span class="sm-room-chip" x-text="t('Terkonfirmasi','Verified')"></span>{% endif %}</td>
-            <td>{{ display_stamp(row.first) }}</td>
-            <td>{% if row.last %}{{ display_stamp(row.last) }}{% else %}—{% endif %}</td>
-            <td>{{ row.minutes if row.minutes is not none else '—' }}</td><td>{{ row.connections }}</td>
-          </tr>{% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}<p x-text="t('Belum ada koneksi yang terkonfirmasi.','No confirmed media connections yet.')"></p>{% endif %}
-    <p x-text="t('Waktu tampil dalam WIB. Status parsial berarti sebagian data koneksi belum tercatat.','Times are in WIB. Partial means some connection data was not recorded.')"></p>
+        <tbody>{% for row in rows %}<tr>
+          <th scope="row">{{ row.name }}</th><td>{{ row.status }}</td>
+          <td>{{ display_stamp(row.first) }}</td><td>{{ display_stamp(row.last) }}</td>
+          <td>{{ row.minutes if row.minutes is not none else '—' }}</td><td>{{ row.connections }}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+      {% else %}<p x-text="t('Belum ada catatan koneksi.','No connection records yet.')"></p>{% endif %}
+      <p class="sma-note" x-text="t('Data parsial bukan bukti ketidakhadiran atau kurang fokus.','Partial data does not establish absence or lack of attention.')"></p>
+    </section>
+    {% if can_manage_attendance_shares|default(false) %}
+    <section class="sma-panel" aria-labelledby="sma-share">
+      <h2 id="sma-share" x-text="t('Bagikan izin ke admin sekolah','Give a school administrator access')"></h2>
+      <p x-text="t('Hanya admin sekolah yang Anda pilih yang bisa melihat atau mengunduh laporan ini. Pencabutan tidak menghapus salinan yang sudah diunduh.','Only selected school administrators can view or download this report. Revoking access does not erase previously downloaded copies.')"></p>
+      {% if attendance_share_candidates %}
+      <form class="sma-actions" method="post" action="{{ url_for('scanmeet_attendance.share_grant', room_id=room.id) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label><span x-text="t('Pilih admin sekolah','Choose a school administrator')"></span>
+          <select name="admin_id" required><option value="">—</option>
+            {% for candidate in attendance_share_candidates %}<option value="{{ candidate.id }}">{{ candidate.full_name or 'Admin sekolah' }}</option>{% endfor %}
+          </select>
+        </label>
+        <button type="submit" x-text="t('Izinkan akses','Grant access')"></button>
+      </form>
+      {% endif %}
+      <ul class="sma-grants">
+        {% for grant in attendance_shares %}<li>
+          <span>{{ grant.full_name or 'Admin sekolah' }}</span>
+          <form method="post" action="{{ url_for('scanmeet_attendance.share_revoke', room_id=room.id, admin_id=grant.admin_id) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" x-text="t('Cabut akses','Revoke access')"></button>
+          </form>
+        </li>{% else %}<li x-text="t('Belum dibagikan ke admin sekolah.','Not shared with a school administrator yet.')"></li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
   {% else %}
-    {% for item in rooms %}
-    <p><a class="sm-room-export" href="{{ url_for('scanmeet_attendance.detail', room_id=item.id) }}">{{ item.title }}</a></p>
-    {% else %}<p x-text="t('Belum ada rapat dalam riwayat Anda.','No meetings in your attendance history yet.')"></p>{% endfor %}
-  {% endif %}
+  <section class="sma-panel">
+    <h2 x-text="t('Laporan yang dapat Anda buka','Reports you can open')"></h2>
+    <ul class="sma-reports">{% for item in rooms %}
+    <li><a href="{{ url_for('scanmeet_attendance.detail', room_id=item.id) }}">{{ item.title }}</a></li>
+    {% else %}<li x-text="t('Belum ada laporan yang dapat Anda buka.','There are no reports available to you yet.')"></li>{% endfor %}</ul>
   </section>
+  {% endif %}
 </div>
 {% endblock %}

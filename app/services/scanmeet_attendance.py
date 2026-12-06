@@ -20,19 +20,17 @@ NOTE = ("Sumber: koneksi media ScanMeet, bukan daftar ruang tunggu. Durasi hanya
 def derive_attendance(events, names):
     """Pair a provider's join/leave by connection SID, without inventing missing times."""
     events_by_user = defaultdict(lambda: defaultdict(list))
-    end = None
     for row in events:
         when = parse_dt(row.get("happened_at"))
         if when is None:
             continue
-        if row["event_type"] == "room_finished":
-            end = when if end is None else min(end, when)
-        elif row.get("user_id") and row.get("participant_sid"):
+        if row["event_type"] in ("participant_joined", "participant_left") and row.get("user_id") and row.get("participant_sid"):
             events_by_user[row["user_id"]][row["participant_sid"]].append((when, row["event_type"]))
     result = []
     for who, sessions in events_by_user.items():
         spans, starts, observed_leaves = [], [], []
         incomplete = False
+        pending = False
         for session in sessions.values():
             joined = sorted(stamp for stamp, kind in session if kind == "participant_joined")
             if not joined:
@@ -44,12 +42,9 @@ def derive_attendance(events, names):
             if leaves:
                 observed_leaves.append(leaves[0])
                 spans.append((first, leaves[0]))
-            elif end is not None and end >= first:
-                # Room shutdown is not a confirmed individual exit. Report
-                # incomplete rather than making everyone present until shutdown.
-                incomplete = True
             else:
-                incomplete = True
+                # Never convert room shutdown or a missing leave into an exit.
+                incomplete = pending = True
         if not starts:
             continue
         merged = []
@@ -63,8 +58,85 @@ def derive_attendance(events, names):
             "name": names.get(who) or "Peserta", "status": "Parsial" if incomplete else "Terkonfirmasi",
             "first": min(starts), "last": max(observed_leaves) if observed_leaves else None,
             "minutes": minutes if merged else None, "connections": len(starts),
+            "spans": tuple(merged), "pending": pending,
         })
     return sorted(result, key=lambda row: (row["first"], row["name"].casefold()))
+
+
+def report_visuals(rows, room, *, now=None):
+    """Summarize confirmed spans, never extrapolating an open connection.
+
+    Per-user spans are already merged. Half-open intervals prevent a reconnect or
+    a simultaneous leave/join from double-counting a participant in the peak.
+    Percentages are display geometry, not a grade or a percentage of attention.
+    """
+    from datetime import datetime
+
+    clock = now or datetime.now(timezone.utc)
+    start = parse_dt(room.get("started_at"))
+    cutoff = parse_dt(room.get("ended_at"))
+    active = room.get("status") == "active" and cutoff is None
+    if active:
+        limit = parse_dt(room.get("expires_at"))
+        if limit and limit <= clock:
+            active = False
+        cutoff = min(clock, limit) if limit else clock
+    if cutoff is None and room.get("status") in ("ending", "ended"):
+        # If the room end has not been saved, do not infer presence beyond the
+        # latest observed exit. The rows still retain their partial evidence.
+        exits = [row["last"] for row in rows if row.get("last")]
+        cutoff = max(exits, default=None)
+    result = {
+        "participants": len(rows),
+        "partial": sum(row.get("status") == "Parsial" for row in rows),
+        "unclosed": sum(bool(row.get("pending")) for row in rows) if active else None,
+        "peak": None, "timeline": [], "bins": [], "start": start, "end": cutoff,
+    }
+    if not start or not cutoff or cutoff <= start:
+        return result
+
+    span_seconds = (cutoff - start).total_seconds()
+    changes = defaultdict(int)
+    for row in rows:
+        clipped = [(max(a, start), min(b, cutoff)) for a, b in row.get("spans", ())]
+        positions = []
+        for a, b in clipped:
+            if b <= a:
+                continue
+            positions.append({
+                "from": a, "to": b,
+                "left": round(100 * (a - start).total_seconds() / span_seconds, 3),
+                "width": round(100 * (b - a).total_seconds() / span_seconds, 3),
+            })
+            changes[a] += 1
+            changes[b] -= 1
+        result["timeline"].append({"row": row, "segments": positions})
+    if not changes:
+        return result
+
+    # Build the simultaneous-presence line only from validated join+leave pairs.
+    count = 0
+    intervals = []
+    points = sorted(changes)
+    for i, at in enumerate(points[:-1]):
+        count += changes[at]
+        intervals.append((at, points[i+1], count))
+    peak = max(value for _a, _b, value in intervals)
+    result["peak"] = peak
+    from math import ceil
+
+    # Prefer five-minute intervals; expand in five-minute increments for a
+    # long meeting so the final interval does not shift earlier time labels.
+    step = timedelta(minutes=5 * max(1, ceil(span_seconds / (12 * 300))))
+    a = start
+    while a < cutoff:
+        b = min(a + step, cutoff)
+        value = max((n for left, right, n in intervals if left < b and right > a), default=0)
+        result["bins"].append({
+            "start": a, "end": b, "count": value, "percent": round(100 * value / peak, 2),
+        })
+        a = b
+    return result
 
 
 def display_stamp(value):
@@ -76,7 +148,7 @@ def report_values(row):
             row["minutes"], row["connections"])
 
 
-def export_xlsx(title, rows):
+def export_xlsx(title, rows, *, visuals=None):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -109,12 +181,41 @@ def export_xlsx(title, rows):
     ws2["A1"].alignment = Alignment(wrap_text=True)
     ws2.column_dimensions["A"].width = 95
     ws2.row_dimensions[1].height = 45
+    if visuals and visuals.get("timeline"):
+        timeline = wb.create_sheet("Linimasa")
+        timeline.append(("Peserta", "Awal interval (WIB)", "Akhir interval (WIB)", "Menit"))
+        for line in visuals["timeline"]:
+            for segment in line["segments"]:
+                start, stop = segment["from"], segment["to"]
+                timeline.append((line["row"]["name"], display_stamp(start), display_stamp(stop),
+                                 round((stop - start).total_seconds() / 60, 1)))
+                timeline.cell(timeline.max_row, 1).data_type = "s"
+        timeline.freeze_panes = "B2"
+        timeline.auto_filter.ref = f"A1:D{timeline.max_row}"
+        for idx, width in enumerate((36, 26, 26, 16), 1):
+            timeline.column_dimensions[get_column_letter(idx)].width = width
+    if visuals and visuals.get("bins"):
+        from openpyxl.chart import BarChart, Reference
+
+        graph = wb.create_sheet("Grafik koneksi")
+        graph.append(("Mulai (WIB)", "Puncak terkonfirmasi", "Akhir (WIB)"))
+        for slot in visuals["bins"]:
+            graph.append((display_stamp(slot["start"]), slot["count"], display_stamp(slot["end"])))
+        graph.column_dimensions["A"].width = 24
+        graph.column_dimensions["B"].width = 24
+        graph.column_dimensions["C"].width = 24
+        bars = BarChart()
+        bars.title = "Koneksi terkonfirmasi per rentang"
+        bars.y_axis.title = "Jumlah peserta"
+        bars.add_data(Reference(graph, min_col=2, min_row=1, max_row=graph.max_row), titles_from_data=True)
+        bars.set_categories(Reference(graph, min_col=1, min_row=2, max_row=graph.max_row))
+        graph.add_chart(bars, "E2")
     wb.save(out)
     out.seek(0)
     return out
 
 
-def export_pdf(title, rows):
+def export_pdf(title, rows, *, visuals=None):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import getSampleStyleSheet
@@ -145,6 +246,27 @@ def export_pdf(title, rows):
             ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
         ]))
         story.append(table)
+    if visuals and visuals.get("bins"):
+        chart_rows = [["Rentang (WIB)", "Puncak terkonfirmasi", "Grafik"]]
+        from reportlab.graphics.shapes import Drawing, Rect
+
+        for slot in visuals["bins"]:
+            bar = Drawing(280, 12)
+            if slot["count"]:
+                bar.add(Rect(0, 1, slot["percent"] * 2.6, 9,
+                             strokeColor=None, fillColor=colors.HexColor("#2563EB")))
+            chart_rows.append([f"{display_stamp(slot['start'])} – {display_stamp(slot['end'])}",
+                               str(slot["count"]), bar])
+        story.extend((Spacer(1, 14), Paragraph("Puncak koneksi per rentang", styles["Heading2"]),
+                      Table(chart_rows, colWidths=(315, 125, 290), repeatRows=1)))
+    if visuals and any(line["segments"] for line in visuals.get("timeline", [])):
+        timeline_rows = [["Peserta", "Awal interval (WIB)", "Akhir interval (WIB)"]]
+        for line in visuals["timeline"]:
+            for segment in line["segments"]:
+                timeline_rows.append([Paragraph(escape(line["row"]["name"]), styles["Normal"]),
+                                      display_stamp(segment["from"]), display_stamp(segment["to"])])
+        story.extend((Spacer(1, 14), Paragraph("Linimasa koneksi terkonfirmasi", styles["Heading2"]),
+                      Table(timeline_rows, colWidths=(270, 220, 220), repeatRows=1)))
     SimpleDocTemplate(out, pagesize=landscape(A4), leftMargin=30, rightMargin=30,
                       topMargin=26, bottomMargin=26).build(story)
     out.seek(0)

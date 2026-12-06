@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from flask import Blueprint, abort, current_app, g, render_template, request, send_file
+from flask import Blueprint, abort, current_app, g, redirect, render_template, request, send_file, url_for
 from postgrest.exceptions import APIError
 
 from app.routes import scanmeet_rooms as rooms
@@ -10,6 +10,7 @@ from app.services import scanmeet_attendance as attendance
 from app.services.live_policy import participant_identity, setting
 from app.services.scanmeet_class_sfu import dedicated_config
 from app.utils.auth import get_supabase, login_required
+from app.utils.csrf import csrf_required
 from app.utils.exam_window import parse_dt
 
 attendance_bp = Blueprint("scanmeet_attendance", __name__)
@@ -17,29 +18,116 @@ ROOM_FIELDS = rooms.ROOM_FIELDS + ",started_at,ended_at"
 EVENT_FIELDS = "user_id,participant_sid,event_type,happened_at"
 BODY_LIMIT = 65536
 MAX_EVENTS = 4000
+SHARES_TABLE = "scanmeet_attendance_shares"
+SHARE_RPC = "scanmeet_set_attendance_share"
+SHARE_FLAG = "SCANMEET_ATTENDANCE_SHARING_ENABLED"
+MAX_SHARES = 32
 
 
 def enabled():
     return rooms.class_rooms_enabled() and setting(current_app.config, "SCANMEET_ATTENDANCE_ENABLED").lower() in {"on", "true", "1", "yes"}
 
 
+def sharing_enabled():
+    return enabled() and setting(current_app.config, SHARE_FLAG).lower() in {"on", "true", "1", "yes"}
+
+
+def _room_fields():
+    return ROOM_FIELDS + ",retention_purged_at" if sharing_enabled() else ROOM_FIELDS
+
+
 def _report_role(db, actor, room):
-    if actor.school_id != room["school_id"] or room["status"] not in {"active", "ending", "ended"}:
+    if (not actor.school_id or actor.school_id != room["school_id"] or room["room_kind"] not in rooms.ROOM_TYPES
+            or room["status"] not in {"active", "ending", "ended"} or room.get("retention_purged_at")):
         return None
     started = parse_dt(room.get("started_at"))
-    if not started or datetime.now(timezone.utc) - started > attendance.REPORT_WINDOW:
+    now = datetime.now(timezone.utc)
+    if not started or not started <= now < started + attendance.REPORT_WINDOW:
         return None
-    # Cohost access is rechecked on each export. The room ID is not permission.
+    # Check current co-host status before looking for any separate admin grant.
     lobby = rooms._own_lobby(db, room["id"], actor.id)
     role = rooms._role(db, room, actor, rooms._assignments(db, actor), lobby)
-    return role if role in {"host", "cohost"} else None
+    if role in {"host", "cohost"}:
+        return role
+    if actor.role != rooms.policy.SCHOOL_ADMIN or not sharing_enabled():
+        return None
+    grant = rooms._one(db.table(SHARES_TABLE).select("admin_id")
+                       .eq("room_id", room["id"]).eq("school_id", room["school_id"])
+                       .eq("admin_id", actor.id).gt("expires_at", now.isoformat()))
+    return "shared_admin" if grant else None
 
 
-def _room_report(db, actor, room_id):
-    room = rooms._one(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("id", str(room_id)))
-    if not room or not _report_role(db, actor, room):
+def _room_report(db, actor, room_id, *, manage_shares=False):
+    room = rooms._one(db.table("scanmeet_class_rooms").select(_room_fields()).eq("id", str(room_id)))
+    role = _report_role(db, actor, room) if room else None
+    if not role or (manage_shares and role not in {"host", "cohost"}):
         abort(404)
     return room
+
+
+def _share_context(db, actor, room):
+    manage = sharing_enabled() and _report_role(db, actor, room) in {"host", "cohost"}
+    if not manage:
+        return {"can_manage_attendance_shares": False, "attendance_share_candidates": [], "attendance_shares": []}
+    candidates = rooms._rows(db.table("profiles").select("id,full_name")
+                             .eq("school_id", room["school_id"]).eq("role", rooms.policy.SCHOOL_ADMIN)
+                             .eq("status", "active").order("full_name").limit(100))
+    grants = rooms._rows(db.table(SHARES_TABLE).select("admin_id,granted_at").eq("room_id", room["id"])
+                         .eq("school_id", room["school_id"]).gt("expires_at", datetime.now(timezone.utc).isoformat())
+                         .order("granted_at", desc=True).limit(MAX_SHARES))
+    names = {row["id"]: row.get("full_name") or "Admin sekolah" for row in candidates}
+    granted = {row["admin_id"] for row in grants}
+    return {
+        "can_manage_attendance_shares": True,
+        "attendance_share_candidates": [row for row in candidates if row["id"] not in granted and row["id"] != actor.id],
+        "attendance_shares": [{"admin_id": row["admin_id"], "full_name": names.get(row["admin_id"], "Admin tidak dalam daftar aktif")}
+                              for row in grants],
+    }
+
+
+def _set_share(room_id, admin_id, allow):
+    if not sharing_enabled():
+        abort(404)
+    db = get_supabase()
+    actor = rooms._actor(db, g.user_id)
+    _room_report(db, actor, room_id, manage_shares=True)
+    try:
+        changed = db.rpc(SHARE_RPC, {"p_room_id": str(room_id), "p_actor_id": actor.id,
+                                   "p_admin_id": str(admin_id), "p_allow": allow}).execute().data
+    except APIError as exc:
+        if exc.code == "23514":
+            abort(409)
+        if exc.code == "42501":
+            abort(404)
+        abort(503)
+    if changed is not True:
+        abort(404)
+    return _private(redirect(url_for("scanmeet_attendance.detail", room_id=room_id), code=303))
+
+
+@attendance_bp.post("/scanmeet/attendance/<uuid:room_id>/shares")
+@login_required
+@csrf_required
+def share_grant(room_id):
+    if not sharing_enabled():
+        abort(404)
+    try:
+        admin_id = UUID(request.form.get("admin_id", ""))
+    except ValueError:
+        abort(400)
+    return _set_share(room_id, admin_id, True)
+
+
+@attendance_bp.post("/scanmeet/attendance/<uuid:room_id>/shares/<uuid:admin_id>/revoke")
+@login_required
+@csrf_required
+def share_revoke(room_id, admin_id):
+    return _set_share(room_id, admin_id, False)
+
+
+def _visuals(rows, room):
+    builder = getattr(attendance, "report_visuals", None)
+    return builder(rows, room) if builder is not None else None
 
 
 def _report_rows(db, room_id):
@@ -65,6 +153,7 @@ def _report_rows(db, room_id):
 def _private(response):
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 
@@ -77,17 +166,27 @@ def index():
     actor = rooms._actor(db, g.user_id)
     if not actor.school_id or actor.role not in rooms.policy.STAFF | {rooms.policy.SCHOOL_ADMIN}:
         abort(404)
-    hosted = rooms._rows(db.table("scanmeet_class_rooms").select(ROOM_FIELDS)
+    hosted = rooms._rows(db.table("scanmeet_class_rooms").select(_room_fields())
                         .eq("school_id", actor.school_id).eq("host_id", actor.id)
                         .in_("status", ["active", "ending", "ended"])
                         .order("started_at", desc=True).limit(80))
     grants = rooms._rows(db.table("scanmeet_class_lobby").select("room_id").eq("user_id", actor.id)
                          .eq("status", "admitted").not_.is_("cohost_granted_at", "null")
                          .order("cohost_granted_at", desc=True).limit(80))
-    joined = rooms._rows(db.table("scanmeet_class_rooms").select(ROOM_FIELDS)
+    joined = rooms._rows(db.table("scanmeet_class_rooms").select(_room_fields())
                         .eq("school_id", actor.school_id)
                         .in_("id", [grant["room_id"] for grant in grants])) if grants else []
-    candidates = {row["id"]: row for row in [*hosted, *joined]}
+    explicitly_shared = []
+    if actor.role == rooms.policy.SCHOOL_ADMIN and sharing_enabled():
+        access = rooms._rows(db.table(SHARES_TABLE).select("room_id")
+                            .eq("school_id", actor.school_id).eq("admin_id", actor.id)
+                            .gt("expires_at", datetime.now(timezone.utc).isoformat())
+                            .order("expires_at", desc=True).limit(80))
+        if access:
+            explicitly_shared = rooms._rows(db.table("scanmeet_class_rooms").select(_room_fields())
+                                             .eq("school_id", actor.school_id)
+                                             .in_("id", [row["room_id"] for row in access]))
+    candidates = {row["id"]: row for row in [*hosted, *joined, *explicitly_shared]}
     matched = [row for row in candidates.values() if _report_role(db, actor, row)]
     matched.sort(key=lambda row: row["started_at"], reverse=True)
     return _private(current_app.make_response(render_template("scanmeet/attendance.html", rooms=matched)))
@@ -99,9 +198,17 @@ def detail(room_id):
     if not enabled():
         abort(404)
     db = get_supabase()
-    room = _room_report(db, rooms._actor(db, g.user_id), room_id)
+    actor = rooms._actor(db, g.user_id)
+    room = _room_report(db, actor, room_id)
     rows = _report_rows(db, room_id)
-    return _private(current_app.make_response(render_template("scanmeet/attendance.html", room=room, rows=rows, display_stamp=attendance.display_stamp)))
+    context = _share_context(db, actor, room)
+    # Recheck active profile and visibility after reading events, before giving
+    # any of those events to the HTML response.
+    _room_report(db, rooms._actor(db, g.user_id), room_id)
+    return _private(current_app.make_response(render_template(
+        "scanmeet/attendance.html", room=room, rows=rows, display_stamp=attendance.display_stamp,
+        visuals=_visuals(rows, room), **context,
+    )))
 
 
 @attendance_bp.get("/scanmeet/attendance/<uuid:room_id>/export/<kind>")
@@ -113,7 +220,9 @@ def export(room_id, kind):
     room = _room_report(db, rooms._actor(db, g.user_id), room_id)
     rows = _report_rows(db, room_id)
     converter = attendance.export_xlsx if kind == "xlsx" else attendance.export_pdf
-    body = converter(room["title"], rows)
+    visuals = _visuals(rows, room)
+    body = converter(room["title"], rows, visuals=visuals) if visuals is not None else converter(room["title"], rows)
+    _room_report(db, rooms._actor(db, g.user_id), room_id)
     return _private(send_file(body, as_attachment=True, conditional=False,
                               download_name=f"scanmeet-kehadiran-{room_id}.{kind}"))
 
