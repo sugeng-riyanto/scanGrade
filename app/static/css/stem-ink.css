@@ -79,3 +79,10 @@
     border-radius: .2rem;
 }
 .sg-answer-ink-chip img { display: inline-block; max-width: 100%; }
+
+/* The canvas uses one fixed dark pen colour. Lighten those strokes to match
+ * dark paper without painting a background or changing the saved drawing. */
+@media screen {
+    .dark .sg-answer-ink-chip img,
+    .dark .sg-answer-ink-image { filter: invert(1); }
+}

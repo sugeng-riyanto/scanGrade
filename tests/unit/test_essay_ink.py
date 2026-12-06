@@ -176,3 +176,16 @@ def test_teacher_detail_displays_canvas_essay_insert_between_lines(app):
     expected = ('Awal &lt;b&gt;\n<img class="sg-answer-ink-image" '
                 f'src="{src}" alt="Tulisan tangan siswa">\nAkhir')
     assert expected in rendered
+
+
+def test_transparent_canvas_png_remains_transparent_in_storage():
+    from PIL import ImageDraw
+
+    image = Image.new("RGBA", (60, 35), (0, 0, 0, 0))
+    ImageDraw.Draw(image).line((5, 5, 50, 29), fill=(20, 25, 36, 255), width=3)
+    out = BytesIO()
+    image.save(out, format="PNG")
+    png = "data:image/png;base64," + b64encode(out.getvalue()).decode("ascii")
+    answer = {"0": {"text": MARKER, "ink_inserts": {ID: png}}}
+    sanitize_essay_ink_answers(answer, {"0": "essay_text"})
+    assert essay_ink_parts(answer["0"], MARKER) == [{"src": png}]

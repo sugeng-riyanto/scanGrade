@@ -132,9 +132,9 @@
         const cropped = canvas.ownerDocument.createElement('canvas');
         cropped.width = Math.max(1, x1 - x0);
         cropped.height = Math.max(1, y1 - y0);
-        const ctx = cropped.getContext('2d', {alpha:false});
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, cropped.width, cropped.height);
+        // The pad contains strokes only; its guide/background lives in CSS.
+        // Keep transparent pixels so this lays over the paper like real ink.
+        const ctx = cropped.getContext('2d', {alpha:true});
         ctx.drawImage(canvas, -x0, -y0);
         const png = cropped.toDataURL('image/png');
         return valid(png) ? png : '';
