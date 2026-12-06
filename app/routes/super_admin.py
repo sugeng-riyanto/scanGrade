@@ -5,7 +5,7 @@ import re
 import secrets
 from datetime import datetime, timezone, timedelta
 from flask import (Blueprint, render_template, g, request, jsonify, redirect, flash,
-                   current_app, send_file, make_response, abort)
+                   current_app, send_file, make_response, abort, url_for)
 from app.utils.auth import (login_required, get_supabase, list_all_auth_users,
                             role_required)
 from app.utils.helpers import read_with_retry, row_or_none
@@ -2830,3 +2830,42 @@ def scanmeet_ordinary_pilot():
     if result in ("no_license", "ineligible", "already_ordinary", "not_pilot", "used", "room_busy"):
         return jsonify(error="Lisensi tidak memenuhi syarat atau jatah pilot telah digunakan."), 409
     return jsonify(error="Pilot belum dapat diperbarui."), 503
+
+
+@super_bp.get("/scanmeet-media-operations")
+@_sa_required
+def scanmeet_media_operations():
+    return _scanmeet_media_status()
+
+
+@super_bp.post("/scanmeet-media-operations/renew")
+@_sa_required
+@csrf_required
+def scanmeet_media_renew():
+    from app.services import scanmeet_tls_admin as tls
+
+    if not tls.enabled(current_app.config):
+        return _scanmeet_media_status(notice="disabled", code=404)
+    # The fixed operation has no host, URL, command or deployment input.
+    if request.args or set(request.form) != {"_csrf_token", "confirm"} or request.form.getlist("confirm") != ["yes"]:
+        return _scanmeet_media_status(notice="confirm", code=400)
+    result = tls.request_renewal(get_supabase, g.user_id)
+    if result == "forbidden":
+        abort(403)
+    if result == "queued":
+        response = redirect(url_for("super_admin.scanmeet_media_operations"), code=303)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    return _scanmeet_media_status(notice=result, code=409 if result in ("busy", "cooldown") else 503)
+
+
+def _scanmeet_media_status(*, notice=None, code=200):
+    from app.services import scanmeet_tls_admin as tls
+
+    state = tls.status(get_supabase, g.user_id) if tls.enabled(current_app.config) else {"state": "disabled"}
+    if state["state"] == "forbidden":
+        abort(403)
+    response = make_response(render_template("super_admin/scanmeet_media_operations.html", state=state, notice=notice), code)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
