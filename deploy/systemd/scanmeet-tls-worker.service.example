@@ -1,0 +1,36 @@
+# Inactive example. Install only on the approved media operator host.
+[Unit]
+Description=ScanMeet fixed-purpose certificate lease worker
+Wants=network-online.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=simple
+User=scanmeet-tls-worker
+Group=scanmeet-tls-worker
+WorkingDirectory=/opt/scanmeet-tls-worker
+ExecStart=/opt/scanmeet-tls-worker/venv/bin/python -I -B /opt/scanmeet-tls-worker/scanmeet_tls_worker.py
+LoadCredential=pg_conninfo:/etc/scanmeet/tls-worker-pg-conninfo
+Restart=on-failure
+RestartSec=15s
+RestartPreventExitStatus=78
+TimeoutStopSec=20s
+UMask=0077
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
