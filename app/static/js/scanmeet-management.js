@@ -47,6 +47,13 @@
         if (!reply) throw Error(text("Server tidak memberi jawaban yang dapat dibaca. Muat ulang untuk memeriksa status.", "The server did not return a readable response. Reload to check the status."));
         if (!response.ok) throw Error(reply.message || reply.error || text("Perubahan belum tersimpan.", "Changes were not saved."));
         succeeded = true;
+        if (reply.room_shutdown_unverified === true) {
+          if (output) output.textContent = text(
+            "Izin masuk dicabut. Penutupan ruang media belum terverifikasi.",
+            "Access revoked. Media room shutdown is not yet verified."
+          );
+          return; // Keep the distinction visible, rather than reloading after one second.
+        }
         if (output) output.textContent = reply.cleanup_pending?.length
           ? text("Akses dicabut. Penghentian media sedang dicoba ulang; ujian tetap berjalan.", "Access revoked. Media shutdown is being retried; exams continue.")
           : reply.message || text("Tersimpan.", "Saved.");
