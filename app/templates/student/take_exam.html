@@ -6610,9 +6610,12 @@ function examApp(duration, totalQ) {
                         }
                     }
                     data[oi] = { type: q.type, text: textAnswer, pages: pagesData };
-                    const handwriting = this.activeInkInserts(i, textAnswer);
-                    if (Object.keys(handwriting).length) data[oi].ink_inserts = handwriting;
-                    if (hasParas || this.inkInserts[i]) {
+                    const hasInkState = Boolean(this.inkInserts?.[i]);
+                    if (hasInkState) {
+                        const handwriting = this.activeInkInserts(i, textAnswer);
+                        if (Object.keys(handwriting).length) data[oi].ink_inserts = handwriting;
+                    }
+                    if (hasParas || hasInkState) {
                         data[oi].paragraphs = paras
                             .filter(p => p.text.trim())
                             .map(p => ({id: p.id, text: p.text, html: p.html, order: p.order}));

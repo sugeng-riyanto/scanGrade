@@ -609,7 +609,10 @@ class TestTheWiring:
         and dropped the caret; the content is written once from `initialHtml`."""
         src = TAKE.read_text(encoding="utf-8")
         assert 'x-html="para.html' not in src
-        assert src.count("x-init=\"$el.innerHTML = para.initialHtml") == 2
+        assert src.count('x-init="restoreEssayParagraph(i, $el, para)"') == 2
+        assert 'x-effect="restoreEssayParagraph' not in src
+        assert "const html = para.initialHtml || para.html" in src
+        assert "window.SGEssayInk.restore(el, html, this.inkInserts[i]" in src
 
     def test_a_fresh_essay_has_a_paragraph_before_the_first_key(self):
         src = TAKE.read_text(encoding="utf-8")
