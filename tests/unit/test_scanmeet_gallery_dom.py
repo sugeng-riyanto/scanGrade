@@ -36,7 +36,8 @@ const dom = new JSDOM(`<html lang="en">
   <button data-sm-join></button><button data-sm-leave hidden></button>
   <input type="checkbox" data-sm-audio-only><input data-sm-call-csrf value="synthetic">
   <p data-sm-call-status></p>${personal ? view : ''}<section data-sm-share-focus hidden><h3 data-sm-share-caption></h3>
-  <div data-sm-share-media></div></section><ul data-sm-tracks hidden></ul><p data-sm-gallery-empty></p>
+  <div data-sm-clean-shell><div data-sm-share-media tabindex="-1"></div>
+  <button type="button" data-sm-clean-close hidden></button></div></section><ul data-sm-tracks hidden></ul><p data-sm-gallery-empty></p>
   <div data-sm-gallery-nav hidden><button data-sm-gallery-prev></button><p data-sm-gallery-count></p>
   <button data-sm-gallery-next></button></div>${personal ? '</div>' : ''}<div data-sm-audio-tracks hidden></div>
 ${showControls ? menu : ''}</section></html>`,{runScripts:'outside-only',url:'https://scanmeet.invalid/'});
@@ -248,19 +249,22 @@ w.eval(fs.readFileSync('app/static/js/scanmeet-call.js','utf8'));
    let nativeRequests=0;
    let fullscreenElement=null;
    Object.defineProperty(w.document,'fullscreenElement',{get:()=>fullscreenElement});
-   $('view').requestFullscreen=async()=>{nativeRequests++;fullscreenElement=$('view');w.document.dispatchEvent(new w.Event('fullscreenchange'));};
+   $('view').requestFullscreen=async()=>{assert.fail('Native fullscreen must exclude the room chrome');};
+   $('share-media').requestFullscreen=async()=>{nativeRequests++;fullscreenElement=$('share-media');w.document.dispatchEvent(new w.Event('fullscreenchange'));};
    w.document.exitFullscreen=async()=>{fullscreenElement=null;w.document.dispatchEvent(new w.Event('fullscreenchange'));};
    assert.equal(nativeRequests,0);
    $('view-full').click();await wait();assert.equal(nativeRequests,1);
    assert.equal($('view').dataset.layout,'share');assert.equal($('view-full').getAttribute('aria-pressed'),'true');
-   $('view-full').click();await wait();assert.equal($('view').dataset.layout,'split');
-   $('view').requestFullscreen=async()=>{throw new Error('denied');};
-   $('view-full').click();await wait();assert.equal($('view').dataset.expanded,'true');
-   $('view-full').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-   assert.equal($('view').dataset.expanded,undefined);assert.equal($('view').dataset.layout,'split');
-   $('view-full').click();await wait();assert.equal($('view').dataset.expanded,'true');
+   assert.equal(fullscreenElement,$('share-media'));assert.equal($('clean-close').hidden,true);
+   await w.document.exitFullscreen();await wait();assert.equal($('view').dataset.layout,'split');
+   $('share-media').requestFullscreen=async()=>{throw new Error('denied');};
+   $('view-full').click();await wait();assert.equal($('clean-shell').dataset.cleanFallback,'true');
+   assert.equal(w.document.activeElement,$('clean-close'));
+   $('clean-close').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   assert.equal($('clean-shell').dataset.cleanFallback,undefined);assert.equal($('view').dataset.layout,'split');
+   $('view-full').click();await wait();assert.equal($('clean-shell').dataset.cleanFallback,'true');
    controls.soundOnly.checked=true;controls.soundOnly.dispatchEvent(new w.Event('change'));
-   assert.equal($('view').dataset.expanded,undefined);assert.equal(secondShare.isDesired,false);
+   assert.equal($('clean-shell').dataset.cleanFallback,undefined);assert.equal(secondShare.isDesired,false);
    assert.equal(speakerVideo(),null);assert.equal(audioCount(),31);
    assert.equal(maxWantedCameras,16);assert.equal(tickets,2);assert.equal(moderationCalls.length,3);
    $('leave').click();await wait();assert.equal($('view-tools').hidden,true);

@@ -77,10 +77,12 @@ const {JSDOM}=require('jsdom');
 const dom=new JSDOM(`<details open data-sm-whiteboard data-live="/private/board" data-can-edit="yes">
 <summary>Board</summary><canvas data-board-surface width="1000" height="560"></canvas>
 <input data-board-color value="#173762"><input data-board-width value="4">
+<button data-board-stylus></button><p data-board-stylus-hint></p>
 <input data-board-csrf value="synthetic-token"><button data-board-publish></button>
 <button data-board-undo></button><button data-board-redo></button><button data-board-copy></button>
 <p data-board-status></p></details>`, {runScripts:'outside-only',pretendToBeVisual:true,url:'https://scanmeet.invalid/'});
 const w=dom.window, canvas=w.document.querySelector('canvas'), frames=new Map();
+w.PointerEvent=w.MouseEvent;
 let seq=0, copied=0, composed=0, textPaint=0, sent;
 w.requestAnimationFrame=(fn)=>{frames.set(++seq,fn);return seq;};
 w.cancelAnimationFrame=(id)=>frames.delete(id);
@@ -123,7 +125,7 @@ w.eval(fs.readFileSync('app/static/js/scanmeet-board.js','utf8'));
   assert.equal(frames.size,0);
   assert.equal(sent.revision,1);assert.equal(sent.strokes.length,2);
   assert.deepEqual(sent.strokes[1].points.at(-1),[105,80]);
-  assert.equal(textPaint,2);
+  assert.equal(textPaint,3); // Final local preview, then confirmed server redraw.
   w.close();
 })().catch(e=>{console.error(e);process.exitCode=1;w.close();});
 """
