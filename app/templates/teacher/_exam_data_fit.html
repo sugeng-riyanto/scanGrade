@@ -5,7 +5,7 @@
 <details class="sg-fit-panel" data-sg-fit-panel
          data-allow-linear="{{ 'true' if fit_policy.get('linear') else 'false' }}"
          data-allow-quadratic="{{ 'true' if fit_policy.get('quadratic') else 'false' }}"
-         x-init="window.SgGraphFitPanel?.install($el, () => graphMode === 'desmos' ? graphApi : null)">
+         x-init="window.SgGraphFitPanel?.install($el, () => graphMode === 'desmos' ? graphApi : null, source => prepareGraphAnswer(source))">
     <summary x-text="t('Data & garis terbaik','Data & best fit')"></summary>
     <div class="sg-fit-body">
         <p x-text="t('Masukkan pasangan x dan y. Titik ukur ditandai ×; garis atau kurva hanya ditampilkan pada rentang data.','Enter paired x and y values. Measured points are marked ×; a line or curve is shown only within the measured range.')"></p>
@@ -53,8 +53,10 @@
             <span data-fit-legend-curve hidden><b aria-hidden="true">━</b> <span x-text="t('Hasil fit','Fitted model')"></span></span>
         </div>
         <div class="sg-fit-local" data-fit-local hidden>
-            <p x-text="t('Grafik data lokal. Tidak ditambahkan ke kanvas jawaban.','Local data chart. It is not added to the answer canvas.')"></p>
+            <p x-text="t('Grafik data lokal','Local data chart')"></p>
             <svg viewBox="0 0 420 220" role="img"></svg>
+            <button type="button" data-fit-insert-local x-show="isEssayCurrent && canvasDraw[currentQ]" :disabled="graphCapturing"
+                    x-text="t('Sisipkan grafik data ke jawaban','Insert data chart on answer sheet')"></button>
         </div>
     </div>
 </details>
