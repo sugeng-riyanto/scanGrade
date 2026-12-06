@@ -7388,14 +7388,14 @@ function examApp(duration, totalQ) {
             holder.addEventListener('pointercancel', done);
             holder.addEventListener('lostpointercapture', done);
         },
-        async prepareGraphAnswer() {
+        async prepareGraphAnswer(sourceOverride) {
             const question = this.currentQ, page = this.page;
             const tools = window.SGGraphObjects;
             if (!tools || !this.graphPaperActive(question) || this.graphCapturing) return;
             this.graphCapturing = true;
             this.graphCaptureFailed = false;
             try {
-                const raster = await this.graphApi.snapshot();
+                const raster = await (typeof sourceOverride === 'function' ? sourceOverride() : this.graphApi.snapshot());
                 if (!this.graphPaperActive(question) || this.page !== page) return;
                 const source = tools.capture(raster);
                 if (!source) throw new Error('Graph image does not fit the portable limit');
