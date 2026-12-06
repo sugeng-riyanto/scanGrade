@@ -30,61 +30,13 @@
     });
 
     const form = document.getElementById('essay-package');
-    if (!form || !window.fetch || !URL.createObjectURL) return;
-    const button = form.querySelector('button[type=submit]');
+    if (!form) return;
     const status = form.querySelector('[data-file-status]');
-    const native = form.querySelector('[data-native-download]');
-    form.addEventListener('submit', async event => {
-        if (event.submitter === native) {
-            show(status, 'notice', tr('Lihat progres di pengelola unduhan browser.',
-                'Check your browser’s download manager for progress.'));
-            return;
-        }
-        event.preventDefault();
-        if (button.disabled) return;
-        button.disabled = true;
-        native.hidden = true;
-        show(status, 'busy', tr('Menyiapkan ZIP. Berkasnya lagi berbaris rapi.',
-            'Preparing your ZIP. The files are lining up neatly.'));
-        const url = new URL(form.action);
-        url.search = new URLSearchParams(new FormData(form));
-        url.searchParams.set('inline_transfer', '1');
-        let objectUrl;
-        let link;
-        try {
-            const response = await fetch(url, {redirect: 'error'});
-            if (response.status === 413) {
-                native.hidden = false;
-                show(status, 'notice', tr('Paket besar. Gunakan unduhan browser agar tablet tidak terbebani.',
-                    'Large package. Use the browser download to avoid loading it into tablet memory.'));
-                return;
-            }
-            if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'application/zip') {
-                throw new Error('unexpected download response');
-            }
-            const blob = await response.blob();
-            const expected = response.headers.get('content-length');
-            if (!blob.size || (expected !== null && Number(expected) !== blob.size)) {
-                throw new Error('incomplete ZIP');
-            }
-            const filename = /filename="?([a-zA-Z0-9_]+\.zip)"?/i
-                .exec(response.headers.get('content-disposition') || '')?.[1] || 'ScanGrade.zip';
-            objectUrl = URL.createObjectURL(blob);
-            link = document.createElement('a');
-            link.href = objectUrl;
-            link.download = filename;
-            link.hidden = true;
-            form.append(link);
-            link.click();
-            show(status, 'success', tr('ZIP diterima browser. Cek folder Unduhan untuk hasilnya.',
-                'Your browser received the ZIP. Check Downloads for the file.'));
-        } catch {
-            show(status, 'error', tr('ZIP gagal diunduh. Periksa koneksi atau masuk kembali, lalu coba lagi.',
-                'Could not download the ZIP. Check your connection or sign in again, then retry.'));
-        } finally {
-            link?.remove();
-            if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-            button.disabled = false;
-        }
+    // Use a native GET download on every device. Fetching and materialising
+    // a Blob duplicates the entire archive in browser memory and can exhaust
+    // tablets before the download starts. The server supplies Content-Length.
+    form.addEventListener('submit', () => {
+        show(status, 'notice', tr('ZIP dibuat di server. Lihat progres di pengelola unduhan browser.',
+            'The server is preparing your ZIP. Check your browser’s download manager for progress.'));
     });
 })();

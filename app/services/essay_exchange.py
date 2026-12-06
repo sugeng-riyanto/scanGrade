@@ -9,6 +9,7 @@ from itertools import chain, islice
 import json
 import math
 from tempfile import SpooledTemporaryFile
+from shutil import copyfileobj
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook, load_workbook
@@ -26,7 +27,8 @@ REMEDIAL = {"TIDAK", "PERTIMBANGKAN", "YA", "KEPUTUSAN_GURU"}
 MAX_UPLOAD = 5 * 1024 * 1024
 MAX_ROWS = 25000
 MAX_INLINE_DOWNLOAD = 24 * 1024 * 1024
-MAX_PACKAGE_ATTACHMENTS = 128 * 1024 * 1024
+PACKAGE_BATCH_SIZE = 2
+PREFERRED_PART_BYTES = 24 * 1024 * 1024
 PROMPT = """Nilai esai atau soal objektif sesuai jenisnya secara mandiri berdasarkan Soal.md, sheet Konteks, dan rubrik.
 Gunakan Soal_Asli.pdf jika disertakan untuk membaca gambar, tabel, rumus, atau konteks
 yang tidak jelas dalam Markdown. Kolom Lampiran_Jawaban menunjuk gambar jawaban di ZIP.
@@ -35,6 +37,22 @@ Isi Saran_AI tanpa mengubah ID_Jawaban, Nomor_Soal, atau header. Skor_Saran dala
 antara nol dan Poin_Maks pada sheet Jawaban. Isi Alasan_Rubrik dan Umpan_Balik yang spesifik.
 Jika konteks, rubrik atau jawaban tidak cukup, kosongkan skor dan isi Perlu_Tinjau dengan YA.
 Gunakan TIDAK jika skor bisa diberikan. Kembalikan workbook yang sama dalam format .xlsx.
+
+JIKA ZIP TERLALU BESAR UNTUK AI:
+Unduh ZIP induk sekali, lalu ekstrak di perangkat. Jika berisi ZIP-zip Bagian,
+unggah satu ZIP Bagian setiap tahap dan kembalikan XLSX milik bagian itu.
+Jika satu ZIP Bagian masih terlalu besar atau layanan tidak menerima ZIP, ekstrak
+bagian tersebut. Unggah Prompt_Koreksi.md, Soal.md,
+Soal_Asli.pdf (jika ada), Kunci_Jawaban.md, Pengaturan.json, dan Template_Koreksi.xlsx
+sebagai konteks. Kirim lampiran asli dari Jawaban dan Lembar_Peserta secara bertahap,
+satu peserta atau soal lengkap sesuai batas layanan. Sertakan seluruh halaman terkait
+beserta OCR/manifest jika ada. Jangan menganggap berkas yang belum dikirim sebagai
+jawaban kosong. Tahan baris yang belum diproses sampai semua bukti diterima.
+Setiap tahap lanjutkan dari XLSX hasil terakhir, isi hanya baris yang baru diperiksa,
+jangan ubah hasil yang sudah selesai. Jika perlu mulai percakapan baru, kirim ulang
+konteks dan XLSX terakhir. Setelah semua tahap, kembalikan satu XLSX lengkap.
+Jika guru memilih beberapa bagian ZIP, kembalikan satu XLSX per bagian; alias
+peserta hanya berlaku di paket masing-masing, bukan lintas paket.
 """
 
 PROMPT_EN = """Grade each essay or objective response independently using Soal.md, the Konteks sheet, and the rubric.
@@ -45,6 +63,21 @@ Enter Skor_Saran in points between 0 and Poin_Maks on the Jawaban sheet. Provide
 reasoning in Alasan_Rubrik and feedback in Umpan_Balik. If the context, rubric or answer is
 insufficient, including unreadable images, leave the score blank and enter YA in Perlu_Tinjau.
 Enter TIDAK when you can score the answer. Return the same workbook as an .xlsx file.
+
+IF THE AI SERVICE CANNOT ACCEPT THE WHOLE ZIP:
+Download the master ZIP once and extract it on your device. If it contains Part
+ZIPs, upload a Part ZIP at a time and return that part's XLSX. If a Part ZIP
+is still too large or the service does not support ZIP, extract it. Upload Grading_Prompt_EN.md,
+Soal.md, Soal_Asli.pdf (if present), Kunci_Jawaban.md, Pengaturan.json and
+Template_Koreksi.xlsx as context. Send original attachments from Jawaban and
+Lembar_Peserta in batches, one complete pupil or question at a time within the
+service's limits. Include all relevant pages and OCR/manifests if present.
+Never treat files not yet sent as blank answers. Leave unprocessed rows untouched
+until all evidence is received. At each stage use the latest XLSX and fill only
+newly reviewed rows; preserve completed rows. If a new chat is needed, resend
+the context and latest XLSX. After all stages, return one complete workbook.
+If the teacher chooses multiple ZIP parts, return one workbook per part.
+Anonymous pupil aliases are local to each package, never across packages.
 """
 
 PROMPT += """
@@ -263,7 +296,7 @@ def _objective_score(parts, index, entry):
     return maximum if qt.grade_answer(raw_type, expected, entry) else 0.0
 
 
-def answer_rows(exam, submissions, class_id, secret, indexes, *, full=False):
+def answer_rows(exam, submissions, class_id, secret, indexes, *, full=False, stable_scope=False):
     pages = mapping(exam.get("question_pages"))
     parts = exam_scoring.exam_parts(exam)
     contexts = {
@@ -290,7 +323,7 @@ def answer_rows(exam, submissions, class_id, secret, indexes, *, full=False):
                                              entry, parts.answer_key.get(str(i)))
             if not full and ((not answer and not images) or context[-1] <= 0):
                 continue
-            identity = [exam["id"], class_id, sub["id"], i, answer, context,
+            identity = [exam["id"], ["exam-scope-v2"] if stable_scope else class_id, sub["id"], i, answer, context,
                         exam.get("pdf_url"), mapping(exam.get("question_stimuli"))]
             if full:
                 feedback = mapping(sub.get("teacher_feedback"))
@@ -353,13 +386,10 @@ def export_package(exam, indexes, rows, markdown, pdf=None, *, full=False, stora
     try:
         with ZipFile(result, "w", ZIP_DEFLATED) as archive:
             def write_attachment(name, raw):
-                nonlocal attachment_size
-                attachment_size += len(raw)
-                if attachment_size > MAX_PACKAGE_ATTACHMENTS:
-                    raise ValueError("Lampiran paket melebihi 128 MB. Gunakan foto lebih kecil atau ekspor per kelompok.")
+                # A disk-backed spool avoids loading the complete ZIP in RAM.
+                # Native browser downloads have no aggregate attachment-size cap.
                 archive.writestr(name, raw)
 
-            attachment_size = 0
             aliases = {}
             packet_paths = {}
             records = sorted(rows.items()) if full else rows.items()
@@ -446,6 +476,103 @@ def export_package(exam, indexes, rows, markdown, pdf=None, *, full=False, stora
     return result
 
 
+def export_bundle(exam, indexes, papers, markdown, pdf, *, rows_for, storage=None):
+    """Return a flat small ZIP, or a master ZIP with size-aware pupil groups.
+
+    Fetch each original only once. Split the already-built archive, never a
+    pupil's pages. All parts have the same context and their own unchanged
+    signed IDs and template, so each result can be imported independently.
+    A single pupil larger than the target remains intact.
+    """
+    flat = export_package(exam, indexes, rows_for(papers), markdown, pdf,
+                          full=True, storage=storage)
+    length = flat.seek(0, 2)
+    flat.seek(0)
+    if length <= PREFERRED_PART_BYTES or len(papers) <= 1:
+        return flat
+    result = None
+    try:
+        with ZipFile(flat) as source:
+            workbook_bytes = source.read("Template_Koreksi.xlsx")
+            workbook = load_workbook(BytesIO(workbook_bytes), read_only=True)
+            try:
+                answers = list(workbook["Jawaban"].values)[1:]
+            finally:
+                workbook.close()
+            by_pupil = {}
+            for row in answers:
+                by_pupil.setdefault(row[5], []).append(row)
+
+            common = [item for item in source.infolist()
+                      if not item.filename.startswith(("Jawaban/", "Lembar_Peserta/"))
+                      and item.filename != "Template_Koreksi.xlsx"]
+            common_size = sum(item.compress_size for item in common) + len(workbook_bytes)
+            groups, current, current_size = [], [], common_size
+            for alias, records in by_pupil.items():
+                attachments = {name for row in records for name in (row[4] or "").splitlines()}
+                size = sum(source.getinfo(name).compress_size for name in attachments)
+                if current and current_size + size > PREFERRED_PART_BYTES:
+                    groups.append(current)
+                    current, current_size = [], common_size
+                current.append((alias, records, attachments))
+                current_size += size
+            if current:
+                groups.append(current)
+            if len(groups) <= 1:
+                flat.seek(0)
+                return flat
+
+            result = SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b")
+            with ZipFile(result, "w") as outer:
+                outer.writestr("README_Paket.md", (
+                    "# Paket koreksi / Grading bundle\n\n"
+                    f"{len(groups)} bagian / parts.\n\n"
+                    "Ekstrak ZIP induk sekali. Setiap Bagian_*.zip adalah paket lengkap "
+                    "dengan peserta yang berbeda. Unggah satu bagian per tahap dan impor "
+                    "XLSX hasil tiap bagian. Jika AI tidak menerima satu ZIP, ekstrak bagian "
+                    "dan kirim konteks serta foto asli bertahap. Jangan mencampur peserta.\n\n"
+                    "Extract the master ZIP once. Each Bagian_*.zip is a self-contained "
+                    "package with a distinct group of pupils. Upload one part at a time "
+                    "and import each returned XLSX. If a service cannot accept a part, "
+                    "extract it and send its context and original evidence incrementally.\n"
+                ))
+                for number, group in enumerate(groups, 1):
+                    group_rows = [row for _, records, _ in group for row in records]
+                    ids = {row[0] for row in group_rows}
+                    attachments = set().union(*(names for _, _, names in group))
+                    book = load_workbook(BytesIO(workbook_bytes))
+                    try:
+                        for sheet_name in ("Jawaban", "Saran_AI"):
+                            sheet = book[sheet_name]
+                            retained = [row for row in list(sheet.values)[1:] if row[0] in ids]
+                            sheet.delete_rows(2, sheet.max_row - 1)
+                            for row in retained:
+                                _append(sheet, row)
+                            sheet.auto_filter.ref = sheet.dimensions
+                        book_buffer = BytesIO()
+                        book.save(book_buffer)
+                    finally:
+                        book.close()
+                    with SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b") as part:
+                        with ZipFile(part, "w", ZIP_DEFLATED) as inner:
+                            inner.writestr("Template_Koreksi.xlsx", book_buffer.getvalue())
+                            for info in [*common, *(source.getinfo(name) for name in sorted(attachments))]:
+                                with source.open(info) as reader, inner.open(
+                                        info.filename, "w", force_zip64=True) as writer:
+                                    copyfileobj(reader, writer, length=1024 * 1024)
+                        part.seek(0)
+                        with outer.open(f"Bagian_{number:04}.zip", "w", force_zip64=True) as entry:
+                            copyfileobj(part, entry, length=1024 * 1024)
+        flat.close()
+        result.seek(0)
+        return result
+    except BaseException:
+        flat.close()
+        if result is not None:
+            result.close()
+        raise
+
+
 def read_import(raw, rows, actor, *, exam=None):
     if not raw or len(raw) > MAX_UPLOAD:
         raise ValueError("Ukuran XLSX maksimal 5 MB.")
@@ -476,6 +603,11 @@ def read_import(raw, rows, actor, *, exam=None):
     finally:
         workbook.close()
     counts = Counter(str(record[0] or "") for _, record in records)
+    # Old and new signed IDs can refer to the same answer. Do not accept
+    # conflicting marks merely because their token strings differ.
+    matched_counts = Counter((rows[str(record[0])][0]["id"], rows[str(record[0])][1])
+                             for _, record in records if str(record[0]) in rows
+                             and any(value is not None for value in record[2:]))
     accepted, issues = [], []
     parts = exam_scoring.exam_parts(exam) if exam else None
     for num, record in records:
@@ -489,6 +621,9 @@ def read_import(raw, rows, actor, *, exam=None):
             issues.append((num, "ID berulang." if counts[key] > 1 else "ID di luar kelas atau data telah berubah."))
             continue
         sub, index, _, maximum = match
+        if matched_counts[(sub["id"], index)] > 1:
+            issues.append((num, "Jawaban berulang (ID paket berbeda)."))
+            continue
         review = str(review or "").strip().upper()
         if review not in ("YA", "TIDAK"):
             issues.append((num, "Perlu_Tinjau harus YA atau TIDAK."))
