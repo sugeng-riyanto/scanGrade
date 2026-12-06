@@ -1,8 +1,4 @@
 {% set fit_policy = graph_fit_policy|default({}) %}
-<link rel="stylesheet" href="{{ asset_v('css/exam-graph-fit.css') }}">
-<script src="{{ asset_v('js/exam-graph-fit.js') }}"></script>
-<script src="{{ asset_v('js/exam-graph-grid.js') }}"></script>
-<script src="{{ asset_v('js/exam-graph-fit-panel.js') }}"></script>
 <details class="sg-fit-panel" data-sg-fit-panel
          data-allow-linear="{{ 'true' if fit_policy.get('linear') else 'false' }}"
          data-allow-quadratic="{{ 'true' if fit_policy.get('quadratic') else 'false' }}"
@@ -34,8 +30,9 @@
             </label>
         </fieldset>
         <div class="sg-fit-editor">
-            <div class="sg-fit-scroll">
-                <table class="sg-fit-table">
+            <div class="sg-fit-scroll overflow-x-auto" tabindex="0" role="region"
+                 :aria-label="t('Tabel pengukuran dapat digulir','Scrollable measurement table')">
+                <table class="sg-fit-table min-w-[320px]">
                     <caption class="sr-only" x-text="t('Tabel pasangan data','Paired data table')"></caption>
                     <thead><tr>
                         <th scope="col"><span class="sr-only" x-text="t('Baris','Row')"></span></th>

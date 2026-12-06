@@ -62,6 +62,22 @@ def test_builder_auto_save_keeps_each_policy_and_refuses_changes_after_first_sit
     assert len(sb.rows["exams"]) == 1
     assert policy.effective(row) == {"linear": False, "quadratic": True, **EXTENDED_OFF, "cubic": True}
 
+    # A missing migration or read outage on an existing draft must be a JSON
+    # refusal, not an autosave redirect or a second draft insert.
+    def unavailable_draft(*args, with_fit=False):
+        assert with_fit is True
+        raise RuntimeError("synthetic database read failure")
+
+    with monkeypatch.context() as failed_db:
+        failed_db.setattr(teacher, "_owned_draft", unavailable_draft)
+        failed = request(base, _raw(teacher.exam_form), {
+            "draft_id": exam_id, "graph_fit_present": "1", "graph_fit_extended_present": "1",
+            "graph_fit_exponential": "true",
+        })
+        assert failed.status_code == 400
+        assert failed.get_json() == {"ok": False, "error": policy.SAVE_FAILED}
+        assert len(sb.rows["exams"]) == 1
+
     monkeypatch.setattr(teacher, "_guard_exam", lambda *a, **k: (dict(row), None))
     monkeypatch.setattr(teacher.exam_management, "has_sittings", lambda *a: True)
     response = request(f"/teacher/exams/{exam_id}", lambda: _raw(teacher.exam_detail)(exam_id), {

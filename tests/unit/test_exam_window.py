@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from app.services import exam_graph_policy
 from app.utils import exam_window
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -213,7 +214,13 @@ class TestTheFormAndTheRoutesAgree:
         posts and *no* module reads is still the failure this guards.
         """
         readers = TEACHER + EXAM_TARGETS
-        missing = sorted(n for n in self.posted_toggles()
+        # Both save doors delegate fit parsing to a single typed policy. Prove
+        # the delegate is called and all its modeled toggles are on the form;
+        # per-model save/clear and lock are exercised in test_exam_graph_policy.
+        delegated = set(exam_graph_policy.FIELDS.values())
+        assert TEACHER.count("graph_fit_changes = exam_graph_policy.changed_fields(request.form,") == 2
+        assert delegated <= self.posted_toggles()
+        missing = sorted(n for n in self.posted_toggles() - delegated
                          if f'get("{n}"' not in readers
                          and f'getlist("{n}"' not in readers)
         assert not missing, (

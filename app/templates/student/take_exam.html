@@ -7,6 +7,9 @@
 {% block body_class %}sg-exam{% endblock %}
 {% block head_extra %}
 <link rel="stylesheet" href="{{ asset_v('css/exam-graph-objects.css') }}">
+{% if exam.get('allow_calculator') and (preview or graph_fit_policy is defined) %}
+<link rel="stylesheet" href="{{ asset_v('css/exam-graph-fit.css') }}">
+{% endif %}
 <link rel="stylesheet" href="{{ asset_v('css/stem-ink.css') }}">
 <style>
 /* ── the layers this page reads ──────────────────────────────────────────────
@@ -2935,6 +2938,11 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
 <script src="{{ asset_v('js/exam-graph.js') }}"></script>
 <script src="{{ asset_v('js/exam-graph-local.js') }}"></script>
 <script src="{{ asset_v('js/exam-graph-objects.js') }}"></script>
+{% if exam.get('allow_calculator') and (preview or graph_fit_policy is defined) %}
+<script src="{{ asset_v('js/exam-graph-fit.js') }}"></script>
+<script src="{{ asset_v('js/exam-graph-grid.js') }}"></script>
+<script src="{{ asset_v('js/exam-graph-fit-panel.js') }}"></script>
+{% endif %}
 <script src="{{ asset_v('js/stem-ink.js') }}"></script>
 <script src="{{ asset_v('js/essay-editor.js') }}"></script>
 <script src="{{ asset_v('js/essay-pinyin-data.js') }}"></script>
