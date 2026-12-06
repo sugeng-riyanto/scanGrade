@@ -128,6 +128,18 @@
                  x-text="t('Bantuan AI · Unduh ZIP dan impor XLSX','AI assistance · Download ZIP and import XLSX')">{{ 'Bantuan AI · Unduh ZIP dan impor XLSX' if server_id else 'AI assistance · Download ZIP and import XLSX' }}</summary>
         <p class="text-sm" x-text="t('Gunakan layanan AI yang disetujui sekolah. Periksa teks dan gambar untuk identitas murid sebelum mengunggah.', 'Use a school-approved AI service. Review text and images for student identifiers before uploading.')"></p>
         <p class="text-sm" x-text="{{ answer_count|tojson|forceescape }} + ' ' + t('baris jawaban siap diekspor','answer rows ready to export')"></p>
+        <details class="space-y-2">
+            <summary class="tap-44 cursor-pointer font-bold"
+                     x-text="t('Jika ZIP terlalu besar untuk AI favorit','If your preferred AI cannot accept the ZIP')"></summary>
+            <ol class="list-decimal pl-5 text-sm space-y-1">
+                <li x-text="t('Unduh ZIP induk sekali, lalu ekstrak di perangkat. Unggah setiap ZIP Bagian secara bergantian ke AI.','Download the master ZIP once, then extract it on your device. Upload each Part ZIP to your AI in turn.')"></li>
+                <li x-text="t('Jika AI tidak menerima satu ZIP Bagian, ekstrak bagian itu. Kirim prompt, Template_Koreksi.xlsx, Soal.md, PDF asli jika ada, kunci dan pengaturan.','If your AI cannot accept a Part ZIP, extract it. Send the prompt, Template_Koreksi.xlsx, Soal.md, original PDF if present, key and settings.')"></li>
+                <li x-text="t('Jika perlu, kirim foto dan lampiran asli per peserta atau soal lengkap secara bertahap. Jangan pisahkan halaman lanjutan.','If needed, send original photos and attachments in batches by complete pupil or question. Keep continuation pages together.')"></li>
+                <li x-text="t('Lanjutkan memakai XLSX terakhir untuk bagian itu, jangan ubah ID atau hasil yang sudah diisi. Impor XLSX lengkap setiap bagian ketika selesai.','Continue using the latest XLSX for that part, preserving IDs and completed rows. Import each completed part XLSX when finished.')"></li>
+            </ol>
+            <p class="text-sm" x-text="t('Batas unggahan dan format yang didukung bergantung pada layanan AI. Berkas yang belum dikirim bukan jawaban kosong.','Upload limits and supported formats depend on the AI service. Files not yet sent are not blank answers.')"></p>
+        </details>
+
         <details>
             <summary class="tap-44 cursor-pointer font-bold" x-text="t('Lihat prompt','View prompt')"></summary>
             <textarea id="essay-prompt" readonly rows="7" class="w-full rounded-xl border px-3 py-2 text-sm"
@@ -141,14 +153,27 @@
             <form id="essay-package" method="get" action="{{ url_for('teacher.essay_review_package', exam_id=exam.id) }}" class="flex flex-wrap items-center gap-3">
                 <input type="hidden" name="class_id" value="{{ selected.id }}">
                 <input type="hidden" name="question" value="{{ question }}">
+                {% set batch_size = package_batch_size|default(2) %}
+                {% if papers|length > 1 %}
+                <label class="text-sm font-bold">
+                    <span x-text="t('Kelompok paket','Package group')"></span>
+                    <select name="batch" class="tap-44 border rounded px-2">
+                        <option value="bundle" selected x-text="t('Otomatis · ZIP biasa atau ZIP induk jika besar','Automatic · flat ZIP or master ZIP if large')"></option>
+                        <option value="" x-text="t('Semua peserta · satu paket biasa','All pupils · one flat package')"></option>
+                        {% for part in range(1, ((papers|length + batch_size - 1) // batch_size) + 1) %}
+                        <option value="{{ part }}"
+                                x-text="t('Bagian','Part') + ' {{ part }}/{{ ((papers|length + batch_size - 1) // batch_size) }}'"></option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <p class="text-sm" x-text="t('Otomatis: satu ZIP biasa jika kecil, atau satu ZIP induk berisi beberapa paket kecil berdasarkan ukuran.','Automatic: one flat ZIP when small, or one master ZIP containing size-based parts.')"></p>
+                {% endif %}
                 {% if pdf_available %}
                 <label class="text-sm"><input type="checkbox" name="pdf" value="1" checked>
                     <span x-text="t('Sertakan PDF soal asli','Include original exam PDF')"></span>
                 </label>
                 {% endif %}
                 <button type="submit" class="tap-44 rounded-xl px-4 bg-primary-600 text-white font-bold" x-text="t('Unduh ZIP','Download ZIP')"></button>
-                <button type="submit" hidden data-native-download class="tap-44 rounded-xl px-4 border font-bold"
-                        x-text="t('Unduh lewat browser','Download in browser')"></button>
                 {{ file_status() }}
             </form>
             {% endif %}

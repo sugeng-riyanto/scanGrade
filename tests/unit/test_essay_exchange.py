@@ -765,3 +765,157 @@ def test_zip_transfer_disposes_each_spool_and_exports_again(app, monkeypatch):
         iterator.close()  # client disconnected before any iteration
         assert spools[-1].closed
     assert len(spools) == 4
+
+
+def test_stable_package_ids_across_class_views_and_legacy_duplicate_detection():
+    exam = dict(EXAM, subject="Matematika")
+    stable = exchange.answer_rows(exam, [PAPER], "all", b"secret", [0],
+                                  full=True, stable_scope=True)
+    same = exchange.answer_rows(exam, [PAPER], "class-a", b"secret", [0],
+                                full=True, stable_scope=True)
+    assert stable.keys() == same.keys()
+    assert not exchange.answer_rows(exam, [], "class-b", b"secret", [0],
+                                    full=True, stable_scope=True)
+    changed = dict(PAPER, answers={"0": {"text": "Jawaban baru"}})
+    assert stable.keys().isdisjoint(exchange.answer_rows(
+        exam, [changed], "class-a", b"secret", [0], full=True, stable_scope=True))
+    old = exchange.answer_rows(exam, [PAPER], "all", b"secret", [0], full=True)
+    with ZipFile(exchange.export_package(exam, [0], stable, "", full=True)) as package:
+        book = load_workbook(BytesIO(package.read("Template_Koreksi.xlsx")))
+    output = book["Saran_AI"]
+    output["C2"], output["F2"] = 7, "TIDAK"
+    stream = BytesIO()
+    book.save(stream)
+    accepted, issues = exchange.read_import(stream.getvalue(), {**stable, **old}, "teacher")
+    assert len(accepted) == 1 and not issues
+    output.append([next(iter(old)), 1, 8, "Rubrik", "Umpan balik", "TIDAK"])
+    stream = BytesIO()
+    book.save(stream)
+    accepted, issues = exchange.read_import(stream.getvalue(), {**stable, **old}, "teacher")
+    assert not accepted and len(issues) == 2
+
+
+def test_large_package_batch_covers_each_authorized_paper_once(app, monkeypatch):
+    import inspect
+    from tempfile import SpooledTemporaryFile
+    from app.routes import teacher
+
+    papers = [dict(PAPER, id=f"attempt-{i}") for i in reversed(range(5))]
+    monkeypatch.setattr(teacher, "get_supabase", object)
+    monkeypatch.setattr(teacher, "_essay_exchange_scope", lambda *_: (
+        EXAM, [], {"id": "all"}, papers, None))
+    seen = []
+
+    def package(exam, indexes, rows, *args, **kwargs):
+        seen.append({row[0]["id"] for row in rows.values()})
+        file = SpooledTemporaryFile()
+        file.write(b"zip")
+        file.seek(0)
+        return file
+
+    monkeypatch.setattr(exchange, "export_package", package)
+    route = inspect.unwrap(teacher.essay_review_package)
+    for part in (1, 2, 3):
+        with app.test_request_context(query_string={"class_id": "all", "batch": part}):
+            response = app.make_response(route("exam-a"))
+            assert response.status_code == 200
+            assert f"_Bagian_{part}.zip" in response.headers["Content-Disposition"]
+            response.close()
+    assert seen == [{"attempt-0", "attempt-1"}, {"attempt-2", "attempt-3"}, {"attempt-4"}]
+    with app.test_request_context(query_string={"class_id": "all", "batch": 4}):
+        assert app.make_response(route("exam-a")).status_code == 422
+
+
+def test_native_package_exceeds_previous_128mb_attachment_cap(monkeypatch):
+    from app.services import paper_answer_images as photos
+
+    # 17 original 8 MiB pages distributed across three pupils. Reusing a
+    # synthetic object avoids allocating 136 MiB of test data in memory.
+    image = b"\xff\xd8\xff" + b"x" * (8 * 1024 * 1024 - 3)
+    papers = []
+    for number in range(3):
+        count = 6 if number < 2 else 5
+        packet = [{"path": f"{number}/{i}.jpg"} for i in range(count)]
+        papers.append(dict(PAPER, id=f"attempt-{number}",
+                           teacher_feedback={"paper_images": {"-1": packet}}))
+
+    def attachments(_storage, _exam, _pupil, _scope, packet):
+        for index, _ in enumerate(packet, 1):
+            yield f"paper-{index}.jpg", image
+
+    monkeypatch.setattr(photos, "attachments", attachments)
+    rows = exchange.answer_rows(EXAM, papers, "all", b"secret", [0],
+                                full=True, stable_scope=True)
+    with exchange.export_package(EXAM, [0], rows, "", full=True, storage=object()) as package:
+        with ZipFile(package) as zipped:
+            original_sizes = [info.file_size for info in zipped.infolist()
+                              if info.filename.endswith(".jpg")]
+            assert len(original_sizes) == 17
+            assert sum(original_sizes) > 128 * 1024 * 1024
+            assert all(size == len(image) for size in original_sizes)
+            book = load_workbook(BytesIO(zipped.read("Template_Koreksi.xlsx")))
+            assert book["Saran_AI"].max_row == 4
+            assert tuple(cell.value for cell in book["Saran_AI"][1]) == (
+                exchange.HEADERS + exchange.FEEDBACK_HEADERS)
+
+
+def test_automatic_bundle_keeps_small_zip_flat_and_splits_large_by_complete_pupil(monkeypatch):
+    from random import Random
+    from app.services import paper_answer_images as photos
+
+    random = Random(12)
+    payloads = {f"{n}/{i}.jpg": random.randbytes(190_000)
+                for n in range(3) for i in range(2)}
+    papers = [dict(PAPER, id=f"attempt-{n}", teacher_feedback={"paper_images": {
+        "-1": [{"path": f"{n}/{i}.jpg"} for i in range(2)]}}) for n in range(3)]
+    calls = []
+
+    def attachments(_storage, _exam, pupil, _scope, packet):
+        calls.append(pupil)
+        for n, photo in enumerate(packet, 1):
+            yield f"paper-{n}.jpg", payloads[photo["path"]]
+
+    monkeypatch.setattr(photos, "attachments", attachments)
+
+    def rows_for(cohort):
+        return exchange.answer_rows(EXAM, cohort, "all", b"secret", [0, 1],
+                                    full=True, stable_scope=True)
+
+    monkeypatch.setattr(exchange, "PREFERRED_PART_BYTES", 2_000_000)
+    with exchange.export_bundle(EXAM, [0, 1], papers, "Questions", None,
+                                rows_for=rows_for, storage=object()) as flat:
+        with ZipFile(flat) as source:
+            assert "Template_Koreksi.xlsx" in source.namelist()
+            assert not any(n.endswith(".zip") for n in source.namelist())
+            flat_files = {n: source.read(n) for n in source.namelist()
+                          if n != "Template_Koreksi.xlsx"}
+            original = load_workbook(BytesIO(source.read("Template_Koreksi.xlsx")))
+            expected = {r[0]: r for r in list(original["Jawaban"].values)[1:]}
+    calls.clear()
+    monkeypatch.setattr(exchange, "PREFERRED_PART_BYTES", 820_000)
+    with exchange.export_bundle(EXAM, [0, 1], papers, "Questions", None,
+                                rows_for=rows_for, storage=object()) as bundle:
+        with ZipFile(bundle) as outer:
+            parts = [name for name in outer.namelist() if name.endswith(".zip")]
+            assert len(parts) == 2
+            seen, pupils = set(), set()
+            for name in parts:
+                with ZipFile(BytesIO(outer.read(name))) as inner:
+                    book = load_workbook(BytesIO(inner.read("Template_Koreksi.xlsx")))
+                    rows = list(book["Jawaban"].values)[1:]
+                    ids = {row[0] for row in rows}
+                    aliases = {row[5] for row in rows}
+                    assert not ids & seen and not aliases & pupils
+                    seen.update(ids)
+                    pupils.update(aliases)
+                    assert all(expected[r[0]] == r for r in rows)
+                    assert {r[0] for r in list(book["Saran_AI"].values)[1:]} == ids
+                    for row in rows:
+                        assert all(inner.read(path) == flat_files[path]
+                                   for path in row[4].splitlines())
+                    for common in ("Soal.md", "Kunci_Jawaban.md", "Pengaturan.json",
+                                   "Prompt_Koreksi.md", "Grading_Prompt_EN.md"):
+                        assert inner.read(common) == flat_files[common]
+                    assert all(sum(row[5] == alias for row in rows) == 2 for alias in aliases)
+            assert seen == set(expected)
+    assert len(calls) == len(papers)  # each pupil's original fetched once

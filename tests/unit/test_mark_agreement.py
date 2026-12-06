@@ -346,7 +346,8 @@ let dom = {'final-score-hidden': {value: ''}, 'final-display': {textContent: ''}
 const document = {getElementById: (id) => dom[id] || null};
 global.fetch = (url, opts) => {
   posts.push({url: url, body: JSON.parse(opts.body)});
-  return Promise.resolve({ok: true,
+  return Promise.resolve({ok: true, status: 200, redirected: false,
+    headers: {get: () => 'application/json'},
     json: () => Promise.resolve({final_score: 62.5, score: 68.75})});
 };
 // A tick or two, so the fetch chain settles without a real timer.
@@ -360,6 +361,7 @@ function collectFeedback() {
   }
   return {scores: scores, comments: {}};
 }
+%(parser)s
 %(signature)s
 var _finalSig = null, _finalTimer = null;
 %(calc)s
@@ -399,6 +401,7 @@ class TestTheRunningTotalIsAsked:
             "{{ submission.id }}", "sub-1")
         script = FINAL_HARNESS % {
             "signature": _function(DETAIL_SRC, "_scoresSignature"),
+            "parser": DETAIL_SRC[DETAIL_SRC.index("class GradeResponseError"):DETAIL_SRC.index("function setGradeSaveStatus")],
             "calc": calc.replace("setTimeout(", "setTimeout0("),
         }
         script = "const setTimeout0 = (fn) => fn();\n" + script

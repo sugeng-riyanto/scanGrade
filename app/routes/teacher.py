@@ -4457,7 +4457,9 @@ def _essay_exchange_scope(supabase, exam_id, class_id):
                 supabase, exam, classes, school_class["id"])
             if error is not None:
                 return exam, classes, None, [], error
-            papers.update((row["id"], row) for row in batch)
+            for row in batch:
+                existing = papers.setdefault(row["id"], {**row, "_exchange_classes": []})
+                existing["_exchange_classes"].append(school_class["id"])
         return exam, classes, {"id": "all", "name": "All classes"}, list(papers.values()), None
     return _essay_exchange_class(supabase, exam, classes, class_id)
 
@@ -4520,12 +4522,13 @@ def _essay_exchange_indexes(exam, value):
     return [index] if index in indexes else []
 
 
-def _essay_exchange_rows(exam, papers, class_id, indexes, *, full=False):
+def _essay_exchange_rows(exam, papers, class_id, indexes, *, full=False, stable_scope=False):
     from app.services import essay_exchange
     secret = current_app.secret_key
     if isinstance(secret, str):
         secret = secret.encode()
-    return essay_exchange.answer_rows(exam, papers, class_id, secret, indexes, full=full)
+    return essay_exchange.answer_rows(exam, papers, class_id, secret, indexes, full=full,
+                                      stable_scope=stable_scope)
 
 
 @teacher_bp.route("/exams/<exam_id>/essay-review")
@@ -4618,6 +4621,7 @@ def essay_review(exam_id):
                            essay_indexes=essay_exchange.questions(exam),
                            question_indexes=range(int(exam.get("total_questions") or 0)),
                            answer_count=len(display_indexes) * len(papers), display_indexes=display_indexes, imported=imported, prompt=essay_exchange.PROMPT, prompt_en=essay_exchange.PROMPT_EN, work=work,
+                           package_batch_size=essay_exchange.PACKAGE_BATCH_SIZE,
                            school=school_row(exam["school_id"]) or {},
                            pdf_available=bool(pdf_service.local_path_for_url(exam.get("pdf_url"))),
                            ready_ids={row["id"] for row in papers if not row.get("is_published")
@@ -4643,9 +4647,20 @@ def essay_review_package(exam_id):
         indexes = list(range(int(exam.get("total_questions") or 0)))
     if not indexes:
         return jsonify(error="Belum ada soal yang bisa diekspor."), 422
+    batch = request.args.get("batch", "")
+    bundle = batch == "bundle"
+    if batch and not bundle:
+        if not batch.isascii() or not batch.isdigit() or len(batch) > 6:
+            return jsonify(error="Kelompok paket tidak valid."), 422
+        start = (int(batch) - 1) * essay_exchange.PACKAGE_BATCH_SIZE
+        if start < 0 or start >= len(papers):
+            return jsonify(error="Kelompok paket tidak ditemukan. Muat ulang halaman."), 422
+        papers = sorted(papers, key=lambda row: row["id"])[start:start + essay_exchange.PACKAGE_BATCH_SIZE]
     if len(papers) * len(indexes) >= essay_exchange.MAX_ROWS:
-        return jsonify(error="Paket terlalu besar. Pilih satu kelas atau soal."), 422
-    rows = _essay_exchange_rows(exam, papers, class_id, indexes, full=True)
+        return jsonify(error="Paket terlalu besar. Pilih satu kelas, soal, atau kelompok."), 422
+
+    def rows_for(cohort):
+        return _essay_exchange_rows(exam, cohort, class_id, indexes, full=True, stable_scope=True)
     path = pdf_service.local_path_for_url(exam.get("pdf_url"))
     markdown = ""
     try:
@@ -4659,9 +4674,13 @@ def essay_review_package(exam_id):
         if not markdown.strip():
             markdown = "\n\n".join(f"## Soal {i + 1}\n{essay_exchange.suggestions.question_text_of(exam, i)}"
                                      for i in indexes)
-        package = essay_exchange.export_package(
-            exam, indexes, rows, markdown, path if request.args.get("pdf") == "1" else None,
-            full=True, storage=storage)
+        pdf = path if request.args.get("pdf") == "1" else None
+        if bundle:
+            package = essay_exchange.export_bundle(
+                exam, indexes, papers, markdown, pdf, rows_for=rows_for, storage=storage)
+        else:
+            package = essay_exchange.export_package(
+                exam, indexes, rows_for(papers), markdown, pdf, full=True, storage=storage)
     except (ValueError, OSError) as exc:
         return jsonify(error=str(exc)), 422
     try:
@@ -4671,7 +4690,7 @@ def essay_review_package(exam_id):
             package.close()
             return jsonify(error="Paket terlalu besar untuk unduhan dalam halaman."), 413
         response = send_file(package, mimetype="application/zip", as_attachment=True,
-                             download_name=f"Koreksi_Ujian_{exam_id[:8]}.zip", conditional=False)
+                             download_name=f"Koreksi_Ujian_{exam_id[:8]}" + ("_Paket" if bundle else f"_Bagian_{batch}" if batch else "") + ".zip", conditional=False)
         # FileWrapper closes the anonymous spool on completion or disconnect.
         # No generated archive is named or retained for a later request.
         response.content_length = length
@@ -4691,7 +4710,7 @@ def essay_review_import(exam_id):
     from app.services import essay_exchange, ai_grading_suggestion
     supabase = get_supabase()
     class_id = request.form.get("class_id")
-    exam, _, selected, papers, error = _essay_exchange_scope(supabase, exam_id, class_id)
+    exam, classes, selected, papers, error = _essay_exchange_scope(supabase, exam_id, class_id)
     if error is not None:
         return error
     file = request.files.get("xlsx")
@@ -4703,7 +4722,16 @@ def essay_review_import(exam_id):
                else range(int(exam.get("total_questions") or 0)))
     if len(papers) * len(indexes) >= essay_exchange.MAX_ROWS:
         return jsonify(error="Pilih kelas atau soal yang sesuai dengan paket."), 422
-    rows = _essay_exchange_rows(exam, papers, class_id, indexes, full=True)
+    rows = _essay_exchange_rows(exam, papers, class_id, indexes, full=True, stable_scope=True)
+    # All candidates remain limited to the selected, authorized exam cohort.
+    # Accept earlier signed packages made under All classes or a class view.
+    for scope in {class_id, "all"}:
+        rows.update(_essay_exchange_rows(exam, papers, scope, indexes, full=True))
+    if class_id == "all":
+        for school_class in classes:
+            scope = school_class["id"]
+            cohort = [row for row in papers if scope in row.get("_exchange_classes", [])]
+            rows.update(_essay_exchange_rows(exam, cohort, scope, indexes, full=True))
     rows.update(_essay_exchange_rows(exam, papers, class_id, essay_exchange.questions(exam)))
     try:
         accepted, issues = essay_exchange.read_import(raw, rows, g.user_id, exam=exam)

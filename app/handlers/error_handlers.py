@@ -84,4 +84,4 @@ def register_error_handlers(app):
 
 def _wants_json():
     accept = request.headers.get("Accept", "")
-    return "application/json" in accept or request.path.startswith("/api/")
+    return request.is_json or "application/json" in accept or "/api/" in request.path
