@@ -1680,6 +1680,10 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                         </span>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="placeGraphAtDefault(i)" x-text="t('Letakkan grafik di tengah','Place graph in the center')"></button>
                                                         <button type="button" class="tap-44" x-show="graphAnswerStatus(i) === 'place'" @click="pendingGraph = null" x-text="t('Batal sisipkan grafik','Cancel graph placement')"></button>
+                            {% if preview %}
+                            <p class="sg-preview-graph-hint" x-show="graphObjects(i).length && !pendingGraph"
+                               x-text="graphEditMode ? t('Seret bagian tengah grafik untuk memindahkan. Seret sudut untuk mengubah ukuran. Perubahan hanya di pratinjau.', 'Drag the middle to move the graph. Drag a corner to resize. Changes stay in this preview.') : t('Pilih grafik untuk memindahkan atau mengubah ukurannya. Gunakan alat gambar untuk kembali menulis.', 'Select a graph to move or resize it. Use the drawing tools to continue writing.')"></p>
+                            {% endif %}
                             <div role="group" class="sg-graph-controls" :aria-label="t('Kelola grafik di lembar','Manage graphs on the answer sheet')">
                                 <button type="button" class="tap-44" x-show="graphObjects(i).length && !pendingGraph"
                                         :aria-pressed="graphEditMode" @click="toggleGraphEditing(i)"
@@ -1764,11 +1768,21 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                                                     @click="selectGraph(i, object.id)"
                                                     @pointerdown="startGraphPointer(i, object.id, $event, 'move')"
                                                     @keydown="graphObjectKey(i, object.id, $event)"></button>
+                                            {% if preview %}
+                                            {% for corner, symbol in [('nw','↖'), ('ne','↗'), ('sw','↙'), ('se','↘')] %}
+                                            <button type="button" class="sg-graph-resize sg-preview-graph-resize" data-corner="{{ corner }}"
+                                                    x-show="graphEditMode && !pendingGraph && selectedGraph(i)?.id === object.id"
+                                                    :aria-label="t('Ubah ukuran grafik di sudut', 'Resize graph from corner') + ' {{ symbol }}'"
+                                                    @pointerdown="startGraphPointer(i, object.id, $event, 'resize', '{{ corner }}')"
+                                                    @keydown="previewGraphResizeKey(i, object.id, $event, '{{ corner }}')">{{ symbol }}</button>
+                                            {% endfor %}
+                                            {% else %}
                                             <button type="button" class="sg-graph-resize"
                                                     x-show="graphEditMode && !pendingGraph && selectedGraph(i)?.id === object.id"
                                                     :aria-label="t('Seret untuk ubah ukuran grafik','Drag to resize graph')"
                                                     @pointerdown="startGraphPointer(i, object.id, $event, 'resize')"
                                                     @keydown="graphObjectKey(i, object.id, $event)">↘</button>
+                                            {% endif %}
                                         </div>
                                     </template>
                                 </div>
@@ -4760,7 +4774,10 @@ function examApp(duration, totalQ) {
         annotationPanning: true,
         toggleAnnotationPan(i) {
             if (this.annotationPanning) this.setEssayCanvasMode(i, 'pen');
-            else this.annotationPanning = true;
+            else {
+                if (this.previewMode && this.graphEditMode) this.resetGraphEditing();
+                this.annotationPanning = true;
+            }
         },
         stepAnnotationScale(direction) {
             this.annotationScale = Math.max(100, Math.min(200, this.annotationScale + direction * 25));
@@ -5117,6 +5134,7 @@ function examApp(duration, totalQ) {
             return {cls: 'text-orange-400', icon: 'fas fa-paint-brush'};
         },
         setEssayCanvasMode(i, mode) {
+            if (this.previewMode && this.graphEditMode) this.resetGraphEditing();
             this.annotationPanning = false;
             this.essayCanvasMode[i] = mode;
             this.$nextTick(() => this._updateCanvasCursor(i));
@@ -7251,6 +7269,7 @@ function examApp(duration, totalQ) {
         selectGraph(i, id) {
             if (!this.graphPaperActive(i) || !this.graphObjects(i).some(o => o.id === id)) return;
             this.graphEditMode = true;
+            if (this.previewMode) this.annotationPanning = false;
             this.graphSelection = {question: i, page: this.page, id};
         },
         refreshGraphCanvas(i, p) {
@@ -7350,8 +7369,22 @@ function examApp(duration, totalQ) {
             else if (event.key === 'Delete') this.deleteGraph(i);
             else this.resetGraphEditing();
         },
-        startGraphPointer(i, id, event, mode) {
-            if (event.button !== 0 || !this.graphPaperActive(i)) return;
+        previewGraphResizeKey(i, id, event, corner) {
+            if (!this.previewMode) return;
+            if (!['+', '=', '-', '_'].includes(event.key)) {
+                this.graphObjectKey(i, id, event);
+                return;
+            }
+            if (!this.graphPaperActive(i)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.selectGraph(i, id);
+            const object = this.selectedGraph(i);
+            if (object) this.patchGraph(i, window.SGGraphObjects.resizeCorner(
+                object, ['+', '='].includes(event.key) ? 1.1 : .9, corner));
+        },
+        startGraphPointer(i, id, event, mode, corner) {
+            if (event.button !== 0 || event.isPrimary === false || !this.graphPaperActive(i)) return;
             const holder = event.currentTarget;
             const area = document.getElementById('ec-area-' + i);
             const bounds = area?.getBoundingClientRect();
@@ -7371,7 +7404,10 @@ function examApp(duration, totalQ) {
                 if (e.pointerId !== pointer || page !== this.page || !this.graphPaperActive(i)) return;
                 const dx = (e.clientX - x) / bounds.width, dy = (e.clientY - y) / bounds.height;
                 const scale = 1 + (dx / current.w + dy / current.h) / 2;
-                candidate = mode === 'move' ? tools.move(current, dx, dy) : tools.resize(current, scale);
+                if (mode === 'move') candidate = tools.move(current, dx, dy);
+                else if (this.previewMode && corner) candidate = tools.resizeCornerFromPointer(
+                    current, e.clientX - x, e.clientY - y, bounds.width, bounds.height, corner);
+                else candidate = tools.resize(current, scale);
                 this.graphPreview = candidate;
             };
             const done = e => {
@@ -7381,7 +7417,8 @@ function examApp(duration, totalQ) {
                 holder.removeEventListener('pointercancel', done);
                 holder.removeEventListener('lostpointercapture', done);
                 this.graphPreview = null;
-                if (e.type === 'pointerup' && candidate && this.graphPaperActive(i) && this.page === page) this.patchGraph(i, candidate);
+                if (e.type === 'pointerup' && candidate && this.graphPaperActive(i) && this.page === page
+                        && this.selectedGraph(i) === current) this.patchGraph(i, candidate);
             };
             holder.addEventListener('pointermove', move);
             holder.addEventListener('pointerup', done);
@@ -7401,6 +7438,8 @@ function examApp(duration, totalQ) {
                 if (!source) throw new Error('Graph image does not fit the portable limit');
                 this.resetGraphEditing();
                 this.pendingGraph = { source, question, page };
+                // Preview opens in Scroll mode, which makes the whole paper inert.
+                if (this.previewMode) this.annotationPanning = false;
                 this.closeGraph();
             } catch (error) {
                 this.graphCaptureFailed = true;
@@ -7445,7 +7484,7 @@ function examApp(duration, totalQ) {
         graphAnswerLabel(question) {
             return ({
                 place: sgT('Ketuk lembar jawaban untuk meletakkan grafik', 'Tap the answer sheet to place the graph'),
-                preview: sgT('Grafik disisipkan dalam pratinjau', 'Graph inserted in preview'),
+                preview: sgT('Grafik ada di pratinjau saja. Tidak disimpan.', 'Graph is preview-only. Nothing is saved.'),
                 saved: sgT('Grafik tersimpan di server', 'Graph saved to server'),
                 pending: sgT('Grafik menunggu sinkronisasi', 'Graph awaiting sync'),
             })[this.graphAnswerStatus(question)] || '';

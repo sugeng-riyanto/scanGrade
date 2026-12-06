@@ -134,14 +134,14 @@
   }
   function equation(f, language) {
     const lang = language?.startsWith('en') ? 'en' : 'id';
-    const number = n => {
-      const [v, exponent] = Number(n.toPrecision(6)).toString().split('e');
+    const number = (n, precision = 6) => {
+      const [v, exponent] = Number(n.toPrecision(precision)).toString().split('e');
       return (lang === 'en' ? v : v.replace('.', ',')) + (exponent ? 'e' + exponent : '');
     };
     const label = f.standard ? 'x' : 'z';
     const main = 'y ≈ ' + polynomialText(f.standard || f.coefficients, label, number, '²', false);
     return f.standard ? main : main + '; z = (x ' + (f.center < 0 ? '+ ' : '- ') +
-      number(Math.abs(f.center)) + ') / ' + number(f.scale);
+      number(Math.abs(f.center), 14) + ') / ' + number(f.scale, 14);
   }
   return Object.freeze({LIMIT, parseNumber, parseRows, parsePaste, fit, expression, equation, latexNumber});
 });
