@@ -218,6 +218,34 @@ converted into a pilot. The grant lasts up to 24 hours and permits one room with
 at most 8 participants and 45 minutes. It does not reset a consumed allowance.
 The pilot takes precedence over paid ordinary-room limits. Expiration or
 revocation stops new admission and does not fall back to paid access; keep the
-reconciler running until any open media has drained. The pre-existing shared
+reconciler running until any open media has drained. The revoke transaction
+immediately queues the school's active ordinary room for closure; `ending`
+is not proof the SFU disconnected participants. Verify actual disconnect
+and provider absence before reporting the room closed. The pre-existing shared
 room-cap concurrency guard remains in force, so an existing Exam Live room may
 prevent pilot start; do not end or change that exam to circumvent the guard.
+
+
+## Go/no-go checks beyond browser compatibility
+
+Run on the exact integrated build with synthetic accounts. Record timestamps,
+build SHA, pass/fail and sanitized evidence; a skipped check does not pass.
+
+- Network: prove audio-only and reconnect after a brief network interruption.
+  Prove relay-only media, not merely a successful TURN TLS handshake. Test the
+  school's actual network and a different network.
+- Private pilot: prove all app workers use the same one-school scope and build.
+  An invited learner can join; a forwarded link and an out-of-school account
+  cannot. Keep public guests, recording, and Exam Live outside this release.
+- Stop drill: while two clients are receiving media, revoke the pilot from
+  Super Admin. Check admission fails, both clients disconnect, old tickets
+  cannot restore the room, and the provider independently confirms it gone.
+  Test worker/provider unavailability and recovery. If a room stays in
+  closing, alert the operator; never report it ended or re-enable the pilot
+  just to clear the state. Keep the reconciler running during rollback.
+- Shared VPS: prove the configured pilot cap includes host/co-host, the next
+  participant is refused, and concurrent synthetic ScanGrade exam traffic
+  remains healthy. This is not evidence for a 300-person event.
+- Deployment: rehearse migrations and rollback, collect signed staging
+  evidence for the exact build, and reconfirm the exam quiet window before
+  any production change. Do not use the H−1 reminder as proof of renewal.

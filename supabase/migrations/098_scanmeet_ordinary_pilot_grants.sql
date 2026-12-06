@@ -146,6 +146,14 @@ BEGIN
   UPDATE public.scanmeet_school_entitlements
     SET class_mode_enabled = (p_action = 'grant'), class_pilot_until = expires
     WHERE school_id = targets[1];
+  IF p_action = 'revoke' THEN
+    -- Do not wait for the next periodic health check. The same transaction
+    -- that disables admission queues active ordinary media for the worker.
+    -- The entitlement lock also serializes this with room start.
+    UPDATE public.scanmeet_class_rooms
+      SET status = 'ending', media_check_after = stamp
+      WHERE school_id = targets[1] AND status = 'active';
+  END IF;
   -- Atomic audit: an audit failure also rolls back the authorization change.
   INSERT INTO public.audit_logs (user_id, action, entity_type, entity_id, old_data, new_data, created_at)
     VALUES (p_actor, 'ordinary_pilot_' || p_action, 'scanmeet_school_entitlements', targets[1]::text,
