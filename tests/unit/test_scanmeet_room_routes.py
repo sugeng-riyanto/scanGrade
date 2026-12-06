@@ -96,6 +96,7 @@ def browser(monkeypatch):
     app.register_blueprint(scanmeet.scanmeet_bp)
     _register_csrf_protection(app)
     monkeypatch.setattr(scanmeet_rooms, "get_supabase", lambda: db)
+    monkeypatch.setattr(scanmeet, "get_supabase", lambda: db)
     monkeypatch.setattr(auth, "_session_for", lambda token: token)
     def apply(_session, token):
         g.user_id = token
@@ -523,24 +524,66 @@ def test_private_hub_platform_admin_is_invite_only(browser):
     assert _hub_join(client, ROOM).status_code == 404
 
 
-def test_scanmeet_landing_opens_hub_only_for_enabled_school(browser, monkeypatch):
+@pytest.mark.parametrize("role", ["guru", "murid", "admin_sekolah", "principal", "vice_principal", "super_admin"])
+def test_scanmeet_entry_is_meetings_not_prices_for_each_supported_role(browser, role):
     app, client, db, sign_in = browser
-    monkeypatch.setattr(scanmeet, "get_supabase", lambda: db)
-    original = auth._apply_session
-
-    def apply(session, token):
-        original(session, token)
-        g.user_school_id = SCHOOL
-        g.user_name = "Synthetic Staff"
-
-    monkeypatch.setattr(auth, "_apply_session", apply)
-    sign_in(HOST)
+    db.rows["profiles"].append(profile("supported-role", role, SCHOOL if role != "super_admin" else None, CLASS))
+    sign_in("supported-role")
+    db.calls.clear()
     response = client.get("/scanmeet")
     assert response.status_code == 302 and response.location == "/scanmeet/rooms"
-    assert client.get("/scanmeet/packages").status_code == 200
-    db.rows["scanmeet_school_entitlements"][0]["class_mode_enabled"] = False
-    assert client.get("/scanmeet").status_code == 200
-    assert client.get("/scanmeet/rooms").status_code == 404
+    page = client.get(response.location)
+    assert page.status_code == 200 and b'data-scanmeet-hub' in page.data
+    assert b"/scanmeet/panduan" in page.data and b"/scanmeet/packages" not in page.data
+    assert "scanmeet_plan_requests" not in db.calls
+    if role == "super_admin":
+        assert b'id="scanmeet-create"' not in page.data
+    else:
+        db.rows["scanmeet_school_entitlements"][0]["class_mode_enabled"] = False
+        page = client.get("/scanmeet")
+        assert page.status_code == 200 and b"data-scanmeet-unavailable" in page.data
+        assert b"data-scanmeet-offers" not in page.data and b"/scanmeet/packages" not in page.data
+        assert client.get("/scanmeet/rooms").status_code == 404
+    app.config["SCANGRADE_LIVE_CLASS_ENABLED"] = False
+    assert b"data-scanmeet-unavailable" in client.get("/scanmeet").data
+
+
+def test_packages_are_admin_only_and_school_is_taken_from_fresh_profile(browser, monkeypatch):
+    app, client, db, sign_in = browser
+    from flask import Blueprint
+    operator = Blueprint("super_admin", __name__, url_prefix="/super-admin")
+    operator.add_url_rule("/scanmeet-schools", "scanmeet_school_licenses", lambda: "licenses")
+    app.register_blueprint(operator)
+    db.rows["schools"] = [dict(id=SCHOOL, npsn="90000001", name="Synthetic Own School"),
+                          dict(id=FOREIGN, npsn="90000002", name="Foreign School Must Not Appear")]
+    db.rows["scanmeet_plan_requests"] = []
+    db.rows["profiles"].append(profile("synthetic-operator", "super_admin", None))
+
+    def apply(_session, token):
+        g.user_id = token
+        g.user_role = {ADMIN: "admin_sekolah", "synthetic-operator": "super_admin",
+                       PUPIL: "murid", HOST: "guru"}.get(token, "principal")
+        g.user_school_id = FOREIGN  # Not authoritative; deliberately stale.
+        g.user_status = "active"
+
+    monkeypatch.setattr(auth, "_apply_session", apply)
+    for user in (PUPIL, HOST, "not-an-admin"):
+        sign_in(user)
+        db.calls.clear()
+        assert client.get("/scanmeet/packages").status_code == 403
+        assert client.post("/scanmeet/requests", data={"plan_code": "trial", "_csrf_token": "valid-test-csrf"}).status_code == 403
+        assert not db.calls
+    sign_in(ADMIN)
+    page = client.get("/scanmeet/packages?npsn=90000002&school_id=" + FOREIGN)
+    assert page.status_code == 200 and b"Synthetic Own School" in page.data
+    assert b"Foreign School Must Not Appear" not in page.data and b"data-scanmeet-offers" in page.data
+    db.rows["profiles"][3]["role"] = "guru"  # Session still claims admin.
+    assert client.get("/scanmeet/packages").status_code == 403
+    assert client.post("/scanmeet/requests", data={"plan_code": "trial", "_csrf_token": "valid-test-csrf"}).status_code == 403
+    sign_in("synthetic-operator")
+    response = client.get("/scanmeet/packages")
+    assert response.status_code == 302 and response.location == "/super-admin/scanmeet-schools"
+    assert client.post("/scanmeet/requests", data={"plan_code": "trial", "_csrf_token": "valid-test-csrf"}).status_code == 403
 
 
 def test_hub_prioritizes_current_meeting_and_keeps_scheduling_role_scoped(browser):

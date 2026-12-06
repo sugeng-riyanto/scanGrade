@@ -52,7 +52,7 @@ def test_managed_room_host_gets_complete_private_zip_and_early_notice(archived):
     index = client.get(INDEX)
     assert index.status_code == 200 and b"data-sm-archive-warning" in index.data
     assert URL.encode() in index.data
-    assert b"data-sm-retention-badge" in client.get("/scanmeet").data
+    assert b"data-sm-retention-badge" in client.get("/scanmeet/rooms").data
     result = client.get(URL)
     assert result.status_code == 200
     assert result.headers["Cache-Control"] == "private, no-store"
@@ -76,7 +76,7 @@ def test_managed_room_host_gets_complete_private_zip_and_early_notice(archived):
 def test_participant_does_not_read_attendance_and_other_roles_are_denied(archived):
     _, client, db, sign_in = archived
     sign_in(PUPIL)
-    assert b"data-sm-retention-badge" not in client.get("/scanmeet").data
+    assert b"data-sm-retention-badge" not in client.get("/scanmeet/rooms").data
     assert b"data-sm-archive-warning" not in client.get(INDEX).data
     db.calls.clear()
     part = client.get(URL)

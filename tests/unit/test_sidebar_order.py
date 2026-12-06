@@ -67,7 +67,7 @@ EXPECTED: dict[str, list[tuple[str, list[str]]]] = {
         ("Data", ["/admin-sekolah/import", "/admin-sekolah/accounts"]),
         ("Laporan", ["/admin-sekolah/analytics", "/admin-sekolah/reports"]),
         ("Komunikasi", ["/admin-sekolah/comms"]),
-        ("Langganan", ["/admin-sekolah/subscription", "/admin-sekolah/invoices"]),
+        ("Langganan", ["/admin-sekolah/subscription", "/admin-sekolah/invoices", "/scanmeet/packages"]),
         ("Alat", ["/tools/generate-answer-sheet", "/tools/device-preview"]),
         ("Panduan", ["/guide/skor"]),
     ],
