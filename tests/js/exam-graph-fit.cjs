@@ -54,7 +54,8 @@ if (process.argv[2] === 'engine') {
   w.Desmos = {Styles:{CROSS:'CROSS',SOLID:'SOLID'},DragModes:{NONE:'NONE'}};
   w.eval(fs.readFileSync('app/static/js/exam-graph-fit.js','utf8'));
   w.eval(fs.readFileSync('app/static/js/exam-graph-fit-panel.js','utf8'));
-  w.SgGraphFitPanel.install(panel, () => desmos ? {calculator:calc} : null);
+  let capture = null;
+  w.SgGraphFitPanel.install(panel, () => desmos ? {calculator:calc} : null, callback => { capture = callback; });
   w.SgGraphFitPanel.install(panel, () => { throw Error('Double mount'); });
   const flags = process.argv[2];
   if (flags === 'student') assert(!q('paste') && !q('import'));
@@ -107,6 +108,12 @@ if (process.argv[2] === 'engine') {
   assert.equal(q('local').hidden,false);
   assert(q('local').querySelector('.sg-fit-crosses'));
   assert.equal(Boolean(q('local').querySelector('.sg-fit-curve')),select.value === 'quadratic');
+  q('insert-local').click();
+  assert.equal(typeof capture,'function');
+  q('rows').querySelector('input').dispatchEvent(new w.Event('input',{bubbles:true}));
+  capture = null;
+  q('insert-local').click();
+  assert.equal(capture,null);
   w.close();
   console.log('PASS actual fit panel: paired rows, CROSS/curve styles, policy, validation and keyless plot (' + flags + ')');
 }
