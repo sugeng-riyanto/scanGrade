@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import re
 
 # Paid prices match Bahasa Cerdas Guru Pro; one concurrent 40-person class.
 PLANS = (
@@ -101,7 +102,19 @@ def class_pilot_active(row, *, now=None):
 def class_access(row, *, now=None):
     if not row or not row.get("class_mode_enabled"):
         return False
-    return class_pilot_active(row, now=now) or describe(row, now=now)["effective_status"] in {"active", "trial"}
+    if row.get("class_pilot_until") is not None:
+        return class_pilot_active(row, now=now)
+    return describe(row, now=now)["effective_status"] in {"active", "trial"}
+
+
+def pilot_scope(db, npsn):
+    """None when no exclusive scope is configured; empty string denies everyone."""
+    if not npsn:
+        return None
+    if not re.fullmatch(r"[0-9]{8}", npsn):
+        return ""
+    rows = db.table("schools").select("id").eq("npsn", npsn).limit(2).execute().data or []
+    return rows[0]["id"] if len(rows) == 1 else ""
 
 
 def session_open(session, *, now=None):

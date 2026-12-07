@@ -7,6 +7,7 @@ from app.routes.scanmeet_rooms import class_rooms_enabled, rooms_bp
 from app.routes.scanmeet_archives import archives_bp, enabled as archives_enabled, pending_notice
 from app.services import scanmeet_packages as packages
 from app.services.audit_service import log_activity
+from app.services.live_policy import setting
 from app.utils.auth import get_supabase, login_required
 
 scanmeet_bp = Blueprint("scanmeet", __name__, url_prefix="/scanmeet")
@@ -19,6 +20,7 @@ REQUEST_ROLES = {"guru", "principal", "vice_principal", "admin_sekolah", "super_
 @login_required
 def offers():
     school = license_row = pending = None
+    meetings_active = False
     error = ""
     if g.get("user_school_id"):
         try:
@@ -29,14 +31,16 @@ def offers():
             license_row = packages.describe(rows[0] if rows else None)
             rows = db.table("scanmeet_plan_requests").select("id,plan_code,status,created_at").eq("school_id", g.user_school_id).eq("status", "pending").limit(1).execute().data or []
             pending = rows[0] if rows else None
+            if class_rooms_enabled() and packages.class_access(license_row):
+                scoped = packages.pilot_scope(db, setting(current_app.config, "SCANMEET_ORDINARY_PILOT_NPSN"))
+                meetings_active = scoped is None or scoped == g.user_school_id
         except Exception:
             error = "Status sekolah belum dapat dimuat. Penawaran tetap dapat dilihat; coba lagi sebelum mengajukan."
     return render_template("scanmeet/offers.html", plans=packages.PLANS, school=school,
                            license=license_row, pending=pending, error=error, archives_on=archives_enabled(),
                            archive_notice=pending_notice(),
-                           meetings_active=class_rooms_enabled() and packages.class_access(license_row),
-                           meeting_pilot=class_rooms_enabled() and packages.class_pilot_active(license_row)
-                               and license_row["effective_status"] == "expired",
+                           meetings_active=meetings_active,
+                           meeting_pilot=meetings_active and packages.class_pilot_active(license_row),
                            can_request=g.get("user_role") in REQUEST_ROLES and bool(school) and not error)
 
 

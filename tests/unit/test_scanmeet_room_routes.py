@@ -451,3 +451,21 @@ def test_youtube_menu_is_host_or_cohost_only_and_has_no_stream_key_field(browser
     assert b'data-sm-youtube-settings' not in client.get(ROOM_ACTIVITY).data
     sign_in(VISITOR)
     assert client.get(ROOM_ACTIVITY).status_code == 404
+
+
+def test_class_schedule_uses_conflict_when_entitlement_revoked_after_web_check(browser, monkeypatch):
+    _, client, db, sign_in = browser
+    sign_in(HOST)
+    rows_before = [dict(row) for row in db.rows["scanmeet_class_rooms"]]
+    original_insert = RoomQuery.insert
+    def guarded_insert(self, payload, *, returning=None):
+        if self.name == "scanmeet_class_rooms":
+            raise scanmeet_rooms.APIError({"code": "23514", "message": "scanmeet_pilot_schedule_closed",
+                                           "details": None, "hint": None})
+        return original_insert(self, payload, returning=returning)
+    monkeypatch.setattr(RoomQuery, "insert", guarded_insert)
+    form = {"_csrf_token": "valid-test-csrf", "title": "Synthetic late schedule", "kind": "class",
+            "class_id": CLASS,
+            "scheduled_at": (datetime.now(scanmeet_rooms.WIB) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")}
+    assert client.post("/scanmeet/rooms", data=form).status_code == 409
+    assert db.rows["scanmeet_class_rooms"] == rows_before
