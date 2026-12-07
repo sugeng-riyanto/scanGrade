@@ -135,3 +135,35 @@ def test_pilot_scope_applies_before_room_entitlement_and_worker_admission(monkey
     db = SimpleNamespace(table=lambda _: FakeQuery())
     scanmeet_class_worker.sweep(db, object(), allow_open=True, school_scope="inside")
     assert seen == [("inside", True), ("outside", False)]
+
+
+def test_general_per_npsn_access_is_separately_gated(pilot):
+    app, c, actor, calls, status = pilot
+    def general(npsn, action="grant", confirm="yes", csrf=True):
+        return c.post("/super-admin/scanmeet-schools/ordinary-access",
+                      json=dict(npsn=npsn, action=action, confirm=confirm),
+                      headers={"Accept": "application/json", **({"X-CSRF-Token": CSRF["_csrf_token"]} if csrf else {})})
+    other = "11111111"
+    assert general(other).status_code == 404
+    app.config["SCANMEET_ORDINARY_GENERAL_ENABLED"] = "true"
+    assert general(other).status_code == 404  # configured pilot must prevail
+    app.config["SCANMEET_ORDINARY_PILOT_NPSN"] = ""
+    assert general(other, csrf=False).status_code == 403
+    assert general(other, confirm="no").status_code == 400
+    assert general("invalid").status_code == 400
+    actor["role"] = "admin_sekolah"
+    assert general(other).status_code == 403
+    assert calls == []
+    actor["role"] = "super_admin"
+    assert general(NPSN).status_code == 200
+    assert general(other).status_code == 200
+    revoked = general(NPSN, "revoke")
+    assert revoked.status_code == 202 and revoked.json["room_shutdown_unverified"]
+    assert calls == [
+        ("scanmeet_set_ordinary_access", {"p_npsn": school, "p_actor": ACTOR, "p_action": action})
+        for school, action in ((NPSN, "grant"), (other, "grant"), (NPSN, "revoke"))
+    ]
+    for result, expected in (("no_unique_school", 404), ("forbidden", 403),
+                             ("ineligible", 409), ("no_license", 409), ("room_busy", 409)):
+        status["result"] = result
+        assert general(other).status_code == expected

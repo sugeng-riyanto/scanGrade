@@ -2691,7 +2691,8 @@ def scanmeet_school_licenses():
     if request.method == "GET":
         from app.services.live_policy import setting
         return scanmeet_admin.dashboard(db, request.args, render_template,
-                                        pilot_npsn=setting(current_app.config, "SCANMEET_ORDINARY_PILOT_NPSN"))
+                                        pilot_npsn=setting(current_app.config, "SCANMEET_ORDINARY_PILOT_NPSN"),
+                                        general_enabled=_scanmeet_general_activation_enabled())
     incoming = (request.get_json(silent=True) if request.is_json else request.form) or {}
     if incoming.get("action"):
         result, code = scanmeet_admin.mutate(db, incoming, g.user_id, current_app.config, log_activity)
@@ -2793,6 +2794,49 @@ def scanmeet_school_licenses():
                             "revoked": revoked, "cleanup_pending": pending}), 202
     return jsonify({"enabled": enabled, "status": status, "npsn": npsn,
                     "revoked": revoked, "cleanup_pending": pending})
+
+
+def _scanmeet_general_activation_enabled():
+    from app.services.live_policy import setting
+    config = current_app.config
+    return (setting(config, "SCANMEET_ORDINARY_GENERAL_ENABLED").lower() in {"true", "1", "yes", "on"}
+            and not setting(config, "SCANMEET_ORDINARY_PILOT_NPSN"))
+
+
+@super_bp.post("/scanmeet-schools/ordinary-access")
+@_sa_required
+@csrf_required
+def scanmeet_ordinary_access():
+    """Explicit single-school grant or revoke, never while pilot scope is configured."""
+    if not _scanmeet_general_activation_enabled():
+        abort(404)
+    payload = (request.get_json(silent=True) if request.is_json else request.form) or {}
+    if not hasattr(payload, "get"):
+        abort(400)
+    npsn, action = payload.get("npsn"), payload.get("action")
+    if not isinstance(npsn, str) or not re.fullmatch(r"[0-9]{8}", npsn):
+        return jsonify(error="NPSN harus terdiri dari delapan digit."), 400
+    if action not in ("grant", "revoke") or payload.get("confirm") != "yes":
+        return jsonify(error="Konfirmasi tindakan terlebih dahulu."), 400
+    try:
+        result = get_supabase().rpc("scanmeet_set_ordinary_access", {
+            "p_npsn": npsn, "p_actor": g.user_id, "p_action": action,
+        }).execute().data
+    except Exception:
+        current_app.logger.warning("Ordinary access mutation unavailable")
+        return jsonify(error="Akses belum dapat diperbarui."), 503
+    if result in ("ok", "unchanged"):
+        if action == "revoke":
+            return jsonify(ok=True, changed=result == "ok", room_shutdown_unverified=True,
+                           message="Izin masuk dicabut. Penutupan media belum terverifikasi."), 202
+        return jsonify(ok=True, changed=result == "ok", message="Akses rapat sekolah tersimpan.")
+    if result == "forbidden":
+        abort(403)
+    if result == "no_unique_school":
+        return jsonify(error="NPSN tidak ditemukan atau tidak unik."), 404
+    if result in ("no_license", "ineligible", "room_busy"):
+        return jsonify(error="Lisensi tidak memenuhi syarat atau ruang masih aktif."), 409
+    return jsonify(error="Akses belum dapat diperbarui."), 503
 
 
 @super_bp.post("/scanmeet-schools/ordinary-pilot")

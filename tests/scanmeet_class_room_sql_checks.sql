@@ -187,4 +187,55 @@ BEGIN
   END;
 END;
 $$;
+\ir ../supabase/migrations/099_scanmeet_ordinary_access.sql
+DO $$
+DECLARE
+  a uuid := gen_random_uuid(); b uuid := gen_random_uuid();
+  ha uuid := gen_random_uuid(); hb uuid := gen_random_uuid(); sa uuid := gen_random_uuid();
+  ra uuid; rb uuid; pending uuid;
+BEGIN
+  INSERT INTO schools VALUES(a,'12345991'),(b,'12345992');
+  INSERT INTO profiles VALUES(ha,a,'guru','active'),(hb,b,'guru','active'),(sa,NULL,'super_admin','active');
+  INSERT INTO scanmeet_school_entitlements(school_id,enabled,status,valid_until,participant_limit,
+    session_limit_minutes,session_allowance,concurrent_room_limit,plan_code)
+    VALUES(a,true,'paid',now()+interval '1 day',40,60,NULL,1,'kelas'),
+          (b,true,'paid',now()+interval '1 day',40,60,NULL,1,'kelas');
+  ASSERT NOT has_function_privilege('authenticated','public.scanmeet_set_ordinary_access(text,uuid,text)','execute');
+  ASSERT has_function_privilege('service_role','public.scanmeet_set_ordinary_access(text,uuid,text)','execute');
+  ASSERT scanmeet_set_ordinary_access('12345991',ha,'grant')='forbidden';
+  ASSERT scanmeet_set_ordinary_access('12345991',sa,'grant')='ok';
+  ASSERT (SELECT class_mode_enabled FROM scanmeet_school_entitlements WHERE school_id=a);
+  ASSERT (SELECT NOT class_mode_enabled FROM scanmeet_school_entitlements WHERE school_id=b);
+  BEGIN
+    INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+      VALUES(b,'staff',hb,hb,'Denied school',now());
+    RAISE EXCEPTION 'disabled school insert accepted';
+  EXCEPTION WHEN check_violation THEN IF SQLERRM <> 'scanmeet_pilot_schedule_closed' THEN RAISE; END IF;
+  END;
+  ASSERT scanmeet_set_ordinary_access('12345992',sa,'grant')='ok';
+  INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+    VALUES(a,'staff',ha,ha,'School A',now()) RETURNING id INTO ra;
+  INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+    VALUES(b,'staff',hb,hb,'School B',now()) RETURNING id INTO rb;
+  INSERT INTO scanmeet_class_rooms(school_id,room_kind,host_id,created_by,title,scheduled_at)
+    VALUES(a,'staff',ha,ha,'School A future',now()+interval '1 hour') RETURNING id INTO pending;
+  PERFORM scanmeet_start_class_room(a,ra,ha);
+  PERFORM scanmeet_start_class_room(b,rb,hb);
+  BEGIN
+    ALTER TABLE audit_logs ADD CONSTRAINT synthetic_general_audit_failure CHECK (action <> 'ordinary_access_revoke') NOT VALID;
+    PERFORM scanmeet_set_ordinary_access('12345991',sa,'revoke');
+    RAISE EXCEPTION 'expected rollback';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  ASSERT (SELECT status='active' FROM scanmeet_class_rooms WHERE id=ra);
+  ASSERT scanmeet_set_ordinary_access('12345991',sa,'revoke')='ok';
+  ASSERT (SELECT NOT class_mode_enabled FROM scanmeet_school_entitlements WHERE school_id=a);
+  ASSERT (SELECT class_mode_enabled FROM scanmeet_school_entitlements WHERE school_id=b);
+  ASSERT (SELECT status='ending' FROM scanmeet_class_rooms WHERE id=ra);
+  ASSERT (SELECT status='cancelled' FROM scanmeet_class_rooms WHERE id=pending);
+  ASSERT (SELECT status='active' FROM scanmeet_class_rooms WHERE id=rb);
+  ASSERT (SELECT count(*)=1 FROM audit_logs WHERE action='ordinary_access_revoke' AND user_id=sa AND new_data->>'npsn'='12345991');
+  ASSERT scanmeet_set_ordinary_access('00000000',sa,'grant')='no_unique_school';
+END;
+$$;
 ROLLBACK;

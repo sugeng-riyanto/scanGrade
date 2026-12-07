@@ -72,3 +72,31 @@ exam responses and timer continue operating while media is disabled.
 
 Record a dated, auditable GO/NO-GO decision in the release PR. Do not silently
 convert NOT TESTED to PASS.
+
+
+## Follow-up: general per-NPSN access (not part of the initial pilot)
+
+The initial single-school scope remains mandatory until the independent pilot
+acceptance passes. The general access control is a separate release candidate:
+migration 099 installs the RPC but grants no access. The operator must keep
+`SCANMEET_ORDINARY_GENERAL_ENABLED` unset/off and retain the pilot NPSN until
+a separate exact-SHA staging acceptance and review authorize expansion. Only
+then may the operator remove the exclusive pilot scope and enable the
+general admin control. The ordinary class-room master flag remains required.
+
+A Super Admin chooses a registered unique NPSN, has the school license
+activated under existing package rules, and explicitly grants ordinary
+meeting access. No bulk grant. The existing participant cap is not raised.
+Revocation is per school and atomically denies admission, cancels schedules,
+queues active rooms for shutdown and audits the decision. HTTP 202 does not
+prove media has disconnected. Confirm provider closure and token/rejoin denial.
+The general admin control flag gates mutation, not admission for already-granted
+schools. For rollback of general service, the operator must use the approved
+master class-room flag rollback and reconcile active provider rooms; never
+remove the feature flag alone and assume meetings stopped.
+
+Acceptance requires independent signed exact-candidate evidence for two
+synthetic schools: A enabled/B disabled, both enabled with isolated media and
+RBAC, revoke A with actual disconnection while B continues. Include recovery,
+relay/reconnect, capacity, migration/rollback, review and quiet window.
+No production load, no public rooms or Exam Live changes.
