@@ -1,0 +1,5 @@
+# actionlint configuration. `isolated-perf` is the label of the owner's dedicated WSL2
+# runner (deploy/isolated-runner/), used only by isolated-perf-runner.yml.
+self-hosted-runner:
+  labels:
+    - isolated-perf

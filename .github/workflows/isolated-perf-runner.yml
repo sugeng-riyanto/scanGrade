@@ -1,0 +1,83 @@
+# Isolated performance evidence: candidate vs baseline on the owner's dedicated WSL2 runner,
+# signed for deploy/isolated_perf_verifier.py. Runbook: docs/ISOLATED_PERFORMANCE_RUNNER.md.
+#
+# Trust boundaries (each is enforced, not assumed):
+# * dispatched by hand from main only, in the `isolated-perf` environment (required reviewer);
+# * the job's measurement tools come from THIS checkout (the reviewed workflow revision),
+#   never from the commits it measures;
+# * the signer is a separate user on the runner; it signs only a passed loopback report AND
+#   only with this job's GitHub OIDC token (repository, this workflow on refs/heads/main,
+#   workflow_dispatch, environment isolated-perf), so no other workflow can get a signature;
+# * no repository or environment secrets are used; the signing key never leaves the runner.
+name: isolated-perf-runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: "Candidate commit on main (full 40-character SHA)"
+        required: true
+        type: string
+      baseline_sha:
+        description: "Baseline commit on main, normally what production runs (full 40-character SHA)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write   # the signer verifies this job's OIDC token; nothing else uses it
+
+concurrency:
+  group: isolated-perf-runner
+  cancel-in-progress: false
+
+jobs:
+  measure-and-sign:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, linux, isolated-perf]
+    environment: isolated-perf
+    timeout-minutes: 240
+    env:
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      BASELINE_SHA: ${{ inputs.baseline_sha }}
+    steps:
+      - name: Refuse anything but a full SHA pair dispatched from main
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::dispatch from main only"; exit 1; }
+          [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || { echo "::error::workflow_dispatch only"; exit 1; }
+          for v in "$CANDIDATE_SHA" "$BASELINE_SHA"; do
+            [[ "$v" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::inputs must be full lowercase 40-character SHAs"; exit 1; }
+          done
+          [ "$CANDIDATE_SHA" != "$BASELINE_SHA" ] || { echo "::error::candidate equals baseline"; exit 1; }
+
+      - name: Check out the reviewed workflow revision (full history, no stored credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Measure baseline and candidate, then sign
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I deploy/isolated-runner/job/run_isolated_perf.py \
+            --candidate "$CANDIDATE_SHA" --baseline "$BASELINE_SHA" \
+            --out "$RUNNER_TEMP/isolated-perf-evidence" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: python3 -I deploy/isolated-runner/job/summary.py "$RUNNER_TEMP/isolated-perf-evidence" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report, signature and raw measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: isolated-perf-${{ inputs.candidate_sha }}
+          path: ${{ runner.temp }}/isolated-perf-evidence
+          if-no-files-found: warn
+          retention-days: 30
