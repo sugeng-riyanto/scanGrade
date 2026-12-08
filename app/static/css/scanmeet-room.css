@@ -374,3 +374,21 @@ body.sg-scanmeet-room .sg-content {
 .sg-scanmeet-room .sm-room-hero .sm-room-meta { margin-block-end: .15rem; }
 .sg-scanmeet-room .sm-room-hero .sm-room-title { margin-top: .25rem; font-size: clamp(1.28rem, 2.3vw, 1.8rem); }
 .sm-room-video:has([data-sm-join][hidden]) > [data-sm-entry-note] { display: none; }
+
+/* Soft corners for the meeting; the shared frame keeps every pixel in view. */
+.sg-scanmeet-room .sm-room-shell {
+  --sm-rounded-shell: clamp(1rem, 1.4vw, 1.5rem);
+  --sm-rounded-panel: .95rem;
+  --sm-rounded-control: .7rem;
+}
+.sg-scanmeet-room .sm-room-shell :is(.sm-room-hero, .sm-room-video, .sm-room-side, .sm-whiteboard-card) {
+  border-radius: var(--sm-rounded-shell);
+}
+.sg-scanmeet-room .sm-meeting[data-window-mode="float"] { border-radius: var(--sm-rounded-shell); }
+.sg-scanmeet-room .sm-room-shell :is(.sm-room-focus, .sm-room-tile, .sm-room-settings-popover, .sm-recording, .sm-room-pane) {
+  border-radius: var(--sm-rounded-panel);
+}
+.sg-scanmeet-room .sm-room-shell :is(.sm-meeting-bar, .sm-room-controls, .sm-room-view-tools, .sm-recording-actions)
+  :is(button, select, summary, a) { border-radius: var(--sm-rounded-control); }
+.sg-scanmeet-room .sm-room-shell [data-sm-share-media] { padding: .28rem; }
+.sg-scanmeet-room .sm-room-shell [data-sm-share-media] video { object-fit: contain; }
