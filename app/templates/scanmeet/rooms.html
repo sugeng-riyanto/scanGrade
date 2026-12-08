@@ -34,35 +34,93 @@
 <div class="scanmeet-hub" data-scanmeet-hub data-workspace="{{ workspace_role }}">
   <header class="smh-hero">
     <div class="smh-intro">
-      <span class="smh-brand">{{ icon('video') }} ScanMeet</span>
-      <span class="smh-role" x-text="t({{ workspace[0]|tojson|forceescape }},{{ workspace[1]|tojson|forceescape }})">{{ workspace[1] }}</span>
+      <div class="smh-kicker"><span class="smh-brand">{{ icon('video') }} ScanMeet</span>
+      <span class="smh-role" x-text="t({{ workspace[0]|tojson|forceescape }},{{ workspace[1]|tojson|forceescape }})">{{ workspace[1] }}</span></div>
       <h1 x-text="t({{ workspace[2]|tojson|forceescape }},{{ workspace[3]|tojson|forceescape }})">{{ workspace[3] }}</h1>
       <p x-text="t({{ workspace[4]|tojson|forceescape }},{{ workspace[5]|tojson|forceescape }})">{{ workspace[5] }}</p>
       <span class="smh-privacy">{{ icon('lock') }} <span x-text="t('Ruang privat','Private spaces')">Private spaces</span></span>
     </div>
-    {% if featured.room %}
-    {% set next_room = featured.room %}
-    <div class="smh-featured">
-      <div class="smh-featured-label">{{ icon('calendar') }}
-        {% if next_room.status == 'active' %}
-        <span class="smh-live" x-text="t('Berlangsung sekarang','Happening now')">Happening now</span>
-        {% else %}
-        <span x-text="t('Rapat berikutnya','Next meeting')">Next meeting</span>
-        {% endif %}
-      </div>
-      <strong class="smh-featured-title">{{ next_room.title }}</strong>
-      <time datetime="{{ next_room.scheduled_at }}">{{ next_room.time_label }}</time>
-      <a class="smh-button smh-primary" href="{{ url_for('scanmeet.rooms.detail', room_id=next_room.id) }}"><span x-text="t('Buka ruang','Open room')">Open room</span>{{ icon('arrow') }}</a>
+    <div class="smh-header-actions">
+      <a class="smh-button smh-secondary" href="#scanmeet-join">{{ icon('link') }}<span x-text="t('Gabung','Join')">Join</span></a>
+      {% if can_create %}<a class="smh-button {% if featured.room %}smh-secondary{% else %}smh-primary{% endif %}" href="#scanmeet-create" data-smh-open-create>{{ icon('plus') }}<span x-text="t('Jadwalkan rapat','Schedule a meeting')">Schedule a meeting</span></a>{% endif %}
     </div>
-    {% elif can_create %}
-    <div class="smh-featured smh-featured-empty">
-      <div class="smh-featured-label">{{ icon('calendar') }} <span x-text="t('Belum ada jadwal','No meetings scheduled')">No meetings scheduled</span></div>
-      <p x-text="t('Siapkan kelas atau rapat staf berikutnya.','Plan your next class or staff meeting.')">Plan your next class or staff meeting.</p>
-      <a class="smh-button smh-primary" href="#scanmeet-create" data-smh-open-create><span x-text="t('Jadwalkan rapat','Schedule a meeting')">Schedule a meeting</span>{{ icon('arrow') }}</a>
-    </div>
-    {% endif %}
   </header>
   <div class="smh-workspace{% if invite_only %} smh-invite-only{% endif %}">
+    {% if not invite_only %}
+    <section class="smh-panel smh-schedule" aria-labelledby="scanmeet-schedule-title">
+      <div class="smh-panel-head"><span class="smh-panel-icon">{{ icon('calendar') }}</span><div>
+        <h2 id="scanmeet-schedule-title" x-text="t('Jadwal rapat','Meeting schedule')">Meeting schedule</h2>
+        <p x-text="t('Waktu ditampilkan dalam WIB (UTC+7).','Times shown in WIB (UTC+7).')">Times shown in WIB (UTC+7).</p>
+      </div></div>
+      {% if schedule %}
+      <ul class="smh-schedule-list">
+        {% for room in schedule|sort(attribute='status') %}
+          {% set kind = kinds[room.room_kind] %}
+          <li class="smh-schedule-item{% if room.id == featured.room.id %} smh-schedule-featured{% endif %}">
+            <div class="smh-schedule-main">
+              {% if room.status == 'active' %}
+                <span class="smh-live smh-room-state" x-text="t('Berlangsung sekarang','Happening now')">Happening now</span>
+              {% elif room.id == featured.room.id %}
+                <span class="smh-next" x-text="t('Rapat berikutnya','Next meeting')">Next meeting</span>
+              {% endif %}
+              <strong class="smh-room-title">{{ room.title }}</strong>
+              <span class="smh-room-meta"><span x-text="t({{ kind[0]|tojson|forceescape }},{{ kind[1]|tojson|forceescape }})">{{ kind[1] }}</span><span aria-hidden="true"> · </span><time datetime="{{ room.scheduled_at }}">{{ room.time_label }}</time></span>
+            </div>
+            <div class="smh-schedule-actions">
+              <a class="smh-button {% if room.id == featured.room.id %}smh-primary{% else %}smh-row-link{% endif %}" href="{{ url_for('scanmeet.rooms.detail', room_id=room.id) }}" :aria-label="t('Buka rapat','Open meeting') + ': ' + $el.dataset.title" data-title="{{ room.title }}"><span x-text="t('Buka ruang','Open room')">Open room</span>{{ icon('arrow') }}</a>
+              {% if room.can_edit %}<a class="smh-button smh-row-link" href="{{ room.room_url }}#edit-schedule" x-text="t('Ubah jadwal','Edit schedule')">Edit schedule</a>{% endif %}
+            </div>
+            {% if room.can_share %}
+            <details class="smh-invite" data-scanmeet-invite data-room-code="{{ room.invite_code }}" data-room-path="{{ room.invite_path }}" data-room-title="{{ room.title }}" data-room-date="{{ room.invite_date }}" data-room-time="{{ room.invite_time }}">
+              <summary class="min-h-[44px] cursor-pointer py-3 font-semibold text-primary-700"><span x-text="t('Siapkan undangan','Prepare invitation')">Prepare invitation</span></summary>
+              <div class="space-y-2 text-surface-600">
+                <div class="smh-invite-card">
+                  <img width="108" height="108" loading="lazy"
+                       src="{{ url_for('scanmeet.rooms.invite_qr', room_id=room.id) }}"
+                       :alt="t('QR untuk membuka undangan rapat','QR code to open this meeting invitation')"
+                       alt="QR code to open this meeting invitation">
+                  <div class="smh-invite-meta">
+                    <a href="{{ room.invite_path }}" x-text="t('Tautan gabung','Join link')">Join link</a>
+                    <p><span x-text="t('Kode gabung','Join code')">Join code</span>: <code>{{ room.invite_code }}</code></p>
+                    <a href="{{ url_for('scanmeet.rooms.invite_qr', room_id=room.id) }}" download="scanmeet-qr.svg"
+                       x-text="t('Unduh QR','Download QR')">Download QR</a>
+                  </div>
+                </div>
+                <label class="block"><span x-text="t('Catatan undangan (opsional, tidak disimpan)','Invitation note (optional, not saved)')">Invitation note (optional, not saved)</span>
+                  <input type="text" data-invite-note maxlength="240" class="mt-1 smh-field">
+                </label>
+                <label class="block"><span x-text="t('Teks undangan','Invitation text')">Invitation text</span>
+                  <textarea data-invite-text readonly rows="6" class="mt-1 smh-field"></textarea>
+                </label>
+                <div class="flex flex-wrap gap-2">
+                  <button class="btn btn-secondary min-h-[44px]" type="button" data-invite-copy x-text="t('Salin teks','Copy text')">Copy text</button>
+                  <button class="btn btn-secondary min-h-[44px]" type="button" data-invite-share hidden x-text="t('Bagikan','Share')">Share</button>
+                </div>
+                <p data-invite-status class="text-sm" role="status" aria-live="polite"></p>
+                <span hidden data-invite-label="greeting" x-text="t('Undangan rapat ScanMeet','ScanMeet meeting invitation')">ScanMeet meeting invitation</span>
+                <span hidden data-invite-label="title" x-text="t('Judul','Title')">Title</span>
+                <span hidden data-invite-label="date" x-text="t('Tanggal','Date')">Date</span>
+                <span hidden data-invite-label="link" x-text="t('Tautan gabung','Join link')">Join link</span>
+                <span hidden data-invite-label="time" x-text="t('Waktu','Time')">Time</span>
+                <span hidden data-invite-label="code" x-text="t('Kode rapat','Meeting code')">Meeting code</span>
+                <span hidden data-invite-label="policy" x-text="t('Silakan masuk dengan akun yang diundang. Jika masuk lobi, tunggu izin host.','Please sign in with the invited account. If you enter the lobby, wait for the host to admit you.')">Please sign in with the invited account. If you enter the lobby, wait for the host to admit you.</span>
+                <span hidden data-invite-label="copied" x-text="t('Teks undangan disalin.','Invitation text copied.')">Invitation text copied.</span>
+                <span hidden data-invite-label="fallback" x-text="t('Salin teks yang dipilih.','Copy the selected text.')">Copy the selected text.</span>
+              </div>
+            </details>
+            {% endif %}
+
+          </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="smh-empty">
+        <strong x-text="t('Belum ada rapat yang tersedia','No meetings are available yet')">No meetings are available yet</strong>
+        <p x-text="t('Rapat yang dijadwalkan untuk Anda akan muncul di sini.','Meetings scheduled for you will appear here.')">Meetings scheduled for you will appear here.</p>
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
     <div class="smh-actions">
       <section class="smh-panel smh-join" id="scanmeet-join" aria-labelledby="scanmeet-join-title">
         <div class="smh-panel-head"><span class="smh-panel-icon">{{ icon('link') }}</span><div>
@@ -111,84 +169,6 @@
       </details>
       {% endif %}
     </div>
-    {% if not invite_only %}
-    <section class="smh-panel smh-schedule" aria-labelledby="scanmeet-schedule-title">
-      <div class="smh-panel-head"><span class="smh-panel-icon">{{ icon('calendar') }}</span><div>
-        <h2 id="scanmeet-schedule-title" x-text="t('Jadwal rapat','Meeting schedule')">Meeting schedule</h2>
-        <p x-text="t('Rapat yang dapat Anda buka · Waktu Indonesia Barat','Meetings you can open · Western Indonesia Time')">Meetings you can open · Western Indonesia Time</p>
-      </div></div>
-      {% if schedule %}
-      <div class="overflow-x-auto" tabindex="0" role="region" aria-labelledby="scanmeet-schedule-title">
-      <table aria-labelledby="scanmeet-schedule-title">
-        <thead><tr>
-          <th scope="col" x-text="t('Rapat dan waktu','Meeting and time')"></th>
-          <th scope="col" x-text="t('Aksi','Action')"></th>
-        </tr></thead>
-        <tbody>
-        {% for room in schedule %}
-          {% set kind = kinds[room.room_kind] %}
-          <tr>
-            <td>
-              <strong class="smh-room-title">{{ room.title }}</strong>
-              <span class="smh-room-meta"><span x-text="t({{ kind[0]|tojson|forceescape }},{{ kind[1]|tojson|forceescape }})"></span><span aria-hidden="true"> · </span><time datetime="{{ room.scheduled_at }}">{{ room.time_label }}</time></span>
-              {% if room.status == 'active' %}<span class="smh-live smh-room-state" x-text="t('Berlangsung','In progress')">In progress</span>{% endif %}
-            {% if room.can_share %}
-            <details class="smh-invite" data-scanmeet-invite data-room-code="{{ room.invite_code }}" data-room-path="{{ room.invite_path }}" data-room-title="{{ room.title }}" data-room-date="{{ room.invite_date }}" data-room-time="{{ room.invite_time }}">
-              <summary class="min-h-[44px] cursor-pointer py-3 font-semibold text-primary-700"><span x-text="t('Siapkan undangan','Prepare invitation')">Prepare invitation</span></summary>
-              <div class="space-y-2 text-surface-600">
-                <div class="smh-invite-card">
-                  <img width="108" height="108" loading="lazy"
-                       src="{{ url_for('scanmeet.rooms.invite_qr', room_id=room.id) }}"
-                       :alt="t('QR untuk membuka undangan rapat','QR code to open this meeting invitation')"
-                       alt="QR code to open this meeting invitation">
-                  <div class="smh-invite-meta">
-                    <a href="{{ room.invite_path }}" x-text="t('Tautan gabung','Join link')">Join link</a>
-                    <p><span x-text="t('Kode gabung','Join code')">Join code</span>: <code>{{ room.invite_code }}</code></p>
-                    <a href="{{ url_for('scanmeet.rooms.invite_qr', room_id=room.id) }}" download="scanmeet-qr.svg"
-                       x-text="t('Unduh QR','Download QR')">Download QR</a>
-                  </div>
-                </div>
-                <label class="block"><span x-text="t('Catatan undangan (opsional, tidak disimpan)','Invitation note (optional, not saved)')">Invitation note (optional, not saved)</span>
-                  <input type="text" data-invite-note maxlength="240" class="mt-1 smh-field">
-                </label>
-                <label class="block"><span x-text="t('Teks undangan','Invitation text')">Invitation text</span>
-                  <textarea data-invite-text readonly rows="6" class="mt-1 smh-field"></textarea>
-                </label>
-                <div class="flex flex-wrap gap-2">
-                  <button class="btn btn-secondary min-h-[44px]" type="button" data-invite-copy x-text="t('Salin teks','Copy text')">Copy text</button>
-                  <button class="btn btn-secondary min-h-[44px]" type="button" data-invite-share hidden x-text="t('Bagikan','Share')">Share</button>
-                </div>
-                <p data-invite-status class="text-sm" role="status" aria-live="polite"></p>
-                <span hidden data-invite-label="greeting" x-text="t('Undangan rapat ScanMeet','ScanMeet meeting invitation')">ScanMeet meeting invitation</span>
-                <span hidden data-invite-label="title" x-text="t('Judul','Title')">Title</span>
-                <span hidden data-invite-label="date" x-text="t('Tanggal','Date')">Date</span>
-                <span hidden data-invite-label="link" x-text="t('Tautan gabung','Join link')">Join link</span>
-                <span hidden data-invite-label="time" x-text="t('Waktu','Time')">Time</span>
-                <span hidden data-invite-label="code" x-text="t('Kode rapat','Meeting code')">Meeting code</span>
-                <span hidden data-invite-label="policy" x-text="t('Silakan masuk dengan akun yang diundang. Jika masuk lobi, tunggu izin host.','Please sign in with the invited account. If you enter the lobby, wait for the host to admit you.')">Please sign in with the invited account. If you enter the lobby, wait for the host to admit you.</span>
-                <span hidden data-invite-label="copied" x-text="t('Teks undangan disalin.','Invitation text copied.')">Invitation text copied.</span>
-                <span hidden data-invite-label="fallback" x-text="t('Salin teks yang dipilih.','Copy the selected text.')">Copy the selected text.</span>
-              </div>
-            </details>
-            {% endif %}
-
-            </td>
-            <td><a class="smh-button smh-row-link" href="{{ url_for('scanmeet.rooms.detail', room_id=room.id) }}" :aria-label="t('Buka rapat','Open meeting') + ': ' + $el.dataset.title" data-title="{{ room.title }}"><span x-text="t('Buka','Open')">Open</span>{{ icon('arrow') }}</a>
-              {% if room.can_edit %}<a class="smh-button smh-row-link" href="{{ room.room_url }}#edit-schedule" x-text="t('Ubah jadwal','Edit schedule')">Edit schedule</a>{% endif %}
-            </td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-      </div>
-      {% else %}
-      <div class="smh-empty">
-        <strong x-text="t('Belum ada rapat yang tersedia','No meetings are available yet')">No meetings are available yet</strong>
-        <p x-text="t('Rapat yang dijadwalkan untuk Anda akan muncul di sini.','Meetings scheduled for you will appear here.')">Meetings scheduled for you will appear here.</p>
-      </div>
-      {% endif %}
-    </section>
-    {% endif %}
   </div>
   <nav class="smh-utilities" aria-label="ScanMeet">
     <a href="{{ url_for('scanmeet.meeting_guide') }}" x-text="t('Panduan ScanMeet','ScanMeet guide')">ScanMeet guide</a>

@@ -517,7 +517,7 @@
       joined = true;
       refreshSubscriptions();
       visible(true);
-      put('Tersambung. Kamera dan mikrofon mati.', 'Connected. Camera and microphone are off.');
+      put('Tersambung.', 'Connected.');
     } catch {
       if (candidate) await candidate.disconnect().catch(() => {});
       if (room === candidate || !room) reset();

@@ -992,13 +992,13 @@
       "frozen": false
     },
     "scanmeet/room.html": {
-      "pairs": 113,
+      "pairs": 116,
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
     },
     "scanmeet/rooms.html": {
-      "pairs": 18,
+      "pairs": 50,
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false

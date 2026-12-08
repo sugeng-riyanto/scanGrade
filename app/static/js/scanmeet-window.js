@@ -18,6 +18,7 @@
   const view = root.querySelector('[data-sm-view]');
   const split = root.querySelector('[data-sm-size-split]');
   const camera = root.querySelector('[data-sm-size-camera]');
+  const side = root.querySelector('[data-sm-speaker-side]');
   const reset = root.querySelector('[data-sm-size-reset]');
   const settingsKey = 'sg.scanmeet.video-size.v1';
   const wellFormed = (value, lo, hi, fallback) =>
@@ -26,14 +27,16 @@
     if (!view || !split || !camera) return;
     const share = wellFormed(Number(split.value), 35, 80, 65);
     const zoom = wellFormed(Number(camera.value), 50, 150, 100);
+    const speakerSide = side?.value === 'left' ? 'left' : 'right';
+    view.dataset.speakerSide = speakerSide;
     view.style.setProperty('--sm-content-fr', share + 'fr');
     view.style.setProperty('--sm-camera-fr', (100 - share) + 'fr');
     view.style.setProperty('--sm-gallery-depth', String(zoom / 10));
     view.style.setProperty('--sm-speaker-depth', String(9 * zoom / 100));
     view.style.setProperty('--sm-camera-cap', (.48 * zoom) + 'vh');
-    if (reset) reset.disabled = share === 65 && zoom === 100;
+    if (reset) reset.disabled = share === 65 && zoom === 100 && speakerSide === 'right';
     if (save) {
-      try { localStorage.setItem(settingsKey, JSON.stringify({share, zoom})); } catch { /* storage unavailable */ }
+      try { localStorage.setItem(settingsKey, JSON.stringify({share, zoom, speakerSide})); } catch { /* storage unavailable */ }
     }
   }
   if (split && camera) {
@@ -41,9 +44,15 @@
       const saved = JSON.parse(localStorage.getItem(settingsKey));
       split.value = wellFormed(saved?.share, 35, 80, 65);
       camera.value = wellFormed(saved?.zoom, 50, 150, 100);
+      if (side) side.value = saved?.speakerSide === 'left' ? 'left' : 'right';
     } catch { /* restore HTML defaults */ }
     for (const input of [split, camera]) input.addEventListener('input', () => drawSizes(true));
-    reset?.addEventListener('click', () => { split.value = 65; camera.value = 100; drawSizes(true); });
+    side?.addEventListener('change', () => drawSizes(true));
+    reset?.addEventListener('click', () => {
+      split.value = 65; camera.value = 100;
+      if (side) side.value = 'right';
+      drawSizes(true);
+    });
     drawSizes();
   }
   const gap = 8;

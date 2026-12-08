@@ -347,3 +347,30 @@ body.sg-scanmeet-room .sg-content {
   box-shadow: 0 8px 20px #090f1c80;
 }
 .sm-room-settings:not([open]) .sm-room-settings-popover { display: none; }
+
+/* Keep the stage first, and dock meeting actions below it. */
+.sm-room-video > .sm-room-controls {
+  inset-block-start: auto; inset-block-end: 0; align-items: center;
+  border-bottom: 0; border-top: 1px solid #40536e; padding: .55rem 0;
+  box-shadow: 0 -.5rem 1rem #121d3266;
+}
+.sm-room-controls > button:not([hidden]) { display: inline-flex; align-items: center; gap: .4rem; }
+.sm-room-controls > [data-sm-leave] { margin-inline-start: auto; }
+.sm-room-settings-popover { inset-block-start: auto; inset-block-end: 100%; }
+.sm-room-view-tools .sm-split-side { display: none; }
+@container (min-width: 38rem) {
+  .sm-room-view[data-layout="split"]:has([data-sm-share-focus]:not([hidden]) + [data-sm-speaker]:not([hidden])) .sm-split-side { display: grid; }
+  .sm-room-view[data-layout="split"][data-speaker-side="left"] .sm-room-view-panels:has([data-sm-share-focus]:not([hidden]) + [data-sm-speaker]:not([hidden])) {
+    grid-template-columns: minmax(0, var(--sm-camera-fr, 35fr)) minmax(0, var(--sm-content-fr, 65fr));
+  }
+  .sm-room-view[data-layout="split"][data-speaker-side="left"] .sm-room-view-panels:has([data-sm-share-focus]:not([hidden]) + [data-sm-speaker]:not([hidden])) > [data-sm-speaker] { grid-area: 1 / 1; }
+  .sm-room-view[data-layout="split"][data-speaker-side="left"] .sm-room-view-panels:has([data-sm-share-focus]:not([hidden]) + [data-sm-speaker]:not([hidden])) > [data-sm-share-focus] { grid-area: 1 / 2; }
+}
+.sm-meeting[data-window-mode="float"] .sm-room-view[data-layout="split"] .sm-split-side { display: none; }
+.sm-meeting[data-window-mode="float"] .sm-room-view[data-layout="split"][data-speaker-side="left"] .sm-room-view-panels:has([data-sm-share-focus]:not([hidden]) + [data-sm-speaker]:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+.sm-meeting[data-window-mode="float"] .sm-room-view[data-layout="split"][data-speaker-side="left"] .sm-room-view-panels > :is([data-sm-speaker],[data-sm-share-focus]) { grid-area: auto; }
+.sg-scanmeet-room .sm-room-shell { gap: .7rem; }
+.sg-scanmeet-room .sm-room-hero { padding: .7rem clamp(.75rem, 1.5vw, 1.2rem); }
+.sg-scanmeet-room .sm-room-hero .sm-room-meta { margin-block-end: .15rem; }
+.sg-scanmeet-room .sm-room-hero .sm-room-title { margin-top: .25rem; font-size: clamp(1.28rem, 2.3vw, 1.8rem); }
+.sm-room-video:has([data-sm-join][hidden]) > [data-sm-entry-note] { display: none; }
