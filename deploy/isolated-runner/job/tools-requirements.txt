@@ -1,0 +1,5 @@
+# The runner's own tool environment (gates, harness, gateway shim). Pinned here, so a
+# change to it changes the tooling revision the release host pins in policy.json.
+httpx==0.28.1
+psycopg2-binary==2.9.10
+Werkzeug==3.1.9

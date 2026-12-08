@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "repository": "sugeng-riyanto/scanGrade",
+  "port": 8030,
+  "pg_bin": "/usr/lib/postgresql/16/bin",
+  "pg_major": 16,
+  "redis_server": "/opt/scangrade-perf/redis/bin/redis-server",
+  "redis_version_prefix": "7.4.",
+  "postgrest_bin": "/opt/scangrade-perf/bin/postgrest",
+  "postgrest_version": "12.2.3",
+  "python": "/usr/bin/python3",
+  "app_user": "sgperf-app",
+  "sign_command": ["sudo", "-n", "-u", "sgperf-signer", "/usr/local/lib/scangrade-perf/sign-report"],
+  "public_key": "/etc/scangrade-perf-runner/runner.pub",
+  "policy": {
+    "workflow_revision": "",
+    "port": 8030,
+    "max_age_seconds": 86400,
+    "min_sessions": 50,
+    "max_p95_ms": 4900
+  },
+  "work_root": "/var/lib/scangrade-perf",
+  "gunicorn_workers": 3,
+  "require_egress_block": true,
+  "main_ref": "refs/remotes/origin/main"
+}

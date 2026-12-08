@@ -25,3 +25,6 @@
 # line ends with a carriage return is not a shebang — it fails with "bad
 # interpreter" on the Linux box that runs it.
 deploy/git-hooks/* text eol=lf
+# The isolated runner's Linux files are copied from a Windows checkout into the WSL distro;
+# sign-report has no extension, so `*.py`/`*.sh` alone would leave it to core.autocrlf.
+deploy/isolated-runner/linux/* text eol=lf

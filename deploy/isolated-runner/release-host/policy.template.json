@@ -1,0 +1,7 @@
+{
+  "workflow_revision": "",
+  "port": 8030,
+  "max_age_seconds": 86400,
+  "min_sessions": 50,
+  "max_p95_ms": 4900
+}

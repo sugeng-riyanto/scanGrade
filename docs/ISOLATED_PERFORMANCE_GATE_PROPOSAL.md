@@ -7,6 +7,10 @@ and exercise the exact activation and rollback on an isolated host first.
 
 ## Runner and evidence
 
+The runner that implements this section is documented in
+[`ISOLATED_PERFORMANCE_RUNNER.md`](ISOLATED_PERFORMANCE_RUNNER.md); the owner's setup guide is
+[`deploy/isolated-runner/README.md`](../deploy/isolated-runner/README.md).
+
 Run published-capacity and previous-release comparisons on equivalent ephemeral
 resources, with a disposable PostgreSQL/Redis pair, synthetic teachers and
 pupils, and authenticated answer write, reload, and readback. In-memory results
