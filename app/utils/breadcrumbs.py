@@ -84,6 +84,8 @@ MACHINE = frozenset({
     "events", "hand-raises",
     # ScanMeet room activity is an authenticated JSON poll for chat and files.
     "activity",
+    # Short invitation redirects to an authenticated room; its QR is an asset.
+    "j", "invite-qr.svg",
     "api", "ai", "class", "me", "count", "read-status", "unread-count",
     # `/teacher/api/exam-roster` answers the class roster as JSON for the exam
     # builder's Target Classes panel: a readback, never a page of its own.

@@ -1,0 +1,18 @@
+{% if g.user_role in ('guru', 'murid', 'admin_sekolah', 'super_admin')
+      and (g.user_role == 'super_admin' or school_nav_visible is undefined or school_nav_visible('scanmeet_plans', 'dashboard')) %}
+<a href="{{ url_for('scanmeet.home') }}" data-scanmeet-entry="dashboard"
+   class="flex min-h-[44px] items-center gap-3 rounded-xl border border-surface-200 bg-white p-4 text-surface-900 hover:bg-surface-50 transition">
+    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600" aria-hidden="true"><i class="fas fa-video"></i></span>
+    <span class="min-w-0 flex-1">
+        <span class="block font-bold">ScanMeet</span>
+        {% if g.user_role == 'murid' %}
+        <span class="block text-sm text-surface-600" x-text="t('Buka undangan dan jadwal rapat Anda.','Open your meeting invitations and schedule.')">Open your meeting invitations and schedule.</span>
+        {% elif g.user_role == 'super_admin' %}
+        <span class="block text-sm text-surface-600" x-text="t('Buka ScanMeet dan kelola akses sekolah.','Open ScanMeet and manage school access.')">Open ScanMeet and manage school access.</span>
+        {% else %}
+        <span class="block text-sm text-surface-600" x-text="t('Buka ruang rapat dan jadwal Anda.','Open your meeting rooms and schedule.')">Open your meeting rooms and schedule.</span>
+        {% endif %}
+    </span>
+    <i class="fas fa-chevron-right shrink-0 text-surface-400" aria-hidden="true"></i>
+</a>
+{% endif %}

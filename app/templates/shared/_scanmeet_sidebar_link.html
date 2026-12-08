@@ -1,0 +1,6 @@
+{% if g.user_role == 'super_admin' or school_nav_visible is undefined or school_nav_visible('scanmeet_plans', 'sidebar') %}
+{% set _meet_route = request.path == '/scanmeet' or (request.path.startswith('/scanmeet/') and request.path != '/scanmeet/packages') %}
+<a href="{{ url_for('scanmeet.home') }}" data-scanmeet-entry="sidebar" class="nav-item{% if _meet_route %} active{% endif %}"{% if _meet_route %} aria-current="{{ 'page' if request.path == '/scanmeet' else 'location' }}"{% endif %}>
+    <i class="fas fa-video" aria-hidden="true"></i><span>ScanMeet</span>
+</a>
+{% endif %}

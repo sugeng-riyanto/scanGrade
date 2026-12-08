@@ -7,7 +7,8 @@ FEATURES = {
     "scan_omr": ("Scan OMR", "/teacher/scan", "fa-camera", ("guru",)),
     "ai_grading": ("AI Grading", "/teacher/ai-settings", "fa-robot", ("guru",)),
     "answer_sheets": ("Answer Sheets", "/tools/generate-answer-sheet", "fa-print", ("admin_sekolah", "guru")),
-    "scanmeet_plans": ("ScanMeet plans", "/scanmeet", "fa-video", ("admin_sekolah", "guru", "murid")),
+    # Keep the stored visibility key for existing school settings.
+    "scanmeet_plans": ("ScanMeet", "/scanmeet", "fa-video", ("admin_sekolah", "guru", "murid")),
     "subjects": ("Subjects", "/admin-sekolah/subjects", "fa-book", ("admin_sekolah", "murid")),
 }
 ROLES = {"admin_sekolah": "Admin sekolah", "guru": "Guru", "murid": "Murid"}
