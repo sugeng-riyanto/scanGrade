@@ -5,6 +5,47 @@
   const full = get('full'), float = get('float'), restore = get('restore');
   const grip = get('grip'), size = get('size');
   let mode = '', box, drag, native = false, changing = false;
+  const settings = root.querySelector('.sm-room-settings');
+  document.addEventListener('pointerdown', (event) => {
+    if (settings?.open && !settings.contains(event.target)) settings.open = false;
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !settings?.open) return;
+    settings.open = false;
+    settings.querySelector('summary')?.focus({preventScroll: true});
+    event.preventDefault();
+  });
+  const view = root.querySelector('[data-sm-view]');
+  const split = root.querySelector('[data-sm-size-split]');
+  const camera = root.querySelector('[data-sm-size-camera]');
+  const reset = root.querySelector('[data-sm-size-reset]');
+  const settingsKey = 'sg.scanmeet.video-size.v1';
+  const wellFormed = (value, lo, hi, fallback) =>
+    Number.isInteger(value) && value >= lo && value <= hi ? value : fallback;
+  function drawSizes(save = false) {
+    if (!view || !split || !camera) return;
+    const share = wellFormed(Number(split.value), 35, 80, 65);
+    const zoom = wellFormed(Number(camera.value), 50, 150, 100);
+    view.style.setProperty('--sm-content-fr', share + 'fr');
+    view.style.setProperty('--sm-camera-fr', (100 - share) + 'fr');
+    view.style.setProperty('--sm-gallery-depth', String(zoom / 10));
+    view.style.setProperty('--sm-speaker-depth', String(9 * zoom / 100));
+    view.style.setProperty('--sm-camera-cap', (.48 * zoom) + 'vh');
+    if (reset) reset.disabled = share === 65 && zoom === 100;
+    if (save) {
+      try { localStorage.setItem(settingsKey, JSON.stringify({share, zoom})); } catch { /* storage unavailable */ }
+    }
+  }
+  if (split && camera) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(settingsKey));
+      split.value = wellFormed(saved?.share, 35, 80, 65);
+      camera.value = wellFormed(saved?.zoom, 50, 150, 100);
+    } catch { /* restore HTML defaults */ }
+    for (const input of [split, camera]) input.addEventListener('input', () => drawSizes(true));
+    reset?.addEventListener('click', () => { split.value = 65; camera.value = 100; drawSizes(true); });
+    drawSizes();
+  }
   const gap = 8;
   const clamp = (value, lower, upper) => Math.min(Math.max(value, lower), Math.max(lower, upper));
   const viewport = () => {

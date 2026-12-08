@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}ScanMeet · {{ room.title }}{% endblock %}
 {% block page_title %}ScanMeet{% endblock %}
+{% block body_class %}sg-scanmeet-room{% endblock %}
 {% block head_extra %}
 <link rel="stylesheet" href="{{ asset_v('css/scanmeet-room.css') }}">
 {% endblock %}
@@ -61,6 +62,54 @@
     <h2 class="sm-room-video-title" x-text="t('Video rapat','Meeting video')">Meeting video</h2>
     <p class="mt-2 text-surface-600" role="status" data-sm-call-status></p>
     <p class="mt-2 text-surface-600" x-text="t('Kamera dan mikrofon mati saat masuk.','Your camera and microphone are off on entry.')">Your camera and microphone are off on entry.</p>
+    <div class="sm-room-controls" role="group" :aria-label="t('Kontrol rapat','Meeting controls')">
+      <button type="button" data-sm-join class="min-h-[44px] rounded-lg bg-primary-600 px-4 text-white" x-text="t('Masuk video','Join video')">Join video</button>
+      <button hidden type="button" data-sm-call-camera aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Kamera','Camera')">Camera</button>
+      <button hidden type="button" data-sm-call-mic aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" aria-label="Microphone" :aria-label="t('Mikrofon','Microphone')">
+        <span data-sm-action-off x-text="t('Nyalakan mikrofon','Unmute')">Unmute</span>
+        <span data-sm-action-on x-text="t('Matikan mikrofon','Mute')">Mute</span>
+      </button>
+      {% if role in ['host','cohost'] %}
+      <button hidden type="button" data-sm-share aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" aria-label="Share screen" :aria-label="t('Bagikan layar','Share screen')">
+        <span data-sm-action-off x-text="t('Bagikan layar','Share screen')">Share screen</span>
+        <span data-sm-action-on x-text="t('Hentikan berbagi','Stop sharing')">Stop sharing</span>
+      </button>
+      {% endif %}
+      {% if collaboration_on %}
+      <button type="button" data-sm-toggle="chat" aria-controls="sm-chat-panel" aria-expanded="false" x-text="t('Chat','Chat')">Chat</button>
+      {% endif %}
+      <button hidden type="button" data-sm-sound class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Putar audio','Enable audio')">Enable audio</button>
+      {% if background_on %}
+      <button type="button" data-sm-bg-toggle aria-controls="sm-camera-background" aria-expanded="false" x-text="t('Latar kamera','Backgrounds')">Backgrounds</button>
+      {% endif %}
+      {% if board_on %}
+      <button type="button" data-sm-open-board aria-controls="sm-board-panel" aria-expanded="false"
+        {% if role in ['host','cohost'] %}x-text="t('Anotasi','Annotate')">Annotate{% else %}x-text="t('Lihat anotasi','View annotations')">View annotations{% endif %}</button>
+      {% endif %}
+      {% if attendance_on %}
+      <a class="sm-room-toolbar-link" href="{{ url_for('scanmeet_attendance.detail', room_id=room.id) }}" x-text="t('Kehadiran','Attendance')">Attendance</a>
+      {% endif %}
+      <details class="sm-room-settings">
+        <summary x-text="t('Pengaturan','Settings')">Settings</summary>
+        <div class="sm-room-settings-popover">
+      <label class="inline-flex min-h-[44px] items-center gap-2">
+        <input type="checkbox" data-sm-audio-only><span x-text="t('Hemat data: audio saja','Save data: audio only')">Save data: audio only</span>
+      </label>
+      <label class="sm-room-camera-quality">
+        <span x-text="t('Kualitas kamera','Camera quality')">Camera quality</span>
+        <select data-sm-camera-quality aria-describedby="sm-camera-quality-hint">
+          <option value="auto" x-text="t('Otomatis','Auto')">Auto</option>
+          <option value="hd" x-text="t('HD 720p tanpa efek','HD 720p without effects')">HD 720p without effects</option>
+        </select>
+      </label>
+    <p id="sm-camera-quality-hint" class="sm-room-quality-hint" x-text="t('Pilih saat kamera mati. Resolusi menyesuaikan kemampuan kamera; efek latar memakai mode ringan.','Choose while the camera is off. Resolution depends on the camera; background effects use a lighter mode.')">Choose while the camera is off. Resolution depends on the camera; background effects use a lighter mode.</p>
+    <p class="sm-room-quality-hint" role="status" aria-live="polite" data-sm-camera-resolution hidden></p>
+          {% if role in ['host','cohost'] %}<button type="button" data-sm-youtube-open aria-controls="sm-youtube-settings" aria-expanded="false" x-text="t('YouTube Live','YouTube Live')">YouTube Live</button>{% endif %}
+          {% if collaboration_on %}<button type="button" data-sm-toggle="files" aria-controls="sm-files-panel" aria-expanded="false" x-text="t('File','Files')">Files</button>{% endif %}
+        </div>
+      </details>
+      <button hidden type="button" data-sm-leave class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Keluar dari video','Leave video')">Leave video</button>
+    </div>
     <div class="sm-room-view" data-sm-view>
     <div class="sm-room-view-tools" data-sm-view-tools hidden role="group" :aria-label="t('Tampilan pribadi','Personal view')">
       <label><span x-text="t('Tampilan saya','My view')">My view</span>
@@ -77,6 +126,15 @@
           <option value="cover" x-text="t('Penuhi bingkai','Fill')">Fill</option>
         </select>
       </label>
+      <label class="sm-split-size">
+        <span x-text="t('Porsi materi / kamera','Content / camera balance')">Content / camera balance</span>
+        <input type="range" min="35" max="80" step="5" value="65" data-sm-size-split>
+      </label>
+      <label class="sm-camera-size">
+        <span x-text="t('Ukuran kamera & galeri','Camera & gallery size')">Camera &amp; gallery size</span>
+        <input type="range" min="50" max="150" step="10" value="100" data-sm-size-camera>
+      </label>
+      <button type="button" data-sm-size-reset class="sm-size-reset" x-text="t('Reset ukuran','Reset size')">Reset size</button>
       <button type="button" data-sm-view-full hidden></button>
       <button type="button" data-sm-view-unpin hidden x-text="t('Lepas sematan','Unpin participant')">Unpin participant</button>
       <p data-sm-view-status role="status" aria-live="polite"></p>
@@ -116,43 +174,6 @@
     </dialog>
     <p class="sm-room-media-feedback" data-sm-media-feedback role="status" aria-live="polite"></p>
     {% endif %}
-    <div class="sm-room-controls" role="group" :aria-label="t('Kontrol rapat','Meeting controls')">
-      <button type="button" data-sm-join class="min-h-[44px] rounded-lg bg-primary-600 px-4 text-white" x-text="t('Masuk video','Join video')">Join video</button>
-      <label class="inline-flex min-h-[44px] items-center gap-2">
-        <input type="checkbox" data-sm-audio-only><span x-text="t('Hemat data: audio saja','Save data: audio only')">Save data: audio only</span>
-      </label>
-      <label class="sm-room-camera-quality">
-        <span x-text="t('Kualitas kamera','Camera quality')">Camera quality</span>
-        <select data-sm-camera-quality aria-describedby="sm-camera-quality-hint">
-          <option value="auto" x-text="t('Otomatis','Auto')">Auto</option>
-          <option value="hd" x-text="t('HD 720p tanpa efek','HD 720p without effects')">HD 720p without effects</option>
-        </select>
-      </label>
-      <button hidden type="button" data-sm-call-camera aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Kamera','Camera')">Camera</button>
-      <button hidden type="button" data-sm-call-mic aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Mikrofon','Microphone')">Microphone</button>
-      {% if role in ['host','cohost'] %}
-      <button hidden type="button" data-sm-share aria-pressed="false" class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Bagikan layar','Share screen')">Share screen</button>
-      <button type="button" data-sm-youtube-open aria-controls="sm-youtube-settings" aria-expanded="false" x-text="t('YouTube Live','YouTube Live')">YouTube Live</button>
-      {% endif %}
-      <button hidden type="button" data-sm-sound class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Putar audio','Enable audio')">Enable audio</button>
-      {% if background_on %}
-      <button type="button" data-sm-bg-toggle aria-controls="sm-camera-background" aria-expanded="false" x-text="t('Latar kamera','Backgrounds')">Backgrounds</button>
-      {% endif %}
-      {% if board_on %}
-      <button type="button" data-sm-open-board aria-controls="sm-board-panel" aria-expanded="false"
-        {% if role in ['host','cohost'] %}x-text="t('Anotasi','Annotate')">Annotate{% else %}x-text="t('Lihat anotasi','View annotations')">View annotations{% endif %}</button>
-      {% endif %}
-      {% if attendance_on %}
-      <a class="sm-room-toolbar-link" href="{{ url_for('scanmeet_attendance.detail', room_id=room.id) }}" x-text="t('Kehadiran','Attendance')">Attendance</a>
-      {% endif %}
-      {% if collaboration_on %}
-      <button type="button" data-sm-toggle="chat" aria-controls="sm-chat-panel" aria-expanded="false" x-text="t('Chat','Chat')">Chat</button>
-      <button type="button" data-sm-toggle="files" aria-controls="sm-files-panel" aria-expanded="false" x-text="t('File','Files')">Files</button>
-      {% endif %}
-      <button hidden type="button" data-sm-leave class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Keluar dari video','Leave video')">Leave video</button>
-    </div>
-    <p id="sm-camera-quality-hint" class="sm-room-quality-hint" x-text="t('Pilih saat kamera mati. Resolusi menyesuaikan kemampuan kamera; efek latar memakai mode ringan.','Choose while the camera is off. Resolution depends on the camera; background effects use a lighter mode.')">Choose while the camera is off. Resolution depends on the camera; background effects use a lighter mode.</p>
-    <p class="sm-room-quality-hint" role="status" aria-live="polite" data-sm-camera-resolution hidden></p>
     {% if role in ['host','cohost'] %}{% include 'scanmeet/_room_recording.html' %}{% endif %}
     {% if background_on %}{% include 'scanmeet/_camera_background.html' %}{% endif %}
   </section>

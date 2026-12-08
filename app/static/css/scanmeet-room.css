@@ -293,3 +293,57 @@
 .sm-recording [data-sm-recording-active] { color: #fecdd7; font-weight: 800; }
 .sm-recording[hidden], .sm-recording [hidden] { display: none; }
 .sm-recording :is(summary,input,button,a):focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
+
+/* Only the ScanMeet room uses the entire main pane. Leave the shell sidebar alone. */
+body.sg-scanmeet-room .sg-content {
+  width: 100%; max-width: none; margin-inline: 0; padding-inline: clamp(.5rem, 1.25vw, 1.5rem);
+}
+.sg-scanmeet-room .sm-room-shell { width: 100%; }
+.sm-room-layout-wide > .sm-room-side:not(:has(.sm-room-pane[open])) { display: none; }
+.sm-room-layout-wide:not(:has(> .sm-room-side .sm-room-pane[open])) { grid-template-columns: minmax(0, 1fr); }
+.sm-room-video { container-type: inline-size; }
+.sm-room-view-tools .sm-split-size { display: none; }
+.sm-room-view-tools .sm-camera-size { display: none; }
+.sm-room-view:not([data-layout="share"]):has(.sm-room-speaker:not([hidden]), .sm-room-stage:not([hidden])) .sm-camera-size { display: grid; }
+.sm-room-view-tools .sm-size-reset { display: none; }
+.sm-room-view-tools:has(.sm-camera-size input) .sm-size-reset { display: inline-flex; align-items: center; }
+.sm-room-view[data-layout="share"] .sm-size-reset { display: none; }
+.sm-room-view-tools input[type="range"] {
+  min-height: 44px; width: clamp(7rem, 16vw, 11rem); max-width: 100%; margin: 0; accent-color: #8fbaff;
+}
+.sm-room-view-tools input[type="range"]:focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
+.sm-room-view .sm-room-tile { aspect-ratio: 16 / var(--sm-gallery-depth, 10); }
+.sm-room-view .sm-room-speaker-media { aspect-ratio: 16 / var(--sm-speaker-depth, 9); max-height: var(--sm-camera-cap, 48vh); }
+.sm-room-view[data-layout="split"] .sm-room-view-panels:has(.sm-room-focus:not([hidden]) + .sm-room-speaker:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 38rem) {
+  .sm-room-view[data-layout="split"]:has([data-sm-share-focus]:not([hidden]) + [data-sm-speaker]:not([hidden])) .sm-split-size { display: grid; }
+  .sm-room-view[data-layout="split"] .sm-room-view-panels:has(.sm-room-focus:not([hidden]) + .sm-room-speaker:not([hidden])) {
+    grid-template-columns: minmax(0, var(--sm-content-fr, 65fr)) minmax(0, var(--sm-camera-fr, 35fr));
+  }
+}
+/* Even a wide floating window stays single-column so it doesn't hide controls. */
+.sm-meeting[data-window-mode="float"] .sm-room-view[data-layout="split"] .sm-split-size { display: none; }
+.sm-meeting[data-window-mode="float"] .sm-room-view[data-layout="split"] .sm-room-view-panels:has(.sm-room-focus:not([hidden]) + .sm-room-speaker:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+
+.sm-room-controls {
+  position: sticky; inset-block-start: 0; z-index: 5; background: #121d32;
+  border-top: 0; border-bottom: 1px solid #314158; padding: .45rem 0; gap: .4rem; margin-block: .6rem;
+}
+.sm-room-controls button[aria-pressed="true"] { background: #315891; }
+.sm-room-controls button[aria-pressed="true"] [data-sm-action-off],
+.sm-room-controls button:not([aria-pressed="true"]) [data-sm-action-on] { display: none; }
+.sm-room-controls button[data-sm-call-mic][aria-pressed="false"] { border-color: #d08598; }
+.sm-room-settings summary {
+  display: flex; align-items: center; cursor: pointer; min-height: 44px;
+  color: #eef4ff; background: #24344d; border: 1px solid #52627c; border-radius: .55rem; padding: .45rem .65rem; font-weight: 650;
+}
+.sm-room-settings summary:focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
+.sm-room-settings-popover {
+  position: absolute; inset-block-start: 100%; inset-inline-end: 0; width: min(22rem, 100%);
+  max-height: min(48vh, 24rem); overflow: auto; display: grid; justify-items: start; gap: .35rem;
+  padding: .7rem; background: #1b2a42; border: 1px solid #8295b4; border-radius: .65rem;
+  box-shadow: 0 8px 20px #090f1c80;
+}
+.sm-room-settings:not([open]) .sm-room-settings-popover { display: none; }
