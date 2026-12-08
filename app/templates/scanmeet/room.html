@@ -181,8 +181,10 @@
           {% if collaboration_on %}<button type="button" data-sm-toggle="files" aria-controls="sm-files-panel" aria-expanded="false" x-text="t('File','Files')">Files</button>{% endif %}
         </div>
       </details>
+      <button hidden type="button" data-sm-pip aria-pressed="false" aria-describedby="sm-pip-status" x-text="t('Video lintas tab','Picture-in-picture')">Picture-in-picture</button>
       <button hidden type="button" data-sm-leave class="min-h-[44px] rounded-lg border border-surface-200 px-4" x-text="t('Keluar dari video','Leave video')">Leave video</button>
     </div>
+    <p id="sm-pip-status" class="sm-room-quality-hint" data-sm-pip-status role="status"></p>
     {% if role in ['host','cohost'] %}{% include 'scanmeet/_room_recording.html' %}{% endif %}
     {% if background_on %}{% include 'scanmeet/_camera_background.html' %}{% endif %}
   </section>

@@ -7,7 +7,7 @@
   const controls = {
     join: lookup('join'), leave: lookup('leave'), camera: lookup('call-camera'),
     mic: lookup('call-mic'), share: lookup('share'), audioOnly: lookup('audio-only'), sound: lookup('sound'),
-    cameraQuality: lookup('camera-quality'), cameraResolution: lookup('camera-resolution'),
+    cameraQuality: lookup('camera-quality'), cameraResolution: lookup('camera-resolution'), pip: lookup('pip'),
   };
   const status = lookup('call-status');
   const tracks = lookup('tracks');
@@ -107,7 +107,7 @@
   const visible = (live) => {
     controls.join.hidden = live;
     if (controls.sound) controls.sound.hidden = !live || room?.canPlaybackAudio !== false;
-    for (const key of ['leave', 'camera', 'mic', 'share']) {
+    for (const key of ['leave', 'camera', 'mic', 'share', 'pip']) {
       if (controls[key]) controls[key].hidden = !live ||
         (key === 'share' && !navigator.mediaDevices?.getDisplayMedia);
     }

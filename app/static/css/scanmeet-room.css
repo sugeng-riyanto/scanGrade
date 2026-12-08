@@ -392,3 +392,5 @@ body.sg-scanmeet-room .sg-content {
   :is(button, select, summary, a) { border-radius: var(--sm-rounded-control); }
 .sg-scanmeet-room .sm-room-shell [data-sm-share-media] { padding: .28rem; }
 .sg-scanmeet-room .sm-room-shell [data-sm-share-media] video { object-fit: contain; }
+
+.sm-room-video [data-sm-pip-status]:empty { display: none; }
