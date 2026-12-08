@@ -1,4 +1,5 @@
 """Private ScanMeet scheduling and lobby, isolated from Live Exam."""
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from hashlib import sha256
@@ -10,7 +11,7 @@ import re
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
-from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, Response, abort, current_app, g, jsonify, redirect, render_template, request, send_file, url_for
 from postgrest.exceptions import APIError
 
 from app.services import scanmeet_class_policy as policy
@@ -134,29 +135,79 @@ def _entry(detail=False):
                 if not _enabled_school(db, actor.school_id):
                     abort(404)
                 return view(db, actor, *args, **kwargs)
-            room_id = str(kwargs["room_id"])
-            room = _one(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("id", room_id))
-            if not room or room["room_kind"] not in ROOM_TYPES or room["status"] not in {"scheduled", "active"}:
-                abort(404)
-            if actor.school_id != room["school_id"] and actor.role != policy.PLATFORM_ADMIN:
-                abort(404)
-            lobby = _own_lobby(db, room_id, actor.id)
-            if actor.role == policy.PLATFORM_ADMIN and not (lobby and lobby["invited_at"]):
-                abort(404)
-            if not _enabled_school(db, room["school_id"]):
-                abort(404)
-            assignments = _assignments(db, actor)
-            admission = _role(db, room, actor, assignments, lobby)
-            manage = policy.can_manage_schedule(actor, _room_policy(db, room, actor),
-                                                assigned_to_class=room["class_id"] in assignments)
-            if admission is None and not manage:
-                abort(404)
+            room, admission, lobby, manage = _room_access(db, actor, kwargs["room_id"])
             return view(db, actor, room, admission, lobby, manage, *args, **kwargs)
         return inner
     return outer
 
 
+def _room_access(db, actor, room_id):
+    room_id = str(room_id)
+    room = _one(db.table("scanmeet_class_rooms").select(ROOM_FIELDS).eq("id", room_id))
+    if not room or room["room_kind"] not in ROOM_TYPES or room["status"] not in {"scheduled", "active"}:
+        abort(404)
+    if actor.school_id != room["school_id"] and actor.role != policy.PLATFORM_ADMIN:
+        abort(404)
+    lobby = _own_lobby(db, room_id, actor.id)
+    if actor.role == policy.PLATFORM_ADMIN and not (lobby and lobby["invited_at"]):
+        abort(404)
+    if not _enabled_school(db, room["school_id"]):
+        abort(404)
+    assignments = _assignments(db, actor)
+    admission = _role(db, room, actor, assignments, lobby)
+    manage = policy.can_manage_schedule(actor, _room_policy(db, room, actor),
+                                        assigned_to_class=room["class_id"] in assignments)
+    if admission is None and not manage:
+        abort(404)
+    return room, admission, lobby, manage
+
+
 ROOM_LOCATOR = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+INVITE_TOKEN = re.compile(r"[A-Za-z0-9_-]{22}")
+INVITE_CODE = re.compile(r"[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}")
+
+
+def _invite_token(room_id):
+    return urlsafe_b64encode(UUID(str(room_id)).bytes).decode("ascii").rstrip("=")
+
+
+def _decode_invite(token):
+    if not INVITE_TOKEN.fullmatch(token):
+        return None
+    room_id = UUID(bytes=urlsafe_b64decode(token + "=="))
+    return room_id if _invite_token(room_id) == token else None
+
+
+def _invite_code(room_id):
+    prefix = UUID(str(room_id)).hex[:12].upper()
+    return "-".join(prefix[i:i+4] for i in range(0, 12, 4))
+
+
+def _room_from_code(db, actor, locator):
+    # A UUID prefix supports an indexed range query without a schema change.
+    # This code is not a PIN or a credential. Reject a collision, never guess.
+    prefix = locator.replace("-", "").lower()
+    lo = str(UUID(prefix + "0" * 20))
+    hi = str(UUID(prefix + "f" * 20))
+    matches = _rows(db.table("scanmeet_class_rooms").select("id").eq("school_id", actor.school_id)
+                    .in_("room_kind", list(ROOM_TYPES)).in_("status", ["scheduled", "active"])
+                    .gte("id", lo).lte("id", hi).limit(2))
+    return UUID(matches[0]["id"]) if len(matches) == 1 else None
+
+
+def resolve_short_invite(token, user_id):
+    if not class_rooms_enabled():
+        abort(404)
+    room_id = _decode_invite(token)
+    if room_id is None:
+        abort(404)
+    db = get_supabase()
+    _room_access(db, _actor(db, user_id), room_id)
+    return room_id
+
+
+def _share_path(room_id):
+    return url_for("scanmeet.short_invite", token=_invite_token(room_id))
 
 
 @rooms_bp.post("/join")
@@ -167,21 +218,45 @@ def join(db, actor):
     room_id = None
     if ROOM_LOCATOR.fullmatch(locator):
         room_id = UUID(locator)
+    elif INVITE_CODE.fullmatch(locator):
+        room_id = _room_from_code(db, actor, locator)
     elif len(locator) <= 512:
         try:
             link = urlsplit(locator)
             candidate = link.path.rsplit("/", 1)[-1]
             if (link.scheme == request.scheme and link.netloc.lower() == request.host.lower()
-                    and not (link.query or link.fragment) and ROOM_LOCATOR.fullmatch(candidate)):
-                candidate_id = UUID(candidate)
-                if link.path.lower() == url_for("scanmeet.rooms.detail", room_id=candidate_id).lower():
-                    room_id = candidate_id
+                    and not (link.query or link.fragment)):
+                if ROOM_LOCATOR.fullmatch(candidate):
+                    candidate_id = UUID(candidate)
+                    if link.path.lower() == url_for("scanmeet.rooms.detail", room_id=candidate_id).lower():
+                        room_id = candidate_id
+                elif link.path == url_for("scanmeet.short_invite", token=candidate):
+                    room_id = _decode_invite(candidate)
         except ValueError:
             pass
     if room_id is None:
         return redirect(url_for("scanmeet.rooms.index", join_error="format") + "#scanmeet-join", code=303)
-    # This is only a locator. Room detail retains the fresh role, school and lobby checks.
+    _room_access(db, actor, room_id)
     return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
+
+
+@rooms_bp.get("/<uuid:room_id>/invite-qr.svg")
+@_entry(detail=True)
+def invite_qr(db, actor, room, admission, lobby, manage, room_id):
+    if admission not in {"host", "cohost"}:
+        abort(403)
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    url = url_for("scanmeet.short_invite", token=_invite_token(room_id), _external=True)
+    code = QrCodeWidget(url, barLevel="M")
+    code.draw()
+    size = code.qr.getModuleCount() + 8
+    path = "".join(f"M{x+4} {y+4}h1v1h-1z" for y, row in enumerate(code.qr.modules)
+                   for x, filled in enumerate(row) if filled)
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" width="{size*8}" height="{size*8}" '
+           f'shape-rendering="crispEdges"><path fill="#fff" d="M0 0h{size}v{size}H0z"/>'
+           f'<path fill="#000" d="{path}"/></svg>')
+    return Response(svg, mimetype="image/svg+xml",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @rooms_bp.get("")
@@ -202,7 +277,13 @@ def index(db, actor):
         manage = policy.can_manage_schedule(actor, _room_policy(db, room, actor),
                                             assigned_to_class=room["class_id"] in assignments)
         if admission or manage:
+            start = packages.parse_time(room["scheduled_at"])
+            local = start.astimezone(WIB) if start else None
             visible.append({**room, "time_label": _time_label(room["scheduled_at"]),
+                            "invite_date": local.strftime("%d/%m/%Y") if local else "",
+                            "invite_time": local.strftime("%H:%M WIB") if local else "",
+                            "invite_code": _invite_code(room["id"]),
+                            "invite_path": _share_path(room["id"]),
                             "can_share": admission in {"host", "cohost"},
                             "can_edit": manage and room["status"] == "scheduled",
                             "admission": admission,

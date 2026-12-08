@@ -67,13 +67,13 @@
       <section class="smh-panel smh-join" id="scanmeet-join" aria-labelledby="scanmeet-join-title">
         <div class="smh-panel-head"><span class="smh-panel-icon">{{ icon('link') }}</span><div>
           <h2 id="scanmeet-join-title" x-text="t('Gabung dengan undangan','Join with an invitation')">Join with an invitation</h2>
-          <p id="scanmeet-join-help" x-text="t('ID hanya menunjukkan lokasi ruang. Izin masuk dan lobi tetap berlaku.','The ID locates the room. Access and lobby rules still apply.')">The ID locates the room. Access and lobby rules still apply.</p>
+          <p id="scanmeet-join-help" x-text="t('Kode hanya menunjukkan lokasi ruang. Izin masuk dan lobi tetap berlaku.','The code locates the room. Access and lobby rules still apply.')">The code locates the room. Access and lobby rules still apply.</p>
         </div></div>
         <form method="post" action="{{ url_for('scanmeet.rooms.join') }}">
           <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-          <label class="smh-label" for="scanmeet-locator" x-text="t('Tautan undangan atau ID ruang','Invitation link or room ID')">Invitation link or room ID</label>
+          <label class="smh-label" for="scanmeet-locator" x-text="t('Tautan undangan atau kode rapat','Invitation link or meeting code')">Invitation link or meeting code</label>
           <input class="smh-field" id="scanmeet-locator" name="locator" type="text" required maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="scanmeet-join-help{% if join_error %} scanmeet-join-error{% endif %}"{% if join_error %} aria-invalid="true" autofocus{% endif %}>
-          {% if join_error %}<p class="smh-error" role="alert" id="scanmeet-join-error" x-text="t('Gunakan tautan dari ScanGrade ini atau ID ruang lengkap.','Use a link from this ScanGrade site or the full room ID.')">Use a link from this ScanGrade site or the full room ID.</p>{% endif %}
+          {% if join_error %}<p class="smh-error" role="alert" id="scanmeet-join-error" x-text="t('Undangan tidak ditemukan. Coba tautan dari ScanGrade ini atau periksa kode rapat.','Invitation not found. Try a link from this ScanGrade site or check the meeting code.')">Invitation not found. Try a link from this ScanGrade site or check the meeting code.</p>{% endif %}
           <button type="submit" class="smh-button {% if featured.room or can_create %}smh-secondary{% else %}smh-primary{% endif %}"><span x-text="t('Buka undangan','Open invitation')">Open invitation</span>{{ icon('arrow') }}</button>
         </form>
       </section>
@@ -133,9 +133,21 @@
               <span class="smh-room-meta"><span x-text="t({{ kind[0]|tojson|forceescape }},{{ kind[1]|tojson|forceescape }})"></span><span aria-hidden="true"> · </span><time datetime="{{ room.scheduled_at }}">{{ room.time_label }}</time></span>
               {% if room.status == 'active' %}<span class="smh-live smh-room-state" x-text="t('Berlangsung','In progress')">In progress</span>{% endif %}
             {% if room.can_share %}
-            <details class="smh-invite" data-scanmeet-invite data-room-code="{{ room.id }}" data-room-path="{{ room.room_url }}" data-room-title="{{ room.title }}" data-room-time="{{ room.time_label }}">
+            <details class="smh-invite" data-scanmeet-invite data-room-code="{{ room.invite_code }}" data-room-path="{{ room.invite_path }}" data-room-title="{{ room.title }}" data-room-date="{{ room.invite_date }}" data-room-time="{{ room.invite_time }}">
               <summary class="min-h-[44px] cursor-pointer py-3 font-semibold text-primary-700"><span x-text="t('Siapkan undangan','Prepare invitation')">Prepare invitation</span></summary>
               <div class="space-y-2 text-surface-600">
+                <div class="smh-invite-card">
+                  <img width="108" height="108" loading="lazy"
+                       src="{{ url_for('scanmeet.rooms.invite_qr', room_id=room.id) }}"
+                       :alt="t('QR untuk membuka undangan rapat','QR code to open this meeting invitation')"
+                       alt="QR code to open this meeting invitation">
+                  <div class="smh-invite-meta">
+                    <a href="{{ room.invite_path }}" x-text="t('Tautan gabung','Join link')">Join link</a>
+                    <p><span x-text="t('Kode gabung','Join code')">Join code</span>: <code>{{ room.invite_code }}</code></p>
+                    <a href="{{ url_for('scanmeet.rooms.invite_qr', room_id=room.id) }}" download="scanmeet-qr.svg"
+                       x-text="t('Unduh QR','Download QR')">Download QR</a>
+                  </div>
+                </div>
                 <label class="block"><span x-text="t('Catatan undangan (opsional, tidak disimpan)','Invitation note (optional, not saved)')">Invitation note (optional, not saved)</span>
                   <input type="text" data-invite-note maxlength="240" class="mt-1 smh-field">
                 </label>
@@ -147,10 +159,13 @@
                   <button class="btn btn-secondary min-h-[44px]" type="button" data-invite-share hidden x-text="t('Bagikan','Share')">Share</button>
                 </div>
                 <p data-invite-status class="text-sm" role="status" aria-live="polite"></p>
-                <span hidden data-invite-kind x-text="t({{ kind[0]|tojson|forceescape }},{{ kind[1]|tojson|forceescape }})"></span>
+                <span hidden data-invite-label="greeting" x-text="t('Undangan rapat ScanMeet','ScanMeet meeting invitation')">ScanMeet meeting invitation</span>
+                <span hidden data-invite-label="title" x-text="t('Judul','Title')">Title</span>
+                <span hidden data-invite-label="date" x-text="t('Tanggal','Date')">Date</span>
+                <span hidden data-invite-label="link" x-text="t('Tautan gabung','Join link')">Join link</span>
                 <span hidden data-invite-label="time" x-text="t('Waktu','Time')">Time</span>
                 <span hidden data-invite-label="code" x-text="t('Kode rapat','Meeting code')">Meeting code</span>
-                <span hidden data-invite-label="policy" x-text="t('Masuk dengan akun ScanGrade. Aturan akses dan lobi tetap berlaku.','Sign in with ScanGrade. Access and lobby rules still apply.')">Sign in with ScanGrade. Access and lobby rules still apply.</span>
+                <span hidden data-invite-label="policy" x-text="t('Silakan masuk dengan akun yang diundang. Jika masuk lobi, tunggu izin host.','Please sign in with the invited account. If you enter the lobby, wait for the host to admit you.')">Please sign in with the invited account. If you enter the lobby, wait for the host to admit you.</span>
                 <span hidden data-invite-label="copied" x-text="t('Teks undangan disalin.','Invitation text copied.')">Invitation text copied.</span>
                 <span hidden data-invite-label="fallback" x-text="t('Salin teks yang dipilih.','Copy the selected text.')">Copy the selected text.</span>
               </div>

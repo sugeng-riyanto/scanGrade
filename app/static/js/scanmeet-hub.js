@@ -22,11 +22,15 @@
         if (url.origin !== window.location.origin) continue;
         const update = () => {
             output.value = [
-                'ScanMeet: ' + invite.dataset.roomTitle,
-                note.value.trim() || invite.querySelector('[data-invite-kind]').textContent.trim(),
+                label('greeting'),
+                '',
+                label('title') + ': ' + invite.dataset.roomTitle,
+                label('date') + ': ' + invite.dataset.roomDate,
                 label('time') + ': ' + invite.dataset.roomTime,
                 label('code') + ': ' + invite.dataset.roomCode,
-                url.href,
+                label('link') + ': ' + url.href,
+                ...(note.value.trim() ? [note.value.trim()] : []),
+                '',
                 label('policy'),
             ].join('\n');
             return output.value;
@@ -36,6 +40,10 @@
             output.select();
             status.textContent = label('fallback');
         };
+        // The app's local language toggle changes these labels in place.
+        const localeLabels = invite.querySelectorAll('[data-invite-label]');
+        const localeObserver = new MutationObserver(() => { if (invite.open) update(); });
+        for (const node of localeLabels) localeObserver.observe(node, {childList: true, characterData: true, subtree: true});
         invite.addEventListener('toggle', () => { if (invite.open) update(); });
         note.addEventListener('input', () => { status.textContent = ''; update(); });
         copy.addEventListener('click', async () => {

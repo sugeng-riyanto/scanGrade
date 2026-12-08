@@ -39,6 +39,14 @@ class RoomQuery(Query):
         self.filters.append(lambda row: str(row.get(key)) != str(value))
         return self
 
+    def gte(self, key, value):
+        self.filters.append(lambda row: row[key] >= value)
+        return self
+
+    def lte(self, key, value):
+        self.filters.append(lambda row: row[key] <= value)
+        return self
+
     def insert(self, payload, *, returning=None):
         return super().insert(payload)
 
@@ -538,3 +546,48 @@ def test_workspace_only_offers_edit_links_to_schedule_managers(browser):
         html = client.get("/scanmeet/rooms").data
         assert f'data-workspace="{role_name}"'.encode() in html
         assert (b'#edit-schedule"' in html) is edit
+
+
+def test_invite_short_link_and_code_are_private_locators(browser):
+    _, client, db, sign_in = browser
+    room = db.rows["scanmeet_class_rooms"][0]
+    room_id = str(UUID("abcd1234-abcd-4300-8000-123456789abc"))
+    room["id"] = room_id
+    short = f"/scanmeet/j/{scanmeet_rooms._invite_token(room_id)}"
+    destination = f"/scanmeet/rooms/{room_id}"
+    code = "aBcD-1234-AbCd"
+    join = "/scanmeet/rooms/join"
+    csrf = {"_csrf_token": "valid-test-csrf"}
+    sign_in(HOST)
+    offered = client.get("/scanmeet/rooms")
+    assert short.encode() in offered.data and code.upper().encode() in offered.data
+    assert b'data-room-date=' in offered.data and b'data-room-time=' in offered.data
+    sign_in(PUPIL)
+    assert client.get(short).location == destination
+    for locator in (code, code.replace("-", ""), f"http://localhost{short}"):
+        assert client.post(join, data={**csrf, "locator": locator}).location == destination
+    assert client.post(join, data={**csrf, "locator": f"https://external.invalid{short}"}).location.endswith("#scanmeet-join")
+    sign_in(VISITOR)
+    assert client.get(short).status_code == 404
+    sign_in(PUPIL)
+    same_prefix = {**room, "id": "abcd1234-abcd-4300-9000-abcdefabcdef"}
+    db.rows["scanmeet_class_rooms"].append(same_prefix)
+    assert client.post(join, data={**csrf, "locator": code}).location.endswith("#scanmeet-join")
+    assert client.get(short).location == destination
+    room["status"] = "cancelled"
+    assert client.get(short).status_code == 404
+
+
+def test_invite_qr_is_generated_locally_only_for_room_hosts(browser):
+    _, client, _, sign_in = browser
+    url = f"/scanmeet/rooms/{ROOM}/invite-qr.svg"
+    sign_in(HOST)
+    qr = client.get(url)
+    assert qr.status_code == 200 and qr.mimetype == "image/svg+xml"
+    assert qr.data.startswith(b'<svg xmlns="http://www.w3.org/2000/svg"')
+    assert qr.data.count(b"<path ") == 2 and b"<script" not in qr.data
+    assert "no-store" in qr.headers["Cache-Control"]
+    sign_in(PUPIL)
+    assert client.get(url).status_code == 403
+    sign_in(VISITOR)
+    assert client.get(url).status_code == 404

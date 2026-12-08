@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, current_app, g, abort, jsonify, redirect, render_template, request, url_for
 
-from app.routes.scanmeet_rooms import class_rooms_enabled, rooms_bp
+from app.routes.scanmeet_rooms import class_rooms_enabled, resolve_short_invite, rooms_bp
 from app.routes.scanmeet_archives import archives_bp, enabled as archives_enabled, pending_notice
 from app.services import scanmeet_packages as packages
 from app.services.audit_service import log_activity
@@ -32,6 +32,13 @@ def home():
             unavailable = True
     return render_template("scanmeet/home.html", plans_visible=role in REQUEST_ROLES,
                            unavailable=unavailable, workspace_role=role)
+
+
+@scanmeet_bp.get("/j/<token>")
+@login_required
+def short_invite(token):
+    room_id = resolve_short_invite(token, g.user_id)
+    return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
 
 
 @scanmeet_bp.get("/packages")
