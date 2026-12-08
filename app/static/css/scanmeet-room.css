@@ -275,3 +275,21 @@
 .sm-meeting[data-window-mode="float"] :is(.sm-room-view-panels,.sm-room-stage) { grid-template-columns: minmax(0,1fr); }
 .sm-meeting[data-window-mode="full"] .sm-room-focus-media video { max-height: min(64vh, 64dvh); object-fit: contain; }
 .sm-meeting[data-window-mode="float"] .sm-room-view[data-layout="split"] .sm-room-view-panels:has(.sm-room-focus:not([hidden]) + .sm-room-speaker:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+.sm-meeting-recording-badge {
+  display: none; padding: .3rem .55rem; color: #fff; background: #972b42; border-radius: .45rem;
+  font-size: .78rem; font-weight: 700;
+}
+.sm-meeting:has([data-sm-recording-active]:not([hidden])) .sm-meeting-recording-badge { display: inline-block; }
+.sm-recording { margin-block-start: .8rem; border: 1px solid #52627c; border-radius: .6rem; padding: .65rem; }
+.sm-recording summary { display: list-item; min-height: 44px; padding: .55rem .2rem; cursor: pointer; font-weight: 700; }
+.sm-recording p { margin: .35rem 0; color: #dce9fa; font-size: .85rem; overflow-wrap: anywhere; }
+.sm-recording label { display: flex; align-items: center; gap: .5rem; min-height: 44px; margin-block: .35rem; }
+.sm-recording-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.sm-recording-actions :is(button,a) {
+  min-height: 44px; display: inline-grid; place-items: center; color: #fff; background: #24344d;
+  border: 1px solid #8295b4; border-radius: .5rem; padding: .35rem .65rem; font-weight: 650;
+}
+.sm-recording-actions button:disabled { opacity: .7; cursor: not-allowed; }
+.sm-recording [data-sm-recording-active] { color: #fecdd7; font-weight: 800; }
+.sm-recording[hidden], .sm-recording [hidden] { display: none; }
+.sm-recording :is(summary,input,button,a):focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }

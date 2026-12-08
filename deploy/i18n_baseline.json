@@ -992,7 +992,7 @@
       "frozen": false
     },
     "scanmeet/room.html": {
-      "pairs": 100,
+      "pairs": 104,
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
@@ -1004,7 +1004,7 @@
       "frozen": false
     },
     "scanmeet/_room_collaboration.html": {
-      "pairs": 13,
+      "pairs": 15,
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
@@ -1028,7 +1028,7 @@
       "frozen": false
     },
     "scanmeet/_camera_background.html": {
-      "pairs": 18,
+      "pairs": 22,
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false
@@ -1071,6 +1071,12 @@
     },
     "shared/_scanmeet_sidebar_link.html": {
       "pairs": 0,
+      "leftovers": 0,
+      "coverage": 100.0,
+      "frozen": false
+    },
+    "scanmeet/_room_recording.html": {
+      "pairs": 10,
       "leftovers": 0,
       "coverage": 100.0,
       "frozen": false

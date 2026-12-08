@@ -17,6 +17,22 @@
         <label><span x-text="t('Tulis pesan','Write a message')"></span>
           <textarea rows="2" maxlength="1200" required data-sm-chat-text dir="auto"></textarea>
         </label>
+        <details data-sm-emoji-picker hidden>
+          <summary x-text="t('Tambahkan emoji','Add emoji')">Add emoji</summary>
+          <div class="flex flex-wrap gap-2" role="group"
+            aria-label="Chat emojis" :aria-label="t('Emoji chat','Chat emojis')">
+            {% for emoji, local, english in [
+              ('👍', 'Jempol', 'Thumbs up'), ('👏', 'Tepuk tangan', 'Applause'),
+              ('❤️', 'Hati', 'Heart'), ('😊', 'Senyum', 'Smile'),
+              ('🎉', 'Perayaan', 'Celebration'), ('🙋', 'Angkat tangan', 'Raised hand')
+            ] %}
+            <button type="button" class="sm-room-action" data-sm-chat-emoji
+              aria-label="{{ english }}" :aria-label="t({{ local|tojson|forceescape }}, {{ english|tojson|forceescape }})">
+              <span aria-hidden="true">{{ emoji }}</span>
+            </button>
+            {% endfor %}
+          </div>
+        </details>
         <button type="submit" class="sm-room-action" x-text="t('Kirim pesan','Send message')"></button>
       </form>
     </div>

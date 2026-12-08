@@ -134,6 +134,28 @@
       ['Pesan terkirim.', 'Message sent.'], () => { if (field.value.trim() === message) field.value = ''; });
   });
 
+  const emojiPicker = get('emoji-picker');
+  if (emojiPicker) {
+    const field = get('chat-text');
+    emojiPicker.hidden = false;
+    emojiPicker.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-sm-chat-emoji]');
+      if (!button || !available || field.disabled) return;
+      const emoji = button.textContent.trim();
+      const start = field.selectionStart;
+      const end = field.selectionEnd;
+      if (field.value.length - (end - start) + emoji.length > field.maxLength) {
+        say('Pesan sudah mencapai batas panjang.', 'Your message has reached its length limit.');
+        field.focus();
+        return;
+      }
+      field.setRangeText(emoji, start, end, 'end');
+      field.dispatchEvent(new Event('input', {bubbles: true}));
+      emojiPicker.open = false;
+      field.focus();
+    });
+  }
+
   get('file-form')?.addEventListener('submit', (event) => {
     event.preventDefault();
     const field = get('file');

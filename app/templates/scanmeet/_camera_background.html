@@ -3,12 +3,14 @@
   data-wasm="{{ url_for('static', filename='vendor/scanmeet-segmenter/0.10.21/wasm') }}"
   data-model="{{ url_for('static', filename='vendor/scanmeet-segmenter/0.10.21/selfie_segmenter_landscape.tflite') }}">
   <summary x-text="t('Atur latar kamera','Set camera background')"></summary>
-  <p class="sm-camera-note" x-text="t('Pratinjau hanya terlihat oleh Anda. Gambar dan video pilihan tidak diunggah.','Only you can see the preview. Selected images and video are not uploaded.')"></p>
+  <p class="sm-camera-note" x-text="t('Pilih latar saat kamera mati. Pratinjau hanya terlihat oleh Anda. File latar diproses di perangkat, bukan diunggah.','Choose a background while your camera is off. Only you can see the preview. Background files are processed on your device, not uploaded.')">Choose a background while your camera is off. Only you can see the preview. Background files are processed on your device, not uploaded.</p>
   <div class="sm-camera-fields">
     <label><span x-text="t('Pilih latar','Background')"></span>
-      <select data-bg-selection>
+      <select data-bg-selection aria-describedby="sm-bg-contrast-hint">
         <option value="off" x-text="t('Kamera normal','Original camera')"></option>
-        <option value="blur" x-text="t('Blur lembut','Soft blur')"></option>
+        <option value="blur" x-text="t('Blur lembut','Soft blur')">Soft blur</option>
+        <option value="daylight" x-text="t('Studio terang','Daylight studio')">Daylight studio</option>
+        <option value="midnight" x-text="t('Studio gelap','Midnight studio')">Midnight studio</option>
         <option value="office" x-text="t('Kantor profesional','Professional office')"></option>
         <option value="cozy" x-text="t('Ruang hangat','Cozy room')"></option>
         <option value="sage" x-text="t('Hijau sage','Sage green')"></option>
@@ -21,10 +23,12 @@
     <label data-bg-file-label hidden><span x-text="t('Gambar atau video, maks. 20 MB','Image or video, up to 20 MB')"></span>
       <input type="file" data-bg-file accept="image/png,image/jpeg,image/webp,video/mp4,video/webm">
     </label>
-    <label class="sm-camera-green"><input type="checkbox" data-bg-green>
-      <span x-text="t('Saya memakai kain hijau','Use a physical green screen')"></span>
+    <label class="sm-camera-green"><input type="checkbox" data-bg-green aria-describedby="sm-bg-method-hint">
+      <span x-text="t('Green screen (kain hijau fisik)','Green screen (physical backdrop)')">Green screen (physical backdrop)</span>
     </label>
   </div>
+  <p id="sm-bg-contrast-hint" class="sm-camera-note" x-text="t('Coba Studio terang jika ruangan Anda gelap, atau Studio gelap jika ruangan Anda terang.','Try Daylight studio in a dark room, or Midnight studio in a bright room.')">Try Daylight studio in a dark room, or Midnight studio in a bright room.</p>
+  <p id="sm-bg-method-hint" class="sm-camera-note" x-text="t('Tanpa kain hijau, pemisahan orang dan latar berjalan di perangkat. Centang Green screen hanya jika memakai kain hijau dan hindari pakaian hijau.','Without a green backdrop, your device separates you from the room. Turn on Green screen only if you have a green backdrop and avoid green clothing.')">Without a green backdrop, your device separates you from the room. Turn on Green screen only if you have a green backdrop and avoid green clothing.</p>
   <div class="sm-camera-actions">
     <button type="button" data-bg-preview x-text="t('Pratinjau pribadi','Private preview')"></button>
     <button type="button" data-bg-stop hidden x-text="t('Hentikan pratinjau','Stop preview')"></button>

@@ -2,6 +2,10 @@
   const FRAMES = 14;
   const MIME = new Set(['image/png','image/jpeg','image/webp','video/mp4','video/webm']);
   const COLORS = {sage:'#91a995',navy:'#223450',violet:'#5a4275'};
+  const STUDIOS = {
+    daylight: ['#f4ecdc', '#d7e6e3', '#b7cac7'],
+    midnight: ['#14253b', '#263a59', '#52678a'],
+  };
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const alpha = (r,g,b) => g < 75 ? 255 : Math.round(255 * (1 - clamp((g - Math.max(r,b) - 20) / 45, 0, 1)));
   const deadline = (promise, ms = 5000) => new Promise((resolve, reject) => {
@@ -16,6 +20,18 @@
     if (!sw || !sh) return;
     const ratio = Math.max(w / sw, h / sh);
     ctx.drawImage(target, x + (w - sw * ratio) / 2, y + (h - sh * ratio) / 2, sw * ratio, sh * ratio);
+  }
+  function studio(ctx, w, h, palette) {
+    const gradient = ctx.createLinearGradient(0, h, w, 0);
+    gradient.addColorStop(0, palette[0]);
+    gradient.addColorStop(1, palette[1]);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, w, h);
+    // An understated frame at the sides leaves a clean center behind faces.
+    ctx.strokeStyle = palette[2];
+    ctx.lineWidth = Math.max(1, w * .003);
+    ctx.strokeRect(w * .05, h * .10, w * .19, h * .8);
+    ctx.strokeRect(w * .76, h * .10, w * .19, h * .8);
   }
   function picture(ctx,w,h, mode, ms) {
     const palette = mode === 'cozy' ? ['#75564d','#b89170','#e6c6a3'] : ['#203651','#4d6888','#abc1d8'];
@@ -187,6 +203,7 @@
         cover(ctx,this.raw,-14,-14,w+28,h+28);
         ctx.restore();
       } else if(this.backdrop) cover(ctx,this.backdrop,0,0,w,h);
+      else if (Object.prototype.hasOwnProperty.call(STUDIOS, mode)) studio(ctx, w, h, STUDIOS[mode]);
       else if(['office','cozy','motion'].includes(mode)) picture(ctx,w,h,mode,ms);
       ctx.drawImage(this.foreground,0,0);
     }
@@ -243,8 +260,10 @@
     pane.addEventListener('toggle',()=>{toggle?.setAttribute('aria-expanded',String(pane.open));if(!pane.open)stopPreview();});
     find('selection').addEventListener('change',()=>{
       stopPreview();
-      find('file-label').hidden=find('selection').value!=='file';
-      if(find('selection').value!=='file')find('file').value='';
+      const mode=find('selection').value;
+      find('file-label').hidden=mode!=='file';
+      if(mode!=='file')find('file').value='';
+      if (mode==='off' || mode==='blur') find('green').checked=false;
       show();
     });
     find('file').addEventListener('change',stopPreview);

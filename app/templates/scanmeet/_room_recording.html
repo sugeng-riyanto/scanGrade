@@ -1,0 +1,19 @@
+<details class="sm-recording" data-sm-recording hidden>
+  <summary x-text="t('Rekam layar yang dibagikan','Record shared screen')">Record shared screen</summary>
+  <p x-text="t('Hanya video dari layar yang Anda bagikan, tanpa suara. Jika Anda membagikan seluruh desktop atau tab ScanMeet, semua yang terlihat di sumber itu bisa terekam. Pilih tab atau jendela khusus materi.','Only video from your own shared screen, without sound. Sharing your entire desktop or the ScanMeet tab can record anything visible there. Choose a separate lesson tab or window.')">Only video from your own shared screen, without sound. Sharing your entire desktop or the ScanMeet tab can record anything visible there. Choose a separate lesson tab or window.</p>
+  <p x-text="t('Maksimal 20 menit. Unduh sebelum menutup tab. ScanMeet tidak mengunggah rekaman ini.','Up to 20 minutes. Download before closing this tab. ScanMeet does not upload this recording.')">Up to 20 minutes. Download before closing this tab. ScanMeet does not upload this recording.</p>
+  <p x-text="t('ScanMeet tidak memberi tahu peserta secara otomatis. Papan anotasi terpisah tidak ditambahkan ke video.','ScanMeet does not notify participants automatically. The separate annotation board is not added to the video.')">ScanMeet does not notify participants automatically. The separate annotation board is not added to the video.</p>
+  <label>
+    <input type="checkbox" data-sm-recording-consent>
+    <span x-text="t('Saya sudah memberi tahu peserta dan mendapat izin sebelum merekam.','I have informed participants and obtained permission to record.')">I have informed participants and obtained permission to record.</span>
+  </label>
+  <div class="sm-recording-actions">
+    <button type="button" data-sm-recording-start disabled x-text="t('Mulai rekam','Start recording')">Start recording</button>
+    <button type="button" data-sm-recording-stop hidden x-text="t('Hentikan rekaman','Stop recording')">Stop recording</button>
+    <a data-sm-recording-download hidden download x-text="t('Unduh video','Download video')">Download video</a>
+    <button type="button" data-sm-recording-discard hidden x-text="t('Hapus rekaman lokal','Discard local recording')">Discard local recording</button>
+  </div>
+  <p data-sm-recording-status role="status" aria-live="polite">Share your screen first.</p>
+  <p data-sm-recording-active role="status" aria-live="assertive" hidden
+     x-text="t('● Sedang merekam layar','● Recording shared screen')">● Recording shared screen</p>
+</details>

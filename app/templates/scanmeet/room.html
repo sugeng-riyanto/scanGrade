@@ -49,6 +49,9 @@
       <button type="button" data-sm-window-full aria-pressed="false" x-text="t('Layar penuh','Full screen')">Full screen</button>
       <button type="button" data-sm-window-float aria-pressed="false" x-text="t('Mengambang','Float')">Float</button>
       <button type="button" data-sm-window-restore hidden x-text="t('Kembalikan','Restore')">Restore</button>
+      {% if role in ['host','cohost'] %}
+      <span class="sm-meeting-recording-badge" aria-hidden="true" x-text="t('● Merekam','● Recording')">● Recording</span>
+      {% endif %}
     </div>
   <div class="sm-room-layout{% if collaboration_on %} sm-room-layout-wide{% endif %}">
   <section class="card sm-room-video" data-sm-call data-ticket="{{ url_for('scanmeet.rooms.ticket', room_id=room.id) }}"
@@ -150,6 +153,7 @@
     </div>
     <p id="sm-camera-quality-hint" class="sm-room-quality-hint" x-text="t('Pilih saat kamera mati. Resolusi menyesuaikan kemampuan kamera; efek latar memakai mode ringan.','Choose while the camera is off. Resolution depends on the camera; background effects use a lighter mode.')">Choose while the camera is off. Resolution depends on the camera; background effects use a lighter mode.</p>
     <p class="sm-room-quality-hint" role="status" aria-live="polite" data-sm-camera-resolution hidden></p>
+    {% if role in ['host','cohost'] %}{% include 'scanmeet/_room_recording.html' %}{% endif %}
     {% if background_on %}{% include 'scanmeet/_camera_background.html' %}{% endif %}
   </section>
   {% if collaboration_on %}{% include 'scanmeet/_room_collaboration.html' %}{% endif %}
@@ -280,6 +284,7 @@
 {% if role in ['host','cohost'] %}<script src="{{ asset_v('js/scanmeet-youtube.js') }}"></script>{% endif %}
 {% if can_connect %}
 {% if background_on %}<script src="{{ asset_v('js/scanmeet-background.js') }}"></script>{% endif %}
+{% if role in ['host','cohost'] %}<script src="{{ asset_v('js/scanmeet-recording.js') }}"></script>{% endif %}
 <script src="{{ asset_v('js/scanmeet-call.js') }}"></script>
 <script src="{{ asset_v('js/scanmeet-window.js') }}"></script>
 {% if collaboration_on %}<script src="{{ asset_v('js/scanmeet-collaboration.js') }}"></script>{% endif %}

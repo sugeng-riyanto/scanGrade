@@ -38,6 +38,7 @@
     if (fullscreenActive()) document.exitFullscreen?.().catch(() => {});
   };
   const effects = window.ScanMeetBackground?.install(root);
+  const recording = window.ScanMeetRecording?.install(root);
   const localized = (id, en) => (document.documentElement.lang || 'id').startsWith('en') ? en : id;
   const put = (id, en) => { status.textContent = localized(id, en); };
   const moderation = {
@@ -87,6 +88,7 @@
 
   let room = null;
   let joined = false;
+  let reconnecting = false;
   let pending = false;
   let leftPage = false;
   const elements = new Map();
@@ -113,6 +115,8 @@
   const syncButtons = () => {
     const me = room?.localParticipant;
     effects?.setInUse(me?.isCameraEnabled);
+    recording?.setTrack(joined && !reconnecting && !controls.audioOnly.checked && me?.isScreenShareEnabled ?
+      me.getTrackPublication?.(sdk?.Track?.Source?.ScreenShare)?.track?.mediaStreamTrack : null);
     if (controls.cameraQuality)
       controls.cameraQuality.disabled = controls.audioOnly.checked || Boolean(me?.isCameraEnabled) || controls.camera?.disabled === true;
     if (controls.cameraResolution) {
@@ -416,6 +420,8 @@
     pageAnchor = null;
     pageCount = 1;
     joined = false;
+    reconnecting = false;
+    recording?.setTrack(null);
     moderationRequest?.abort();
     moderationRequest = null;
     moderationTarget = null;
@@ -485,11 +491,16 @@
         syncButtons();
       });
       candidate.on(sdk.RoomEvent.Reconnecting, () => {
-        if (room === candidate) put('Koneksi terputus. Menyambungkan ulang…', 'Connection lost. Reconnecting…');
+        if (room !== candidate) return;
+        reconnecting = true;
+        recording?.setTrack(null);
+        put('Koneksi terputus. Menyambungkan ulang…', 'Connection lost. Reconnecting…');
       });
       candidate.on(sdk.RoomEvent.Reconnected, () => {
         if (room !== candidate) return;
+        reconnecting = false;
         refreshSubscriptions();
+        syncButtons();
         put('Tersambung kembali.', 'Reconnected.');
       });
       candidate.on(sdk.RoomEvent.Disconnected, () => {
