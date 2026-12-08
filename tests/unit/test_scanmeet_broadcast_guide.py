@@ -51,7 +51,12 @@ def test_official_guide_and_entry_points_for_each_role(app, monkeypatch, role, a
         assert 'href="/scanmeet/panduan/siaran"' in html
         offer = client.get("/scanmeet")
         assert offer.status_code == 200
-        assert offer.data.count(b'href="/scanmeet/panduan/siaran"') >= 2
+        assert b'href="/scanmeet/panduan"' in offer.data
+        guide = client.get("/scanmeet/panduan")
+        assert guide.status_code == 200 and b'href="/scanmeet/panduan/siaran"' in guide.data
+        is_package_admin = role in {"super_admin", "admin_sekolah"}
+        assert (b'href="/scanmeet/packages"' in offer.data) is is_package_admin
+        assert client.get("/scanmeet/packages").status_code == (200 if is_package_admin else 403)
 
 
 def test_official_guide_requires_a_signed_in_active_account(app, monkeypatch):

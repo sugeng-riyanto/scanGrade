@@ -1,7 +1,7 @@
-"""Authenticated offers for every role; only school staff can request a package."""
+"""Private ScanMeet entry point and administrator-only packages."""
 from datetime import datetime, timezone
 
-from flask import Blueprint, current_app, g, jsonify, render_template, request
+from flask import Blueprint, current_app, g, abort, jsonify, redirect, render_template, request, url_for
 
 from app.routes.scanmeet_rooms import class_rooms_enabled, rooms_bp
 from app.routes.scanmeet_archives import archives_bp, enabled as archives_enabled, pending_notice
@@ -13,12 +13,32 @@ from app.utils.auth import get_supabase, login_required
 scanmeet_bp = Blueprint("scanmeet", __name__, url_prefix="/scanmeet")
 scanmeet_bp.register_blueprint(rooms_bp)
 scanmeet_bp.register_blueprint(archives_bp)
-REQUEST_ROLES = {"guru", "principal", "vice_principal", "admin_sekolah", "super_admin"}
+REQUEST_ROLES = {"admin_sekolah", "super_admin"}
 
 
-@scanmeet_bp.route("", methods=["GET"])
+@scanmeet_bp.get("")
+@login_required
+def home():
+    role = g.get("user_role")
+    school_id = g.get("user_school_id")
+    unavailable = False
+    if class_rooms_enabled() and school_id:
+        try:
+            from app.routes.scanmeet_rooms import _enabled_school
+            if _enabled_school(get_supabase(), school_id):
+                return redirect(url_for("scanmeet.rooms.index"))
+        except Exception:
+            current_app.logger.warning("ScanMeet home unavailable", exc_info=True)
+            unavailable = True
+    return render_template("scanmeet/home.html", plans_visible=role in REQUEST_ROLES,
+                           unavailable=unavailable)
+
+
+@scanmeet_bp.get("/packages")
 @login_required
 def offers():
+    if g.get("user_role") not in REQUEST_ROLES:
+        abort(403)
     school = license_row = pending = None
     meetings_active = False
     error = ""
@@ -44,6 +64,12 @@ def offers():
                            can_request=g.get("user_role") in REQUEST_ROLES and bool(school) and not error)
 
 
+@scanmeet_bp.get("/panduan")
+@login_required
+def meeting_guide():
+    return render_template("scanmeet/meeting_guide.html")
+
+
 @scanmeet_bp.get("/panduan/siaran")
 @login_required
 def broadcast_guide():
@@ -62,7 +88,7 @@ def broadcast_guide():
 @login_required
 def request_package():
     if g.get("user_role") not in REQUEST_ROLES or not g.get("user_school_id"):
-        return jsonify({"error": "Pengajuan paket dilakukan oleh guru atau pengelola sekolah."}), 403
+        return jsonify({"error": "Pengajuan paket hanya untuk pengelola sekolah."}), 403
     payload = (request.get_json(silent=True) if request.is_json else request.form) or {}
     package = packages.plan(payload.get("plan_code"))
     note = str(payload.get("note") or "").strip()

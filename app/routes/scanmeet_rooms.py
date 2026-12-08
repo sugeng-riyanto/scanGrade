@@ -4,7 +4,8 @@ from functools import wraps
 from hmac import compare_digest
 from io import BytesIO
 import os
-from urllib.parse import unquote
+import re
+from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 from flask import Blueprint, abort, current_app, g, jsonify, redirect, render_template, request, send_file, url_for
@@ -153,6 +154,34 @@ def _entry(detail=False):
     return outer
 
 
+ROOM_LOCATOR = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+
+@rooms_bp.post("/join")
+@_entry()
+@csrf_required
+def join(db, actor):
+    locator = request.form.get("locator", "").strip()
+    room_id = None
+    if ROOM_LOCATOR.fullmatch(locator):
+        room_id = UUID(locator)
+    elif len(locator) <= 512:
+        try:
+            link = urlsplit(locator)
+            candidate = link.path.rsplit("/", 1)[-1]
+            if (link.scheme == request.scheme and link.netloc.lower() == request.host.lower()
+                    and not (link.query or link.fragment) and ROOM_LOCATOR.fullmatch(candidate)):
+                candidate_id = UUID(candidate)
+                if link.path.lower() == url_for("scanmeet.rooms.detail", room_id=candidate_id).lower():
+                    room_id = candidate_id
+        except ValueError:
+            pass
+    if room_id is None:
+        return redirect(url_for("scanmeet.rooms.index", join_error="format") + "#scanmeet-join", code=303)
+    # This is only a locator. Room detail retains the fresh role, school and lobby checks.
+    return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
+
+
 @rooms_bp.get("")
 @_entry()
 def index(db, actor):
@@ -168,7 +197,9 @@ def index(db, actor):
     visible = []
     for room in candidates:
         if actor.role == policy.SCHOOL_ADMIN or _role(db, room, actor, assignments, own_lobby.get(room["id"])):
-            visible.append({**room, "time_label": _time_label(room["scheduled_at"])})
+            visible.append({**room, "time_label": _time_label(room["scheduled_at"]),
+                            "can_share": room["host_id"] == actor.id,
+                            "room_url": url_for("scanmeet.rooms.detail", room_id=room["id"])})
     can_staff = actor.role in policy.STAFF
     can_school = actor.role == policy.SCHOOL_ADMIN
     classes = []
@@ -178,8 +209,11 @@ def index(db, actor):
             query = query.in_("id", sorted(assignments))
         classes = _rows(query.order("name").limit(100))
     from app.routes.scanmeet_attendance import enabled as attendance_enabled
-    return render_template("scanmeet/rooms.html", attendance_on=attendance_enabled() and actor.role in policy.STAFF, rooms=visible, classes=classes,
-                           can_staff=can_staff, can_school=can_school)
+    from app.routes.scanmeet_archives import enabled as archives_enabled
+    return render_template("scanmeet/rooms.html", archives_on=archives_enabled(), attendance_on=attendance_enabled() and actor.role in policy.STAFF, rooms=visible, classes=classes,
+                           can_staff=can_staff, can_school=can_school,
+                           join_error=request.args.get("join_error") == "format",
+                           plans_visible=actor.role in {policy.SCHOOL_ADMIN, policy.PLATFORM_ADMIN})
 
 
 def _time_label(value):

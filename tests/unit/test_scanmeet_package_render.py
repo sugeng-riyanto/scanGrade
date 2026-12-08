@@ -43,4 +43,4 @@ def test_pupil_offer_has_no_package_request_form(app, monkeypatch):
         html = render_template('scanmeet/offers.html', plans=scanmeet_packages.PLANS,
                                school=SCHOOL, license=None, pending=None, error='', can_request=False)
     assert 'data-request-form' not in html
-    assert 'Minta guru atau pengelola sekolah' in html
+    assert 'Minta pengelola sekolah' in html

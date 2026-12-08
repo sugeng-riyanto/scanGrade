@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}ScanMeet{% endblock %}
+{% block page_title %}ScanMeet{% endblock %}
+{% block content %}
+<section class="card mx-auto max-w-2xl space-y-4 p-6">
+  <span class="text-sm font-bold text-primary-600">ScanMeet</span>
+  <h1 class="text-2xl font-bold text-surface-900" x-text="t('Rapat sekolah','School meetings')">Rapat sekolah</h1>
+  {% if unavailable %}
+  <p role="alert" class="text-surface-700" x-text="t('Status rapat belum bisa dimuat. Muat ulang halaman untuk mencoba lagi.','Meeting status is unavailable. Reload this page to try again.')">Status rapat belum bisa dimuat.</p>
+  {% else %}
+  <p class="text-surface-700" x-text="t('Belum ada akses rapat untuk akun ini. Jika Anda sudah menerima undangan, buka tautannya dari akun yang diundang.','Meeting access is not available for this account. If you have an invitation, open its link from the invited account.')">Belum ada akses rapat untuk akun ini.</p>
+  {% endif %}
+  <nav class="flex flex-wrap gap-3">
+    <a class="btn btn-primary min-h-[44px]" href="{{ url_for('scanmeet.meeting_guide') }}" x-text="t('Buka panduan','Open guide')">Buka panduan</a>
+    {% if plans_visible %}<a class="btn btn-secondary min-h-[44px]" href="{{ url_for('scanmeet.offers') }}" x-text="t('Paket ScanMeet','ScanMeet plans')">Paket ScanMeet</a>{% endif %}
+  </nav>
+</section>
+{% endblock %}

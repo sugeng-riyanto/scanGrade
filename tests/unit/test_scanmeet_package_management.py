@@ -22,16 +22,16 @@ def test_school_can_request_its_own_package_but_not_forge_school_or_price(monkey
     with Flask(__name__).test_request_context(method="POST", data={
         "plan_code": "trial", "school_id": "school-b", "price": "0", "note": "Kelompok kecil",
     }):
-        g.user_id, g.user_role, g.user_school_id = "teacher-a", "guru", "school-a"
+        g.user_id, g.user_role, g.user_school_id = "admin-a", "admin_sekolah", "school-a"
         response, code = unwrap(scanmeet.request_package)()
         assert code == 201 and response.get_json()["ok"]
     row = db.rows[admin.REQUESTS][0]
-    assert row["school_id"] == "school-a" and row["requester_id"] == "teacher-a"
+    assert row["school_id"] == "school-a" and row["requester_id"] == "admin-a"
     assert row["status"] == "pending" and "price" not in row
     assert not db.rows[admin.LICENSES]
 
 
-@pytest.mark.parametrize("role", ["murid", "parent", "outsider"])
+@pytest.mark.parametrize("role", ["guru", "murid", "principal", "vice_principal", "parent", "outsider"])
 def test_pupils_and_unaffiliated_roles_cannot_request_or_activate_packages(role):
     with Flask(__name__).test_request_context(method="POST", data={"plan_code": "trial"}):
         g.user_id, g.user_role, g.user_school_id = "pupil", role, "school-a"
@@ -44,7 +44,7 @@ def test_duplicate_pending_request_never_creates_a_second_record(monkeypatch):
     db.rows[admin.REQUESTS] = [{"id": "request-1", "school_id": "school-a", "status": "pending"}]
     monkeypatch.setattr(scanmeet, "get_supabase", lambda: db)
     with Flask(__name__).test_request_context(method="POST", data={"plan_code": "trial"}):
-        g.user_id, g.user_role, g.user_school_id = "teacher-a", "guru", "school-a"
+        g.user_id, g.user_role, g.user_school_id = "admin-a", "admin_sekolah", "school-a"
         _, code = unwrap(scanmeet.request_package)()
         assert code == 409
     assert len(db.rows[admin.REQUESTS]) == 1

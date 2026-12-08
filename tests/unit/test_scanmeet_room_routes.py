@@ -469,3 +469,31 @@ def test_class_schedule_uses_conflict_when_entitlement_revoked_after_web_check(b
             "scheduled_at": (datetime.now(scanmeet_rooms.WIB) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")}
     assert client.post("/scanmeet/rooms", data=form).status_code == 409
     assert db.rows["scanmeet_class_rooms"] == rows_before
+
+
+def test_hub_join_validates_locator_and_keeps_room_access_checks(browser):
+    _, client, _, sign_in = browser
+    join_url = "/scanmeet/rooms/join"
+    destination = f"/scanmeet/rooms/{ROOM}"
+    form = {"_csrf_token": "valid-test-csrf"}
+    sign_in(PUPIL)
+    assert client.post(join_url, data={"locator": ROOM}).status_code == 403
+    for locator in (ROOM, f"http://localhost{destination}"):
+        reply = client.post(join_url, data={**form, "locator": locator})
+        assert reply.status_code == 303 and reply.location == destination
+    for locator in ("1234", f"https://another.invalid{destination}", f"//localhost{destination}"):
+        reply = client.post(join_url, data={**form, "locator": locator})
+        assert reply.location == "/scanmeet/rooms?join_error=format#scanmeet-join"
+    sign_in(VISITOR)
+    assert client.post(join_url, data={**form, "locator": ROOM}, follow_redirects=True).status_code == 404
+
+
+def test_hub_shares_invitation_only_with_host(browser):
+    _, client, _, sign_in = browser
+    sign_in(HOST)
+    assert b"data-scanmeet-invite" in client.get("/scanmeet/rooms").data
+    sign_in(PUPIL)
+    html = client.get("/scanmeet/rooms").data
+    assert b"scanmeet-locator" in html
+    assert b"data-scanmeet-invite" not in html
+    assert b'id="scanmeet-create"' not in html
