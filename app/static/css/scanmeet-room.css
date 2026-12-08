@@ -242,3 +242,36 @@
   .sm-room-view[data-layout="split"] .sm-room-view-panels:has(.sm-room-focus:not([hidden]) + .sm-room-speaker:not([hidden])) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .sm-room-layout:has(.sm-room-view[data-expanded="true"]) > .sm-room-video { grid-column: 1 / -1; }
 }
+
+/* The same call, chat and annotation DOM stays mounted across view modes. */
+.sm-meeting { min-width: 0; }
+.sm-meeting-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem;
+  margin-block-end: .45rem; color: var(--text);
+}
+.sm-meeting-bar button, .sm-meeting-resize, .sm-meeting-grip {
+  display: inline-grid; place-items: center; min-height: 44px; min-width: 44px;
+  padding: .28rem .65rem; border: 1px solid var(--border-strong); border-radius: .55rem;
+  background: var(--bg-card); color: var(--text); font-size: .84rem; font-weight: 700;
+}
+.sm-meeting-bar button[aria-pressed="true"] { background: #2359aa; color: white; border-color: #7799cc; }
+.sm-meeting :is(.sm-meeting-grip,.sm-meeting-resize,.sm-meeting-bar button)[hidden] { display: none; }
+.sm-meeting :is(.sm-meeting-grip,.sm-meeting-resize,.sm-meeting-bar button):focus-visible { outline: 3px solid #5292ee; outline-offset: 2px; }
+.sm-meeting-grip { cursor: move; touch-action: none; user-select: none; font-size: 1.3rem; }
+.sm-meeting-resize { position: absolute; right: .35rem; bottom: .35rem; z-index: 2; cursor: nwse-resize; touch-action: none; }
+.sm-meeting .sm-whiteboard-card { grid-column: 1 / -1; min-width: 0; }
+
+.sm-meeting:is([data-window-mode="full"],[data-window-mode="float"]) {
+  position: fixed; z-index: 1250; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box;
+  padding: .45rem; color: var(--text); background: var(--bg-card);
+}
+.sm-meeting[data-window-mode="full"] { inset: 0; width: 100%; height: 100%; }
+.sm-meeting[data-window-mode="float"] { border: 1px solid var(--border-strong); border-radius: .9rem; box-shadow: 0 12px 36px #090f1c66; padding-bottom: 2.85rem; }
+.sm-meeting:is([data-window-mode="full"],[data-window-mode="float"]) > .sm-room-layout {
+  flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; align-content: start;
+  scrollbar-gutter: stable; container-type: inline-size;
+}
+.sm-meeting[data-window-mode="float"] > .sm-room-layout { grid-template-columns: minmax(0,1fr); }
+.sm-meeting[data-window-mode="float"] :is(.sm-room-view-panels,.sm-room-stage) { grid-template-columns: minmax(0,1fr); }
+.sm-meeting[data-window-mode="full"] .sm-room-focus-media video { max-height: min(64vh, 64dvh); object-fit: contain; }
+.sm-meeting[data-window-mode="float"] .sm-room-view[data-layout="split"] .sm-room-view-panels:has(.sm-room-focus:not([hidden]) + .sm-room-speaker:not([hidden])) { grid-template-columns: minmax(0, 1fr); }

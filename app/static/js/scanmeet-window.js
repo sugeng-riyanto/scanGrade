@@ -1,0 +1,113 @@
+(() => {
+  const root = document.querySelector('[data-sm-meeting]');
+  if (!root) return;
+  const get = (name) => root.querySelector('[data-sm-window-' + name + ']');
+  const full = get('full'), float = get('float'), restore = get('restore');
+  const grip = get('grip'), size = get('size');
+  let mode = '', box, drag, native = false, changing = false;
+  const gap = 8;
+  const clamp = (value, lower, upper) => Math.min(Math.max(value, lower), Math.max(lower, upper));
+  const viewport = () => {
+    const v = window.visualViewport;
+    return { x: v?.offsetLeft ?? 0, y: v?.offsetTop ?? 0,
+      w: v?.width ?? document.documentElement.clientWidth,
+      h: v?.height ?? document.documentElement.clientHeight };
+  };
+  function place(value, resizing = false) {
+    const view = viewport();
+    const left = view.x + gap, top = view.y + gap;
+    const right = view.x + view.w - gap, bottom = view.y + view.h - gap;
+    const minW = Math.min(300, Math.max(1, right - left));
+    const minH = Math.min(220, Math.max(1, bottom - top));
+    const x = resizing ? clamp(value.x, left, right - minW) : value.x;
+    const y = resizing ? clamp(value.y, top, bottom - minH) : value.y;
+    const w = clamp(value.w, minW, right - (resizing ? x : left));
+    const h = clamp(value.h, minH, bottom - (resizing ? y : top));
+    box = { x: clamp(x, left, right - w), y: clamp(y, top, bottom - h), w, h };
+    Object.assign(root.style, {
+      left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px',
+    });
+  }
+  function setMode(next) {
+    mode = next;
+    drag = null;
+    if (next) root.dataset.windowMode = next;
+    else delete root.dataset.windowMode;
+    full.setAttribute('aria-pressed', String(next === 'full'));
+    float.setAttribute('aria-pressed', String(next === 'float'));
+    restore.hidden = !next;
+    grip.hidden = size.hidden = next !== 'float';
+    if (next === 'float') {
+      const {x, y, w, h} = viewport();
+      const width = Math.min(610, w - 2 * gap), height = Math.min(540, h - 2 * gap);
+      place(box || {x: x + w - width - gap, y: y + h - height - gap, w: width, h: height});
+    } else {
+      for (const name of ['left', 'top', 'width', 'height']) root.style.removeProperty(name);
+    }
+  }
+  async function change(next, returnFocus = null) {
+    if (changing) return;
+    changing = true;
+    try {
+      if (document.fullscreenElement === root) {
+        await document.exitFullscreen();
+        native = false;
+      }
+      setMode(next);
+      returnFocus?.focus({preventScroll: true});
+      if (next === 'full' && !document.fullscreenElement && root.requestFullscreen) {
+        try {
+          await root.requestFullscreen();
+          native = document.fullscreenElement === root;
+        } catch (_) { /* Keep the viewport-sized fallback. */ }
+      }
+    } finally {
+      changing = false;
+    }
+  }
+  full.addEventListener('click', () => change(mode === 'full' ? '' : 'full', full));
+  float.addEventListener('click', () => change(mode === 'float' ? '' : 'float', float));
+  restore.addEventListener('click', () => change('', mode === 'float' ? float : full));
+  document.addEventListener('fullscreenchange', () => {
+    if (native && !document.fullscreenElement) {
+      native = false;
+      if (!changing && mode === 'full') { setMode(''); full.focus({preventScroll: true}); }
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !mode || document.fullscreenElement ||
+        root.querySelector('dialog[open], [data-expanded="true"]') || event.defaultPrevented ||
+        event.target?.matches?.('input,select,textarea,[contenteditable=true]')) return;
+    const focus = mode === 'float' ? float : full;
+    change('', focus);
+  });
+  function handle(el, resizing) {
+    const adjust = (start, dx, dy) => place(resizing ?
+      {...start, w: start.w + dx, h: start.h + dy} : {...start, x: start.x + dx, y: start.y + dy}, resizing);
+    el.addEventListener('pointerdown', (event) => {
+      if (mode !== 'float' || drag || event.button !== 0) return;
+      drag = {id: event.pointerId, el, x: event.clientX, y: event.clientY, box: {...box}};
+      el.setPointerCapture(event.pointerId);
+    });
+    el.addEventListener('pointermove', (event) => {
+      if (drag?.id !== event.pointerId || drag.el !== el) return;
+      adjust(drag.box, event.clientX - drag.x, event.clientY - drag.y);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      el.addEventListener(type, (event) => { if (drag?.id === event.pointerId) drag = null; });
+    }
+    el.addEventListener('keydown', (event) => {
+      const arrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+      if (mode !== 'float' || !arrows[event.key]) return;
+      event.preventDefault();
+      const [x, y] = arrows[event.key], step = event.shiftKey ? 40 : 12;
+      adjust(box, x * step, y * step);
+    });
+  }
+  handle(grip, false);
+  handle(size, true);
+  const fit = () => { if (mode === 'float') place(box); };
+  window.addEventListener('resize', fit);
+  window.visualViewport?.addEventListener('resize', fit);
+  window.visualViewport?.addEventListener('scroll', fit);
+})();

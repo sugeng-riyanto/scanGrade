@@ -41,6 +41,15 @@
     </div>{% endif %}
   </header>
   {% if can_connect %}
+  <div class="sm-meeting" data-sm-meeting>
+    <div class="sm-meeting-bar" role="group" aria-label="Meeting window" :aria-label="t('Jendela rapat','Meeting window')">
+      <span class="sm-meeting-grip" data-sm-window-grip hidden tabindex="0"
+        title="Drag or use arrow keys to move" :title="t('Geser atau gunakan tombol panah untuk memindahkan','Drag or use arrow keys to move')"
+        aria-label="Move meeting window" :aria-label="t('Pindahkan jendela rapat','Move meeting window')">⠿</span>
+      <button type="button" data-sm-window-full aria-pressed="false" x-text="t('Layar penuh','Full screen')">Full screen</button>
+      <button type="button" data-sm-window-float aria-pressed="false" x-text="t('Mengambang','Float')">Float</button>
+      <button type="button" data-sm-window-restore hidden x-text="t('Kembalikan','Restore')">Restore</button>
+    </div>
   <div class="sm-room-layout{% if collaboration_on %} sm-room-layout-wide{% endif %}">
   <section class="card sm-room-video" data-sm-call data-ticket="{{ url_for('scanmeet.rooms.ticket', room_id=room.id) }}"
     data-sdk="{{ asset_v('vendor/livekit/2.23.0/livekit-client.umd.min.js') }}"
@@ -127,7 +136,8 @@
       <button type="button" data-sm-bg-toggle aria-controls="sm-camera-background" aria-expanded="false" x-text="t('Latar kamera','Backgrounds')">Backgrounds</button>
       {% endif %}
       {% if board_on %}
-      <button type="button" data-sm-open-board aria-controls="sm-board-panel" aria-expanded="false" x-text="t('Anotasi','Annotate')">Annotate</button>
+      <button type="button" data-sm-open-board aria-controls="sm-board-panel" aria-expanded="false"
+        {% if role in ['host','cohost'] %}x-text="t('Anotasi','Annotate')">Annotate{% else %}x-text="t('Lihat anotasi','View annotations')">View annotations{% endif %}</button>
       {% endif %}
       {% if attendance_on %}
       <a class="sm-room-toolbar-link" href="{{ url_for('scanmeet_attendance.detail', room_id=room.id) }}" x-text="t('Kehadiran','Attendance')">Attendance</a>
@@ -143,6 +153,11 @@
     {% if background_on %}{% include 'scanmeet/_camera_background.html' %}{% endif %}
   </section>
   {% if collaboration_on %}{% include 'scanmeet/_room_collaboration.html' %}{% endif %}
+  {% if board_on %}{% include 'scanmeet/_room_whiteboard.html' %}{% endif %}
+  </div>
+  <button type="button" class="sm-meeting-resize" data-sm-window-size hidden
+    aria-label="Resize meeting window with arrow keys" :aria-label="t('Ubah ukuran jendela dengan tombol panah','Resize meeting window with arrow keys')"
+    title="Drag or use arrow keys to resize" :title="t('Geser atau gunakan tombol panah untuk mengubah ukuran','Drag or use arrow keys to resize')">◢</button>
   </div>
   {% elif role == 'host' and media_available and room.status == 'scheduled' %}
   <form method="post" class="card p-5" action="{{ url_for('scanmeet.rooms.start', room_id=room.id) }}">
@@ -156,7 +171,6 @@
   </section>
   {% endif %}
   {% if role in ['host','cohost'] %}{% include 'scanmeet/_youtube_settings.html' %}{% endif %}
-  {% if board_on %}{% include 'scanmeet/_room_whiteboard.html' %}{% endif %}
   {% if role == 'host' and room.status == 'active' %}
   <form method="post" class="card p-5" action="{{ url_for('scanmeet.rooms.end', room_id=room.id) }}">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
@@ -267,6 +281,7 @@
 {% if can_connect %}
 {% if background_on %}<script src="{{ asset_v('js/scanmeet-background.js') }}"></script>{% endif %}
 <script src="{{ asset_v('js/scanmeet-call.js') }}"></script>
+<script src="{{ asset_v('js/scanmeet-window.js') }}"></script>
 {% if collaboration_on %}<script src="{{ asset_v('js/scanmeet-collaboration.js') }}"></script>{% endif %}
 {% if board_on %}<script src="{{ asset_v('js/scanmeet-board.js') }}"></script>{% endif %}
 {% endif %}
