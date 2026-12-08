@@ -208,3 +208,51 @@
   .scanmeet-hub .smh-featured .smh-button,
   .scanmeet-hub .smh-join .smh-button { width: 100%; }
 }
+
+/* Distinct workspaces without relying on color alone. */
+.scanmeet-hub { --smh-role-bg: #254265; --smh-role-edge: #8cbbff; }
+.scanmeet-hub[data-workspace="guru"] { --smh-role-bg: #115046; --smh-role-edge: #7fe4d4; }
+.scanmeet-hub[data-workspace="murid"] { --smh-role-bg: #493d77; --smh-role-edge: #c7b8fe; }
+.scanmeet-hub[data-workspace="admin_sekolah"] { --smh-role-bg: #5a3c19; --smh-role-edge: #ffd085; }
+.scanmeet-hub[data-workspace="principal"],
+.scanmeet-hub[data-workspace="vice_principal"] { --smh-role-bg: #563d62; --smh-role-edge: #e9b8f5; }
+.scanmeet-hub .smh-role {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: .5rem;
+  margin-block-end: .25rem;
+  padding: .25rem .6rem;
+  border: 1px solid var(--smh-role-edge);
+  background: var(--smh-role-bg);
+  color: #fff;
+  border-radius: 999px;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+.scanmeet-hub .smh-row-link + .smh-row-link { margin-block-start: .25rem; }
+
+/* Use the app theme, retaining the strong role accents in both palettes. */
+html:not(.dark) .scanmeet-hub .smh-hero {
+  background: radial-gradient(ellipse at 90% 0, #dce9fd, transparent 72%), #f2f6fc;
+  border-color: #bdcfe6;
+  color: var(--smh-ink);
+}
+html:not(.dark) .scanmeet-hub .smh-brand,
+html:not(.dark) .scanmeet-hub .smh-privacy { color: var(--smh-link); }
+html:not(.dark) .scanmeet-hub .smh-intro p { color: var(--smh-muted); }
+.scanmeet-hub .smh-row-link {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.scanmeet-hub .smh-button,
+.scanmeet-hub .smh-field { max-inline-size: 100%; }
+.scanmeet-hub .smh-schedule tr > :last-child { width: clamp(5.25rem, 28%, 8rem); }
+@media (max-width: 540px) {
+  .scanmeet-hub .smh-schedule tr > :last-child { width: 34%; }
+  .scanmeet-hub .smh-row-link {
+    display: flex;
+    width: 100%;
+    padding-inline: .32rem;
+    font-size: .875rem;
+  }
+}

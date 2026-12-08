@@ -4,15 +4,18 @@
 {% block content %}
 <section class="card mx-auto max-w-2xl space-y-4 p-6">
   <span class="text-sm font-bold text-primary-600">ScanMeet</span>
-  <h1 class="text-2xl font-bold text-surface-900" x-text="t('Rapat sekolah','School meetings')">Rapat sekolah</h1>
-  {% if unavailable %}
-  <p role="alert" class="text-surface-700" x-text="t('Status rapat belum bisa dimuat. Muat ulang halaman untuk mencoba lagi.','Meeting status is unavailable. Reload this page to try again.')">Status rapat belum bisa dimuat.</p>
+  <h1 class="text-2xl font-bold text-surface-900" x-text="t('Rapat sekolah','School meetings')">School meetings</h1>
+  {% if workspace_role == 'super_admin' %}
+  <p class="text-surface-700" x-text="t('Kelola paket dan akses per sekolah. Untuk masuk ruang privat, gunakan undangan.','Manage plans and access per school. Use an invitation to join a private room.')">Manage plans and access per school. Use an invitation to join a private room.</p>
+  {% elif unavailable %}
+  <p role="alert" class="text-surface-700" x-text="t('Status rapat belum bisa dimuat. Muat ulang halaman untuk mencoba lagi.','Meeting status is unavailable. Reload this page to try again.')">Meeting status is unavailable. Reload this page to try again.</p>
   {% else %}
-  <p class="text-surface-700" x-text="t('Belum ada akses rapat untuk akun ini. Jika Anda sudah menerima undangan, buka tautannya dari akun yang diundang.','Meeting access is not available for this account. If you have an invitation, open its link from the invited account.')">Belum ada akses rapat untuk akun ini.</p>
+  <p class="text-surface-700" x-text="t('Belum ada akses rapat untuk akun ini. Jika Anda sudah menerima undangan, buka tautannya dari akun yang diundang.','Meeting access is not available for this account. If you have an invitation, open its link from the invited account.')">Meeting access is not available for this account. If you have an invitation, open its link from the invited account.</p>
   {% endif %}
   <nav class="flex flex-wrap gap-3">
-    <a class="btn btn-primary min-h-[44px]" href="{{ url_for('scanmeet.meeting_guide') }}" x-text="t('Buka panduan','Open guide')">Buka panduan</a>
-    {% if plans_visible %}<a class="btn btn-secondary min-h-[44px]" href="{{ url_for('scanmeet.offers') }}" x-text="t('Paket ScanMeet','ScanMeet plans')">Paket ScanMeet</a>{% endif %}
+    {% if workspace_role == 'super_admin' %}<a class="btn btn-primary min-h-[44px]" href="{{ url_for('super_admin.scanmeet_school_licenses') }}" x-text="t('Kelola akses sekolah','Manage school access')">Manage school access</a>{% endif %}
+    <a class="btn btn-primary min-h-[44px]" href="{{ url_for('scanmeet.meeting_guide') }}" x-text="t('Buka panduan','Open guide')">Open guide</a>
+    {% if plans_visible %}<a class="btn btn-secondary min-h-[44px]" href="{{ url_for('scanmeet.offers') }}" x-text="t('Paket ScanMeet','ScanMeet plans')">ScanMeet plans</a>{% endif %}
   </nav>
 </section>
 {% endblock %}

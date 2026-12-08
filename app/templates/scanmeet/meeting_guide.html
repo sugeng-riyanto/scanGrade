@@ -4,28 +4,28 @@
 {% block content %}
 <div class="mx-auto max-w-4xl space-y-4">
   <header class="card space-y-3 p-6">
-    <a class="inline-flex min-h-[44px] items-center text-primary-700 underline" href="{{ url_for('scanmeet.home') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')">Kembali ke ScanMeet</a>
-    <h1 class="text-2xl font-bold" x-text="t('Panduan rapat ScanMeet','ScanMeet meeting guide')">Panduan rapat ScanMeet</h1>
-    <p x-text="t('Mulai dari undangan hingga rapat selesai.','From invitation to ending a meeting.')">Mulai dari undangan hingga rapat selesai.</p>
+    <a class="inline-flex min-h-[44px] items-center text-primary-700 underline" href="{{ url_for('scanmeet.home') }}" x-text="t('Kembali ke ScanMeet','Back to ScanMeet')">Back to ScanMeet</a>
+    <h1 class="text-2xl font-bold" x-text="t('Panduan rapat ScanMeet','ScanMeet meeting guide')">ScanMeet meeting guide</h1>
+    <p x-text="t('Mulai dari undangan hingga rapat selesai.','From invitation to ending a meeting.')">From invitation to ending a meeting.</p>
   </header>
   <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
     <section class="card space-y-3 p-6">
-      <h2 class="text-xl font-bold" x-text="t('Untuk peserta','For participants')">Untuk peserta</h2>
+      <h2 class="text-xl font-bold" x-text="t('Untuk peserta','For participants')">For participants</h2>
       <ol class="list-decimal space-y-2 pl-5">
-        <li x-text="t('Masuk dengan akun yang diundang. Buka tautan undangan di browser.','Sign in with the invited account. Open the invitation in your browser.')">Masuk dengan akun yang diundang. Buka tautan undangan di browser.</li>
-        <li x-text="t('Jika berada di lobi, minta bergabung dan tunggu izin host.','If you enter the lobby, request to join and wait for the host.')">Jika berada di lobi, minta bergabung dan tunggu izin host.</li>
-        <li x-text="t('Izinkan mikrofon dan kamera ketika browser memintanya.','Allow the microphone and camera when your browser asks.')">Izinkan mikrofon dan kamera ketika browser memintanya.</li>
+        <li x-text="t('Masuk dengan akun yang diundang. Buka tautan undangan di browser.','Sign in with the invited account. Open the invitation in your browser.')">Sign in with the invited account. Open the invitation in your browser.</li>
+        <li x-text="t('Jika berada di lobi, minta bergabung dan tunggu izin host.','If you enter the lobby, request to join and wait for the host.')">If you enter the lobby, request to join and wait for the host.</li>
+        <li x-text="t('Izinkan mikrofon dan kamera ketika browser memintanya.','Allow the microphone and camera when your browser asks.')">Allow the microphone and camera when your browser asks.</li>
       </ol>
     </section>
     <section class="card space-y-3 p-6">
-      <h2 class="text-xl font-bold" x-text="t('Untuk host','For hosts')">Untuk host</h2>
+      <h2 class="text-xl font-bold" x-text="t('Untuk host','For hosts')">For hosts</h2>
       <ol class="list-decimal space-y-2 pl-5">
-        <li x-text="t('Buka Jadwalkan rapat. Pilih jenis, judul, dan waktu, lalu simpan.','Open Schedule a meeting. Pick a type, title and time, then save.')">Buka Jadwalkan rapat. Pilih jenis, judul, dan waktu, lalu simpan.</li>
-        <li x-text="t('Bagikan undangan, buka ruang, dan izinkan peserta yang sesuai dari lobi.','Share the invitation, open the room and admit the intended participants from the lobby.')">Bagikan undangan, buka ruang, dan izinkan peserta yang sesuai dari lobi.</li>
-        <li x-text="t('Akhiri rapat untuk semua peserta saat sesi selesai.','End the meeting for everyone when the session is over.')">Akhiri rapat untuk semua peserta saat sesi selesai.</li>
+        <li x-text="t('Buka Jadwalkan rapat. Pilih jenis, judul, dan waktu, lalu simpan.','Open Schedule a meeting. Pick a type, title and time, then save.')">Open Schedule a meeting. Pick a type, title and time, then save.</li>
+        <li x-text="t('Bagikan undangan, buka ruang, dan izinkan peserta yang sesuai dari lobi.','Share the invitation, open the room and admit the intended participants from the lobby.')">Share the invitation, open the room and admit the intended participants from the lobby.</li>
+        <li x-text="t('Akhiri rapat untuk semua peserta saat sesi selesai.','End the meeting for everyone when the session is over.')">End the meeting for everyone when the session is over.</li>
       </ol>
     </section>
   </div>
-  <a class="card flex min-h-[44px] items-center p-4 font-bold text-primary-700" href="{{ url_for('scanmeet.broadcast_guide') }}" x-text="t('Panduan siaran dan rekaman','Broadcast and recording guide')">Panduan siaran dan rekaman</a>
+  <a class="card flex min-h-[44px] items-center p-4 font-bold text-primary-700" href="{{ url_for('scanmeet.broadcast_guide') }}" x-text="t('Panduan siaran dan rekaman','Broadcast and recording guide')">Broadcast and recording guide</a>
 </div>
 {% endblock %}

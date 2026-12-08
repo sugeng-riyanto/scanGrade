@@ -22,7 +22,7 @@ def home():
     role = g.get("user_role")
     school_id = g.get("user_school_id")
     unavailable = False
-    if class_rooms_enabled() and school_id:
+    if role != "super_admin" and class_rooms_enabled() and school_id:
         try:
             from app.routes.scanmeet_rooms import _enabled_school
             if _enabled_school(get_supabase(), school_id):
@@ -31,7 +31,7 @@ def home():
             current_app.logger.warning("ScanMeet home unavailable", exc_info=True)
             unavailable = True
     return render_template("scanmeet/home.html", plans_visible=role in REQUEST_ROLES,
-                           unavailable=unavailable)
+                           unavailable=unavailable, workspace_role=role)
 
 
 @scanmeet_bp.get("/packages")

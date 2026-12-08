@@ -497,3 +497,44 @@ def test_hub_shares_invitation_only_with_host(browser):
     assert b"scanmeet-locator" in html
     assert b"data-scanmeet-invite" not in html
     assert b'id="scanmeet-create"' not in html
+
+
+def test_schedule_edit_is_scoped_validated_and_cannot_overwrite_newer_values(browser):
+    _, client, db, sign_in = browser
+    room = db.rows["scanmeet_class_rooms"][0]
+    detail = f"/scanmeet/rooms/{ROOM}"
+    path = detail + "/schedule"
+    start = (datetime.now(timezone.utc) + timedelta(hours=1)).astimezone(scanmeet_rooms.WIB)
+    form = {"_csrf_token": "valid-test-csrf", "revision": scanmeet_rooms._schedule_revision(room),
+            "title": "Updated class", "scheduled_at": start.strftime("%Y-%m-%dT%H:%M"),
+            "school_id": FOREIGN, "host_id": PUPIL, "kind": "school"}
+    sign_in(PUPIL)
+    assert b'id="edit-schedule"' not in client.get(detail).data
+    assert client.post(path, data=form).status_code == 403
+    sign_in(VISITOR)
+    assert client.post(path, data=form).status_code == 404
+    sign_in(HOST)
+    assert b'id="edit-schedule"' in client.get(detail).data
+    assert client.post(path, data={**form, "_csrf_token": ""}).status_code == 403
+    assert client.post(path, data={**form, "title": "", "scheduled_at": "bad"}).status_code == 400
+    assert client.post(path, data=form).status_code == 303
+    assert room["title"] == "Updated class" and room["school_id"] == SCHOOL
+    assert room["host_id"] == HOST and room["room_kind"] == "class"
+    assert client.post(path, data=form).status_code == 409
+    sign_in(ADMIN)
+    current = {**form, "revision": scanmeet_rooms._schedule_revision(room), "title": "Admin correction"}
+    assert client.post(path, data=current).status_code == 303
+    assert room["title"] == "Admin correction"
+    assert client.post(detail + "/cancel", data={"_csrf_token": "valid-test-csrf"}).status_code == 303
+    assert room["status"] == "cancelled"
+    assert client.get(detail).status_code == 404
+
+
+def test_workspace_only_offers_edit_links_to_schedule_managers(browser):
+    _, client, _, sign_in = browser
+    for identity, role_name, edit in [(HOST, "guru", True), (ADMIN, "admin_sekolah", True),
+                                     (PUPIL, "murid", False)]:
+        sign_in(identity)
+        html = client.get("/scanmeet/rooms").data
+        assert f'data-workspace="{role_name}"'.encode() in html
+        assert (b'#edit-schedule"' in html) is edit

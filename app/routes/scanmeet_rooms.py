@@ -1,7 +1,9 @@
 """Private ScanMeet scheduling and lobby, isolated from Live Exam."""
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+from hashlib import sha256
 from hmac import compare_digest
+import json
 from io import BytesIO
 import os
 import re
@@ -196,9 +198,14 @@ def index(db, actor):
                      .in_("room_id", [r["id"] for r in candidates]))}
     visible = []
     for room in candidates:
-        if actor.role == policy.SCHOOL_ADMIN or _role(db, room, actor, assignments, own_lobby.get(room["id"])):
+        admission = _role(db, room, actor, assignments, own_lobby.get(room["id"]))
+        manage = policy.can_manage_schedule(actor, _room_policy(db, room, actor),
+                                            assigned_to_class=room["class_id"] in assignments)
+        if admission or manage:
             visible.append({**room, "time_label": _time_label(room["scheduled_at"]),
-                            "can_share": room["host_id"] == actor.id,
+                            "can_share": admission in {"host", "cohost"},
+                            "can_edit": manage and room["status"] == "scheduled",
+                            "admission": admission,
                             "room_url": url_for("scanmeet.rooms.detail", room_id=room["id"])})
     can_staff = actor.role in policy.STAFF
     can_school = actor.role == policy.SCHOOL_ADMIN
@@ -211,7 +218,7 @@ def index(db, actor):
     from app.routes.scanmeet_attendance import enabled as attendance_enabled
     from app.routes.scanmeet_archives import enabled as archives_enabled
     return render_template("scanmeet/rooms.html", archives_on=archives_enabled(), attendance_on=attendance_enabled() and actor.role in policy.STAFF, rooms=visible, classes=classes,
-                           can_staff=can_staff, can_school=can_school,
+                           can_staff=can_staff, can_school=can_school, workspace_role=actor.role,
                            join_error=request.args.get("join_error") == "format",
                            plans_visible=actor.role in {policy.SCHOOL_ADMIN, policy.PLATFORM_ADMIN})
 
@@ -221,11 +228,10 @@ def _time_label(value):
     return time.astimezone(WIB).strftime("%d/%m/%Y %H:%M WIB") if time else ""
 
 
-def _new_room(db, actor, form, *, now):
-    kind = form.get("kind")
+def _schedule_fields(form, *, now):
     title = str(form.get("title") or "").strip()
     raw_time = str(form.get("scheduled_at") or "")
-    if kind not in ROOM_TYPES or not 1 <= len(title) <= 120 or len(raw_time) != 16:
+    if not 1 <= len(title) <= 120 or len(raw_time) != 16:
         abort(400)
     try:
         start = datetime.strptime(raw_time, "%Y-%m-%dT%H:%M").replace(tzinfo=WIB)
@@ -233,6 +239,19 @@ def _new_room(db, actor, form, *, now):
         abort(400)
     if not now - timedelta(minutes=1) <= start <= now + timedelta(days=180):
         abort(400)
+    return title, start.isoformat()
+
+
+def _schedule_revision(room):
+    fields = [room["id"], room["title"], room["scheduled_at"]]
+    return sha256(json.dumps(fields, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _new_room(db, actor, form, *, now):
+    kind = form.get("kind")
+    if kind not in ROOM_TYPES:
+        abort(400)
+    title, start = _schedule_fields(form, now=now)
     class_id = None
     assigned = False
     if kind == "class":
@@ -247,7 +266,7 @@ def _new_room(db, actor, form, *, now):
                            assigned_to_class=assigned):
         abort(403)
     return {"school_id": actor.school_id, "class_id": class_id, "host_id": actor.id, "created_by": actor.id,
-            "room_kind": kind, "title": title, "scheduled_at": start.isoformat()}
+            "room_kind": kind, "title": title, "scheduled_at": start}
 
 
 @rooms_bp.post("")
@@ -293,7 +312,10 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
     can_connect = (available and admission in {"host", "cohost", "participant"} and
                    ready_for_admission(room))
     from app.routes.scanmeet_attendance import enabled as attendance_enabled
-    return render_template("scanmeet/room.html", room=room, attendance_on=attendance_enabled() and admission in {"host", "cohost"}, role=admission, lobby=lobby,
+    schedule_time = packages.parse_time(room["scheduled_at"])
+    return render_template("scanmeet/room.html", room=room,
+                           edit_revision=_schedule_revision(room),
+                           edit_time=schedule_time.astimezone(WIB).strftime("%Y-%m-%dT%H:%M") if schedule_time else "", attendance_on=attendance_enabled() and admission in {"host", "cohost"}, role=admission, lobby=lobby,
                            manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]),
                            media_available=available, can_connect=can_connect, collaborators=collaborators,
                            collaboration_on=can_connect and collaboration_enabled(),
@@ -337,6 +359,23 @@ def decide(db, actor, room, admission, lobby, manage, room_id, user_id):
                     "decided_at": datetime.now(timezone.utc).isoformat()}).eq("room_id", room["id"])
                     .eq("user_id", str(user_id)).eq("status", "waiting").not_.is_("requested_at", "null"))
     if not updated:
+        abort(409)
+    return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
+
+
+@rooms_bp.post("/<uuid:room_id>/schedule")
+@_entry(detail=True)
+@csrf_required
+def edit_schedule(db, actor, room, admission, lobby, manage, room_id):
+    if not manage:
+        abort(403)
+    if room["status"] != "scheduled" or request.form.get("revision") != _schedule_revision(room):
+        abort(409)
+    title, start = _schedule_fields(request.form, now=datetime.now(timezone.utc))
+    saved = _rows(db.table("scanmeet_class_rooms").update({"title": title, "scheduled_at": start})
+                  .eq("id", room["id"]).eq("school_id", room["school_id"]).eq("status", "scheduled")
+                  .eq("title", room["title"]).eq("scheduled_at", room["scheduled_at"]))
+    if not saved:
         abort(409)
     return redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
 
