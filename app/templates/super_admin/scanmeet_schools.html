@@ -41,6 +41,19 @@
       </form>
     </div>
   </section>{% endif %}
+  {% if school and public_event_pages %}
+  <section class="card p-5 space-y-3">
+    <h2 x-text="t('Izin halaman acara publik','Public event page permission')">Public event page permission</h2>
+    <p x-text="t('Berlaku 14 hari untuk sekolah ini. Izin masuk ruang tidak berubah.','Valid for 14 days for this school. Room admission does not change.')"></p>
+    <form method="post" action="{{ url_for('super_admin.scanmeet_public_event_pages') }}" class="flex flex-wrap gap-3 items-center">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="npsn" value="{{ school.npsn }}">
+      <label><input type="checkbox" name="confirm" value="yes" required> <span x-text="t('Saya konfirmasi','I confirm')"></span></label>
+      <button name="action" value="grant" class="btn btn-primary min-h-[44px]" x-text="t('Izinkan','Allow')">Allow</button>
+      <button name="action" value="revoke" class="btn btn-secondary min-h-[44px]" x-text="t('Cabut dan tutup halaman','Revoke and close pages')">Revoke and close pages</button>
+    </form>
+  </section>
+  {% endif %}
   <dialog id="scanmeet-find-school" class="rounded-2xl p-0 w-full max-w-lg bg-white text-surface-800 border border-surface-200 shadow-xl"><form method="get" class="p-6 space-y-5"><div class="flex items-center justify-between gap-3"><h2 class="text-xl font-extrabold" x-text="t('Kelola akses sekolah','Manage school access')"></h2><button type="button" data-close-dialog class="tap-44 rounded-lg" :aria-label="t('Tutup','Close')"><i class="fas fa-xmark" aria-hidden="true"></i></button></div><div><label for="npsn" class="block font-bold text-sm mb-2" x-text="t('NPSN sekolah','School identifier')"></label><input id="npsn" name="npsn" pattern="[0-9]{8}" minlength="8" maxlength="8" inputmode="numeric" autocomplete="off" required placeholder="69893227" class="w-full min-h-[48px] rounded-xl border border-surface-200 bg-white px-4"><p class="text-sm text-surface-500 mt-2" x-text="t('Gunakan delapan digit NPSN sekolah yang sudah terdaftar.','Use the eight-digit identifier of a registered school.')"></p></div><button type="submit" class="btn btn-primary min-h-[48px] w-full" x-text="t('Temukan sekolah','Find school')"></button></form></dialog>
 </div>
 {% endblock %}

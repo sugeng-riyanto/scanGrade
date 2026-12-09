@@ -4,6 +4,7 @@ from functools import wraps
 from hmac import compare_digest
 from io import BytesIO
 import os
+import re
 from urllib.parse import unquote
 from uuid import UUID
 
@@ -226,6 +227,92 @@ def create(db, actor):
     return redirect(url_for("scanmeet.rooms.detail", room_id=created[0]["id"]), code=303)
 
 
+def public_event_pages_enabled():
+    return class_rooms_enabled()
+
+
+def _public_event_grant(db, school_id):
+    try:
+        row = _one(db.table("scanmeet_public_event_school_grants")
+                   .select("allowed_until,revoked_at").eq("school_id", school_id))
+    except Exception:
+        return False
+    expiry = parse_dt(row.get("allowed_until")) if row and not row.get("revoked_at") else None
+    return bool(expiry and expiry > datetime.now(timezone.utc))
+
+
+def _resolve_public_event(token):
+    # This is a public announcement, never a media ticket or room listing.
+    if not public_event_pages_enabled() or not re.fullmatch(r"[0-9a-f]{64}", token):
+        abort(404)
+    db = get_supabase()
+    try:
+        page = _one(db.table("scanmeet_public_event_pages")
+                    .select("room_id,school_id,public_title,revoked_at").eq("public_token", token))
+    except Exception:
+        abort(404)
+    if (not page or page.get("revoked_at") or not _enabled_school(db, page["school_id"])
+            or not _public_event_grant(db, page["school_id"])):
+        abort(404)
+    room = _one(db.table("scanmeet_class_rooms").select("school_id,room_kind,status,scheduled_at,expires_at")
+                .eq("id", page["room_id"]).eq("school_id", page["school_id"]))
+    if not room or room["room_kind"] != "school" or room["status"] not in {"scheduled", "active"}:
+        abort(404)
+    end = parse_dt(room.get("expires_at"))
+    if room["status"] == "active" and (not end or end <= datetime.now(timezone.utc)):
+        abort(404)
+    return page, room
+
+
+@rooms_bp.get("/public/<token>")
+def public_event_page(token):
+    page, room = _resolve_public_event(token)
+    rendered = render_template("scanmeet/public_event.html", public_title=page["public_title"],
+                               scheduled_label=_time_label(room["scheduled_at"]),
+                               join_path=url_for("scanmeet.rooms.enter_public_event", token=token))
+    response = current_app.make_response(rendered)
+    response.headers.update({"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow",
+                             "Referrer-Policy": "no-referrer"})
+    return response
+
+
+@rooms_bp.get("/public/<token>/join")
+@login_required
+def enter_public_event(token):
+    page, _ = _resolve_public_event(token)
+    return redirect(url_for("scanmeet.rooms.detail", room_id=page["room_id"]), code=303)
+
+
+def _wants_public_event_json():
+    return request.accept_mimetypes.best == "application/json"
+
+
+@rooms_bp.post("/<uuid:room_id>/public-page")
+@_entry(detail=True)
+@csrf_required
+def publish_public_event_page(db, actor, room, admission, lobby, manage, room_id):
+    from secrets import token_hex
+    if not public_event_pages_enabled():
+        abort(404)
+    if admission != "host" or room["room_kind"] != "school" or room["status"] != "scheduled":
+        abort(403)
+    title = request.form.get("public_title", "").strip()
+    if not 1 <= len(title) <= 120 or request.form.get("confirm") != "yes":
+        return jsonify(error="Confirm and provide a separate public title."), 400
+    token = token_hex(32)
+    result = db.rpc("scanmeet_publish_public_event", {"p_room": str(room_id), "p_actor": actor.id,
+                    "p_token": token, "p_title": title}).execute().data
+    if result is not True:
+        abort(403)
+    if not _wants_public_event_json():
+        response = redirect(url_for("scanmeet.rooms.detail", room_id=room_id), code=303)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    response = jsonify(url=url_for("scanmeet.rooms.public_event_page", token=token))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response, 201
+
+
 @rooms_bp.get("/<uuid:room_id>")
 @_entry(detail=True)
 def detail(db, actor, room, admission, lobby, manage, room_id):
@@ -251,7 +338,14 @@ def detail(db, actor, room, admission, lobby, manage, room_id):
     can_connect = (available and admission in {"host", "cohost", "participant"} and
                    ready_for_admission(room))
     from app.routes.scanmeet_attendance import enabled as attendance_enabled
-    return render_template("scanmeet/room.html", room=room, attendance_on=attendance_enabled() and admission in {"host", "cohost"}, role=admission, lobby=lobby,
+    may_publish_event = (admission == "host" and room["room_kind"] == "school"
+                         and public_event_pages_enabled() and _public_event_grant(db, room["school_id"]))
+    event_page = (_one(db.table("scanmeet_public_event_pages").select("public_token")
+                       .eq("room_id", room["id"]).is_("revoked_at", "null")) if may_publish_event else None)
+    public_url = (url_for("scanmeet.rooms.public_event_page", token=event_page["public_token"])
+                  if event_page else "")
+    return render_template("scanmeet/room.html", room=room,
+                           public_event_url=public_url, public_event_form=may_publish_event and room["status"] == "scheduled", attendance_on=attendance_enabled() and admission in {"host", "cohost"}, role=admission, lobby=lobby,
                            manage=manage, waiting=waiters, time_label=_time_label(room["scheduled_at"]),
                            media_available=available, can_connect=can_connect, collaborators=collaborators,
                            collaboration_on=can_connect and collaboration_enabled(),

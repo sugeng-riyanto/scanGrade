@@ -1,3 +1,4 @@
+from app.utils.csrf import csrf_required
 """Super Admin — full access to all schools, teachers, exams, submissions."""
 import json
 import os
@@ -2688,7 +2689,9 @@ def scanmeet_school_licenses():
     npsn = (request.values.get("npsn") or "").strip()
     from app.services import scanmeet_admin
     if request.method == "GET":
-        return scanmeet_admin.dashboard(db, request.args, render_template)
+        from app.routes.scanmeet_rooms import public_event_pages_enabled
+        return scanmeet_admin.dashboard(db, request.args, render_template,
+                                        public_event_pages=public_event_pages_enabled())
     incoming = (request.get_json(silent=True) if request.is_json else request.form) or {}
     if incoming.get("action"):
         result, code = scanmeet_admin.mutate(db, incoming, g.user_id, current_app.config, log_activity)
@@ -2790,3 +2793,27 @@ def scanmeet_school_licenses():
                             "revoked": revoked, "cleanup_pending": pending}), 202
     return jsonify({"enabled": enabled, "status": status, "npsn": npsn,
                     "revoked": revoked, "cleanup_pending": pending})
+
+
+@super_bp.post("/scanmeet-schools/public-event-pages")
+@_sa_required
+@csrf_required
+def scanmeet_public_event_pages():
+    from app.routes.scanmeet_rooms import public_event_pages_enabled
+    if not public_event_pages_enabled():
+        abort(404)
+    payload = (request.get_json(silent=True) if request.is_json else request.form) or {}
+    if not hasattr(payload, "get"):
+        abort(400)
+    npsn, action = payload.get("npsn"), payload.get("action")
+    if not isinstance(npsn, str) or not re.fullmatch(r"[0-9]{8}", npsn) or action not in {"grant", "revoke"} or payload.get("confirm") != "yes":
+        return jsonify(error="Confirm a specific school and action."), 400
+    result = get_supabase().rpc("scanmeet_set_public_event_school", {
+        "p_npsn": npsn, "p_actor": g.user_id, "p_allow": action == "grant",
+    }).execute().data
+    if result is not True:
+        return jsonify(error="School or permission invalid."), 404
+    if not request.is_json and request.accept_mimetypes.best != "application/json":
+        flash("Public event page permission updated.", "success")
+        return redirect(url_for("super_admin.scanmeet_school_licenses", npsn=npsn), code=303)
+    return jsonify(saved=True), 200

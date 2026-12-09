@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>{{ public_title }} | ScanMeet</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/scanmeet-public-event.css') }}">
+<main>
+  <p class="brand">ScanMeet</p>
+  <h1>{{ public_title }}</h1>
+  <p>{{ scheduled_label }}</p>
+  <p>This event page is public. To enter the meeting, sign in and use the invitation granted to your account.</p>
+  <p lang="id">Halaman acara terbuka untuk umum. Untuk masuk rapat, login dengan akun yang mendapat undangan.</p>
+  <a href="{{ join_path }}">Open meeting / Buka rapat</a>
+</main>
+</html>
