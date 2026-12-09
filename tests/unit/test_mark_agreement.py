@@ -464,3 +464,42 @@ class TestTheMarkingPagesScriptsParse:
                                  encoding="utf-8", timeout=60)
             assert out.returncode == 0, (
                 f"{template.name} script {i} does not parse: {out.stderr[-1200:]}")
+
+
+def test_final_save_large_feedback_keeps_compare_and_set(app, monkeypatch, fake):
+    import json
+    from types import SimpleNamespace
+    import httpx
+    from app.services import essay_exchange
+
+    row = fake.rows["submissions"][0]
+    previous = {"paper_images": {"-1": [{"path":"synthetic", "transcript":"x" * 120_000}]}}
+    row["teacher_feedback"] = previous
+    original_revision = essay_exchange.grading_revision(previous)
+    with pytest.raises(httpx.InvalidURL, match="query.*too long"):
+        httpx.Request("PATCH", "http://127.0.0.1/submissions",
+                      params={"teacher_feedback": "eq." + json.dumps(previous)})
+    calls = []
+    def rpc(name, body):
+        assert name == "essay_feedback_compare_and_save"
+        assert len(json.dumps(body["p_expected"])) > 100_000
+        assert body["p_submission"] == SUB and body["p_exam"] == EXAM
+        assert body["p_draft"] is False
+        calls.append(body)
+        row.update(body["p_change"])
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data=True))
+    monkeypatch.setattr(fake, "rpc", rpc, raising=False)
+
+    def save(revision):
+        response = _call(app, monkeypatch, fake, "override_score",
+                         f"/teacher/grade/{SUB}/override",
+                         body={"teacher_feedback":{"scores":HALF}, "revision":revision},
+                         submission_id=SUB)
+        return app.make_response(response)
+
+    response = save(original_revision)
+    assert response.status_code == 200 and response.json["success"]
+    assert row["teacher_feedback"]["paper_images"] == previous["paper_images"]
+    assert calls[0]["p_expected"] == previous
+    assert save(original_revision).status_code == 409
+    assert len(calls) == 1

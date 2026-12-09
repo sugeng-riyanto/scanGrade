@@ -5691,7 +5691,7 @@ def override_score(submission_id):
             feedback = json.loads(feedback_raw)
         except json.JSONDecodeError:
             feedback = {}
-    from app.services.essay_exchange import grading_revision, mapping, preserve_teacher_metadata
+    from app.services.essay_exchange import compare_and_save_feedback, grading_revision, preserve_teacher_metadata
 
     revision = data.get("revision") if request.is_json else None
     prior = sub.get("teacher_feedback")
@@ -5710,13 +5710,11 @@ def override_score(submission_id):
     # If teacher provides penalty override, update it
     if penalty_override is not None and penalty_override != '':
         update_data["penalty"] = round(float(penalty_override), 2)
-    update = supabase.table("submissions").update(update_data).eq("id", submission_id)
     if revision is not None:
-        update = (update.is_("teacher_feedback", "null") if prior is None
-                  else update.eq("teacher_feedback", json.dumps(mapping(prior))))
-    result = update.execute()
-    if revision is not None and not result.data:
-        return jsonify(error="Koreksi berubah. Salin perubahan Anda sebelum memuat ulang."), 409
+        if not compare_and_save_feedback(supabase, sub, update_data):
+            return jsonify(error="Koreksi berubah. Salin perubahan Anda sebelum memuat ulang."), 409
+    else:
+        supabase.table("submissions").update(update_data).eq("id", submission_id).execute()
     # Each per-question mark this edit moves is recorded, with both ends. The
     # previous feedback is the guarded row's — read before the update overwrites it,
     # because after the write the old marks exist only here.

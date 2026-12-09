@@ -15,7 +15,7 @@ from app.services import essay_exchange, exam_scoring, grading_assist
 def test_teacher_detail_draft_recomputes_score_and_preserves_photos(app, monkeypatch):
     from app.routes import api
 
-    original_photo = {"path": "paper.png", "teacher_ink": [[[3, 3]]]}
+    original_photo = {"path": "paper.png", "teacher_ink": [[[3, 3]]], "transcript": "x" * 100_000}
     paper = {"id": "paper", "exam_id": "exam", "status": "submitted", "is_published": False,
              "answers": {"0": "A"}, "penalty": 0,
              "teacher_feedback": {"paper_images": {"-1": [original_photo]}}}
@@ -45,15 +45,16 @@ def test_teacher_detail_draft_recomputes_score_and_preserves_photos(app, monkeyp
         def maybe_single(self):
             return self
         def execute(self):
-            if self.change is None:
-                return SimpleNamespace(data=paper if self.source == "submissions" else exam)
-            assert ("status", "submitted") in self.filters
-            assert ("is_published", False) in self.filters
-            assert ("penalty", 0) in self.filters
-            assert ("teacher_feedback", json.dumps(paper["teacher_feedback"])) in self.filters
-            written.append(self.change)
-            paper.update(self.change)
-            return SimpleNamespace(data=[paper])
+            return SimpleNamespace(data=paper if self.source == "submissions" else exam)
+        def rpc(self, name, body):
+            assert name == "essay_feedback_compare_and_save"
+            assert body["p_draft"] is True
+            assert body["p_submission"] == "paper" and body["p_exam"] == "exam"
+            assert body["p_expected"] == paper["teacher_feedback"]
+            assert (body["p_status"], body["p_penalty"], body["p_published"]) == ("submitted", 0, False)
+            written.append(body["p_change"])
+            paper.update(body["p_change"])
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=True))
 
     monkeypatch.setattr(api, "get_supabase", DB)
     monkeypatch.setattr(exam_scoring, "load_parts", lambda *_: (exam, exam_scoring.exam_parts(exam)))

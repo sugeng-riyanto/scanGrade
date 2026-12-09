@@ -1456,15 +1456,7 @@ def grade_auto_save(submission_id):
     else:
         # A tab from before this release still sends the old draft-only payload.
         changes = {"teacher_feedback": feedback}
-    update = (supabase.table("submissions").update(changes)
-              .eq("id", submission_id).eq("status", sub_data["status"]))
-    update = (update.is_("penalty", "null") if sub_data.get("penalty") is None
-              else update.eq("penalty", sub_data["penalty"]))
-    update = (update.is_("is_published", "null") if sub_data.get("is_published") is None
-              else update.eq("is_published", sub_data["is_published"]))
-    update = (update.is_("teacher_feedback", "null") if prior is None
-              else update.eq("teacher_feedback", json.dumps(essay_exchange.mapping(prior))))
-    if not update.execute().data:
+    if not essay_exchange.compare_and_save_feedback(supabase, sub_data, changes, draft=True):
         return jsonify(error="Koreksi berubah di tab lain. Periksa sebelum memuat ulang."), 409
     if revision is not None:
         if sub_data.get("student_id"):

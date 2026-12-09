@@ -260,6 +260,22 @@ def grading_revision(value):
                              separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def compare_and_save_feedback(supabase, submission, changes, *, draft=False):
+    """Keep database-level compare-and-set without a large JSON URL filter."""
+    # The caller must already have authorized this submission.
+    result = supabase.rpc("essay_feedback_compare_and_save", {
+        "p_submission": submission["id"],
+        "p_exam": submission["exam_id"],
+        "p_expected": submission.get("teacher_feedback"),
+        "p_change": changes,
+        "p_draft": draft,
+        "p_status": submission.get("status") if draft else None,
+        "p_penalty": submission.get("penalty") if draft else None,
+        "p_published": submission.get("is_published") if draft else None,
+    }).execute()
+    return result.data is True
+
+
 def preserve_teacher_metadata(submission, feedback):
     """Keep server-owned photo references and decisions on legacy grading writes."""
     current = mapping(submission.get("teacher_feedback"))
