@@ -31,7 +31,8 @@ def home():
             current_app.logger.warning("ScanMeet home unavailable", exc_info=True)
             unavailable = True
     return render_template("scanmeet/home.html", plans_visible=role in REQUEST_ROLES,
-                           unavailable=unavailable, workspace_role=role)
+                           unavailable=unavailable, workspace_role=role,
+                           archive_notice=pending_notice())
 
 
 @scanmeet_bp.get("/j/<token>")

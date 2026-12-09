@@ -12,6 +12,10 @@
   {% else %}
   <p class="text-surface-700" x-text="t('Belum ada akses rapat untuk akun ini. Jika Anda sudah menerima undangan, buka tautannya dari akun yang diundang.','Meeting access is not available for this account. If you have an invitation, open its link from the invited account.')">Meeting access is not available for this account. If you have an invitation, open its link from the invited account.</p>
   {% endif %}
+  {% if archive_notice %}
+  <a class="inline-flex min-h-[44px] items-center text-amber-700 underline" data-sm-retention-badge
+    href="{{ url_for('scanmeet.archives.index') }}" x-text="t('Pengingat: unduh arsip sebelum dihapus','Reminder: download meeting archives before deletion')">Reminder: download meeting archives before deletion</a>
+  {% endif %}
   <nav class="flex flex-wrap gap-3">
     {% if workspace_role == 'super_admin' %}<a class="btn btn-primary min-h-[44px]" href="{{ url_for('super_admin.scanmeet_school_licenses') }}" x-text="t('Kelola akses sekolah','Manage school access')">Manage school access</a>{% endif %}
     <a class="btn btn-primary min-h-[44px]" href="{{ url_for('scanmeet.meeting_guide') }}" x-text="t('Buka panduan','Open guide')">Open guide</a>

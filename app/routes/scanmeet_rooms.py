@@ -297,8 +297,8 @@ def index(db, actor):
             query = query.in_("id", sorted(assignments))
         classes = _rows(query.order("name").limit(100))
     from app.routes.scanmeet_attendance import enabled as attendance_enabled
-    from app.routes.scanmeet_archives import enabled as archives_enabled
-    return render_template("scanmeet/rooms.html", archives_on=archives_enabled(), attendance_on=attendance_enabled() and actor.role in policy.STAFF, rooms=visible, classes=classes,
+    from app.routes.scanmeet_archives import enabled as archives_enabled, pending_notice
+    return render_template("scanmeet/rooms.html", archives_on=archives_enabled(), archive_notice=pending_notice(), attendance_on=attendance_enabled() and actor.role in policy.STAFF, rooms=visible, classes=classes,
                            can_staff=can_staff, can_school=can_school, workspace_role=actor.role,
                            join_error=request.args.get("join_error") == "format",
                            plans_visible=actor.role in {policy.SCHOOL_ADMIN, policy.PLATFORM_ADMIN})
