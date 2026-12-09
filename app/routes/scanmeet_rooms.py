@@ -22,6 +22,7 @@ from app.services.scanmeet_class_sfu import confirmed, dedicated_config
 from app.services import scanmeet_packages as packages
 from app.utils.auth import get_supabase, login_required
 from app.utils.csrf import csrf_required
+from app.services.live_policy import setting
 
 
 rooms_bp = Blueprint("rooms", __name__, url_prefix="/rooms")
@@ -75,6 +76,9 @@ def _actor(db, user_id):
 
 def _enabled_school(db, school_id):
     if not school_id:
+        return False
+    scoped = packages.pilot_scope(db, setting(current_app.config, "SCANMEET_ORDINARY_PILOT_NPSN"))
+    if scoped is not None and scoped != school_id:
         return False
     row = _one(db.table("scanmeet_school_entitlements").select(
         "class_mode_enabled,enabled,status,valid_until,archived_at,class_pilot_until"

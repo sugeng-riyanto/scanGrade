@@ -19,7 +19,7 @@ def _one(query):
     return rows[0] if rows else None
 
 
-def dashboard(db, args, renderer, *, public_event_pages=False):
+def dashboard(db, args, renderer, *, pilot_npsn="", public_event_pages=False):
     q = str(args.get("q") or "").strip()[:80]
     npsn = str(args.get("npsn") or "").strip()
     try:
@@ -93,6 +93,7 @@ def dashboard(db, args, renderer, *, public_event_pages=False):
             selected_plan = selected["plan_code"]
             request_id = selected["id"]
     return renderer("super_admin/scanmeet_schools.html", npsn=npsn, school=school,
+                    pilot_configured=bool(school and npsn and npsn == pilot_npsn),
                     public_event_pages=public_event_pages,
                     license=license_row, rows=rows, pending=pending, q=q, page=page,
                     total=total, pages=max(1, (total + 19) // 20), summary=summary,

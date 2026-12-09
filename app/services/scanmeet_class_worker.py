@@ -57,14 +57,15 @@ def _run_one(db, provider, row, *, now, allow_open):
                       "media_check_after": (now + CHECK_INTERVAL).isoformat()}, pending=True)
 
 
-def sweep(db, provider, *, allow_open, now=None, limit=25, on_error=None):
+def sweep(db, provider, *, allow_open, now=None, limit=25, on_error=None, school_scope=None):
     now = now or datetime.now(timezone.utc)
     rows = db.table(TABLE).select(FIELDS).in_("status", ["active", "ending"]).lte(
         "media_check_after", now.isoformat()).order("media_check_after").order("id").limit(limit).execute().data or []
     failed = 0
     for row in rows:
         try:
-            _run_one(db, provider, row, now=now, allow_open=allow_open)
+            _run_one(db, provider, row, now=now,
+                     allow_open=allow_open and (school_scope is None or row["school_id"] == school_scope))
         except Exception as exc:
             failed += 1
             # Only classify the exception. URLs, authorization headers and

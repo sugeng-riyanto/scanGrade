@@ -2690,7 +2690,9 @@ def scanmeet_school_licenses():
     from app.services import scanmeet_admin
     if request.method == "GET":
         from app.routes.scanmeet_rooms import public_event_pages_enabled
+        from app.services.live_policy import setting
         return scanmeet_admin.dashboard(db, request.args, render_template,
+                                        pilot_npsn=setting(current_app.config, "SCANMEET_ORDINARY_PILOT_NPSN"),
                                         public_event_pages=public_event_pages_enabled())
     incoming = (request.get_json(silent=True) if request.is_json else request.form) or {}
     if incoming.get("action"):
@@ -2817,3 +2819,45 @@ def scanmeet_public_event_pages():
         flash("Public event page permission updated.", "success")
         return redirect(url_for("super_admin.scanmeet_school_licenses", npsn=npsn), code=303)
     return jsonify(saved=True), 200
+
+
+@super_bp.post("/scanmeet-schools/ordinary-pilot")
+@_sa_required
+@csrf_required
+def scanmeet_ordinary_pilot():
+    """Only updates ordinary meeting pilot fields; leaves package and exams unchanged."""
+    from app.services.live_policy import setting
+
+    scope = setting(current_app.config, "SCANMEET_ORDINARY_PILOT_NPSN")
+    if not re.fullmatch(r"[0-9]{8}", scope):
+        abort(404)
+    payload = (request.get_json(silent=True) if request.is_json else request.form) or {}
+    if not hasattr(payload, "get"):
+        abort(400)
+    npsn = payload.get("npsn")
+    action = payload.get("action")
+    if npsn != scope:
+        abort(404)
+    if action not in ("grant", "revoke") or payload.get("confirm") != "yes":
+        return jsonify(error="Konfirmasi tindakan pilot terlebih dahulu."), 400
+    try:
+        result = get_supabase().rpc("scanmeet_set_ordinary_pilot", {
+            "p_npsn": npsn, "p_actor": g.user_id, "p_action": action,
+        }).execute().data
+    except Exception:
+        current_app.logger.warning("Ordinary ScanMeet pilot mutation unavailable")
+        return jsonify(error="Pilot belum dapat diperbarui."), 503
+    if result in ("ok", "unchanged"):
+        if action == "revoke":
+            # The transaction revokes admission and schedules teardown; it does
+            # not confirm that the media provider closed every connection yet.
+            return jsonify(ok=True, changed=result == "ok", room_shutdown_unverified=True,
+                           message="Izin masuk dicabut. Penutupan ruang media belum terverifikasi."), 202
+        return jsonify(ok=True, message="Status pilot ScanMeet tersimpan.", changed=result == "ok")
+    if result == "forbidden":
+        abort(403)
+    if result == "no_unique_school":
+        return jsonify(error="NPSN tidak ditemukan atau tidak unik."), 404
+    if result in ("no_license", "ineligible", "already_ordinary", "not_pilot", "used", "room_busy"):
+        return jsonify(error="Lisensi tidak memenuhi syarat atau jatah pilot telah digunakan."), 409
+    return jsonify(error="Pilot belum dapat diperbarui."), 503

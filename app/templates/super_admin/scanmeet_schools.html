@@ -41,6 +41,30 @@
       </form>
     </div>
   </section>{% endif %}
+  {% if pilot_configured %}
+  <section class="card p-6 space-y-3" aria-labelledby="ordinary-pilot-title">
+    <h2 id="ordinary-pilot-title" x-text="t('Pilot rapat privat','Private meeting pilot')"></h2>
+    <p x-text="t('Satu rapat hingga 45 menit untuk maksimal 8 peserta. Izin berlaku 24 jam. Tidak mengubah paket, tagihan, atau pengawasan ujian.','One meeting up to 45 minutes for up to 8 participants. Access lasts 24 hours. This does not change plans, billing, or Exam Live.')"></p>
+    <form method="post" data-scanmeet-form class="space-y-3" action="{{ url_for('super_admin.scanmeet_ordinary_pilot') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="npsn" value="{{ school.npsn }}">
+      <label class="flex items-center gap-3 min-h-[44px]"><input type="checkbox" name="confirm" value="yes" required>
+        <span x-text="t('Saya mengonfirmasi perubahan khusus NPSN ini.','I confirm this change for this school only.')"></span>
+      </label>
+      <div class="flex flex-wrap items-end gap-3">
+        <label><span x-text="t('Keputusan pilot','Pilot decision')"></span>
+          <select name="action" class="block min-h-[44px] rounded-xl border px-3" required>
+            <option value="">—</option>
+            <option value="grant" x-text="t('Izinkan pilot','Grant pilot access')"></option>
+            <option value="revoke" x-text="t('Cabut izin pilot','Revoke pilot access')"></option>
+          </select>
+        </label>
+        <button class="btn btn-primary min-h-[44px]" type="submit" x-text="t('Simpan keputusan pilot','Save pilot decision')"></button>
+      </div>
+      <p role="status" aria-live="polite" data-form-result></p>
+    </form>
+  </section>
+  {% endif %}
   {% if school and public_event_pages %}
   <section class="card p-5 space-y-3">
     <h2 x-text="t('Izin halaman acara publik','Public event page permission')">Public event page permission</h2>
