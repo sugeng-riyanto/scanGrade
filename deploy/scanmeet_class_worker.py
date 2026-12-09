@@ -71,9 +71,8 @@ def main():
         stop = Event()
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
         signal.signal(signal.SIGINT, lambda *_: stop.set())
-        app = create_app()
+        app = create_app(worker_only=True)
         with app.app_context():
-            from app.routes.scanmeet_rooms import class_rooms_enabled
 
             retention_enabled = retention.enabled(app.config)
             def warning(reason):
@@ -88,7 +87,10 @@ def main():
                 warning("Media unavailable: " + type(exc).__name__)
                 provider = None
             pilot_npsn = setting(app.config, "SCANMEET_ORDINARY_PILOT_NPSN")
-            allow_open = provider is not None and class_rooms_enabled() and confirmed(app.config)
+            class_enabled = str(app.config.get(
+                "SCANGRADE_LIVE_CLASS_ENABLED", os.environ.get("SCANGRADE_LIVE_CLASS_ENABLED")
+            )).lower() in {"true", "yes", "on", "1"}
+            allow_open = provider is not None and class_enabled and confirmed(app.config)
             cleanup = setting(app.config, "SCANMEET_ATTENDANCE_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
             cleanup_board = setting(app.config, "SCANMEET_BOARD_RETENTION_ENABLED").lower() in {"true", "yes", "on", "1"}
             retention_sweep = retention.Sweep() if retention_enabled else None
