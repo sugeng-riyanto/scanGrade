@@ -69,6 +69,22 @@ def verify(repo: Path, manifest: dict, *, candidate: str, baseline: str,
     git(repo, "merge-base", "--is-ancestor", baseline, candidate)
 
 
+QA_REF = re.compile(r"refs/remotes/origin/qa/[a-z0-9][a-z0-9-]{0,63}\Z")
+
+
+def verify_qa(repo: Path, *, ref: str, candidate: str, baseline: str) -> None:
+    """Diagnostic lane only: pin separate QA and main tips without approvals."""
+    if not QA_REF.fullmatch(ref):
+        raise Refused("QA mode requires a dedicated QA ref, not main")
+    if candidate == baseline or any(not SHA.fullmatch(v) for v in (candidate, baseline)):
+        raise Refused("require separate full candidate and baseline commit hashes")
+    if git(repo, "rev-parse", "--verify", ref + "^{commit}") != candidate:
+        raise Refused("QA ref does not point to the requested candidate")
+    if git(repo, "rev-parse", "--verify", "refs/remotes/origin/main^{commit}") != baseline:
+        raise Refused("comparison baseline no longer matches main")
+    git(repo, "merge-base", "--is-ancestor", baseline, candidate)
+
+
 def refuse_duplicate_fields(pairs):
     data = {}
     for k, v in pairs:
@@ -81,11 +97,20 @@ def refuse_duplicate_fields(pairs):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--trusted-checkout", type=Path, required=True)
-    p.add_argument("--manifest", type=Path, required=True)
+    p.add_argument("--manifest", type=Path)
+    p.add_argument("--qa-ref", help="Check a QA ref before merge; never verifies a release")
     for key in ("candidate", "baseline", "workflow"):
-        p.add_argument("--" + key, required=True)
+        p.add_argument("--" + key, required=key != "workflow")
     a = p.parse_args(argv)
     try:
+        if a.qa_ref is not None:
+            if a.manifest is not None or a.workflow is not None:
+                raise Refused("choose either QA preflight or release rehearsal, not both")
+            verify_qa(a.trusted_checkout, ref=a.qa_ref, candidate=a.candidate, baseline=a.baseline)
+            print("QA_READY: exact candidate pinned before main; NOT_RELEASE_EVIDENCE")
+            return 0
+        if a.manifest is None or a.workflow is None:
+            raise Refused("rehearsal requires --manifest and --workflow")
         raw = a.manifest.read_bytes()
         if len(raw) > 8192:
             raise Refused("rehearsal manifest too large")

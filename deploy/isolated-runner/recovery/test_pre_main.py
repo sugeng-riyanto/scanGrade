@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from pre_main import Refused, verify
+from pre_main import Refused, verify, verify_qa
 
 
 class Recovery(unittest.TestCase):
@@ -44,6 +44,23 @@ class Recovery(unittest.TestCase):
     def test_exact_before_main(self):
         self.check(self.m)
         self.assertEqual(self.git("rev-parse", "refs/remotes/origin/main"), self.base)
+
+    def test_qa_checks_unmerged_candidate_without_approval(self):
+        ref = "refs/remotes/origin/qa/scanmeet"
+        self.git("update-ref", ref, self.candidate)
+        cmd = [sys.executable, str(HERE / "pre_main.py"), "--trusted-checkout", str(self.repo),
+               "--qa-ref", ref, "--candidate", self.candidate, "--baseline", self.base]
+        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        self.assertIn("NOT_RELEASE_EVIDENCE", result.stdout)
+        self.assertEqual(self.git("rev-parse", "refs/remotes/origin/main"), self.base)
+        self.assertFalse((self.repo / "report.sig").exists())
+
+    def test_qa_rejects_moved_ref_and_main_as_target(self):
+        ref = "refs/remotes/origin/qa/scanmeet"
+        self.git("update-ref", ref, self.base)
+        for tested_ref in (ref, "refs/remotes/origin/main"):
+            with self.subTest(ref=tested_ref), self.assertRaises(Refused):
+                verify_qa(self.repo, ref=tested_ref, candidate=self.candidate, baseline=self.base)
 
     def test_bad_manifest(self):
         for update in (
