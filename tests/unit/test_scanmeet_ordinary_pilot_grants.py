@@ -135,3 +135,30 @@ def test_pilot_scope_applies_before_room_entitlement_and_worker_admission(monkey
     db = SimpleNamespace(table=lambda _: FakeQuery())
     scanmeet_class_worker.sweep(db, object(), allow_open=True, school_scope="inside")
     assert seen == [("inside", True), ("outside", False)]
+
+def test_ordinary_school_access_forms_use_scoped_rpc_and_real_rbac(pilot):
+    app, client, actor, calls, status = pilot
+    path = "/super-admin/scanmeet-schools/ordinary-access"
+    npsn = "20623248"
+    version = "2026-12-10T01:00:00+00:00"
+    payload = dict(npsn=npsn, version=version, action="on", confirm="yes")
+    headers = {"Accept": "application/json", "X-CSRF-Token": CSRF["_csrf_token"]}
+    assert client.post(path, json=payload, headers=headers).status_code == 409
+    app.config["SCANMEET_ORDINARY_PILOT_NPSN"] = ""
+    assert client.post(path, json=payload).status_code == 403
+    for role in ("guru", "admin_sekolah", "murid"):
+        actor["role"] = role
+        assert client.post(path, json=payload, headers=headers).status_code == 403
+    actor["role"] = "super_admin"
+    assert client.post(path, json={**payload, "version": "invalid"}, headers=headers).status_code == 400
+    assert not calls
+    assert client.post(path, json=payload, headers=headers).status_code == 200
+    assert calls[-1] == ("scanmeet_set_ordinary_school_access", {
+        "p_npsn": npsn, "p_actor": ACTOR, "p_allow": True, "p_version": version,
+    })
+    status["result"] = "stale"
+    assert client.post(path, json=payload, headers=headers).status_code == 409
+    status["result"] = "ok"
+    off = client.post(path, json={**payload, "action": "off"}, headers=headers)
+    assert off.status_code == 202 and off.json["room_shutdown_unverified"]
+    assert calls[-1][1]["p_allow"] is False

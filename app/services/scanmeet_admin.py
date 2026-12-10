@@ -94,6 +94,8 @@ def dashboard(db, args, renderer, *, pilot_npsn="", public_event_pages=False):
             request_id = selected["id"]
     return renderer("super_admin/scanmeet_schools.html", npsn=npsn, school=school,
                     pilot_configured=bool(school and npsn and npsn == pilot_npsn),
+                    ordinary_rollout_configured=not pilot_npsn,
+                    ordinary_access=packages.class_access(license_row),
                     public_event_pages=public_event_pages,
                     license=license_row, rows=rows, pending=pending, q=q, page=page,
                     total=total, pages=max(1, (total + 19) // 20), summary=summary,

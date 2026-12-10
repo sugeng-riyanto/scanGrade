@@ -41,6 +41,27 @@
       </form>
     </div>
   </section>{% endif %}
+  {% if school and license.school_id and ordinary_rollout_configured %}
+  <section id="ordinary-access" class="card p-6 space-y-3" aria-labelledby="ordinary-access-title">
+    <h2 id="ordinary-access-title" x-text="t('Akses rapat biasa','Ordinary meeting access')">Ordinary meeting access</h2>
+    <p><strong>{{ school.npsn }}</strong> ? {% if ordinary_access %}ON{% else %}OFF{% endif %}</p>
+    <p x-text="t('Berlaku hanya untuk sekolah ini. Mematikan akses menolak peserta baru dan menjadwalkan penutupan ruang. Paket, tagihan, dan ujian tidak berubah.','Applies to this school only. Turning access off blocks new joins and queues room shutdown. Plans, billing, and exams do not change.')"></p>
+    <form method="post" class="space-y-3" action="{{ url_for('super_admin.scanmeet_ordinary_access') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="npsn" value="{{ school.npsn }}">
+      <input type="hidden" name="version" value="{{ license.updated_at or '' }}">
+      <label class="flex items-center min-h-[44px] gap-3"><input type="checkbox" name="confirm" value="yes" required>
+        <span x-text="t('Konfirmasi perubahan untuk sekolah ini','Confirm this change for this school')"></span>
+      </label>
+      {% if not ordinary_access and license.effective_status in ['active', 'trial'] %}
+      <button type="submit" name="action" value="on" class="btn btn-primary min-h-[44px]" x-text="t('Nyalakan akses','Turn access on')">Turn access on</button>
+      {% endif %}
+      {% if license.class_mode_enabled %}
+      <button type="submit" name="action" value="off" class="btn btn-secondary min-h-[44px]" x-text="t('Matikan akses','Turn access off')">Turn access off</button>
+      {% endif %}
+    </form>
+  </section>
+  {% endif %}
   {% if pilot_configured %}
   <section class="card p-6 space-y-3" aria-labelledby="ordinary-pilot-title">
     <h2 id="ordinary-pilot-title" x-text="t('Pilot rapat privat','Private meeting pilot')"></h2>

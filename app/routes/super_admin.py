@@ -2821,6 +2821,52 @@ def scanmeet_public_event_pages():
     return jsonify(saved=True), 200
 
 
+@super_bp.post("/scanmeet-schools/ordinary-access")
+@_sa_required
+@csrf_required
+def scanmeet_ordinary_access():
+    """Change ordinary access for an explicitly selected, licensed school."""
+    from app.services import scanmeet_packages as packages
+    from app.services.live_policy import setting
+
+    if setting(current_app.config, "SCANMEET_ORDINARY_PILOT_NPSN"):
+        return jsonify(error="The exclusive pilot is still configured."), 409
+    payload = request.get_json(silent=True) if request.is_json else request.form
+    if not hasattr(payload, "get"):
+        abort(400)
+    npsn, action, version = payload.get("npsn"), payload.get("action"), payload.get("version")
+    if (not isinstance(npsn, str) or not re.fullmatch(r"[0-9]{8}", npsn)
+            or action not in ("on", "off") or payload.get("confirm") != "yes"
+            or not isinstance(version, str) or not packages.parse_time(version)):
+        return jsonify(error="Confirm the selected school and reload before saving."), 400
+    try:
+        result = get_supabase().rpc("scanmeet_set_ordinary_school_access", {
+            "p_npsn": npsn, "p_actor": g.user_id, "p_allow": action == "on",
+            "p_version": version,
+        }).execute().data
+    except Exception:
+        current_app.logger.warning("ScanMeet ordinary school access update unavailable")
+        return jsonify(error="Access could not be confirmed. Reload to check."), 503
+    if result == "forbidden":
+        abort(403)
+    if result in ("no_unique_school", "no_license"):
+        return jsonify(error="School or license was not found."), 404
+    if result in ("stale", "ineligible", "room_busy"):
+        return jsonify(error={
+            "stale": "School access changed. Reload before trying again.",
+            "ineligible": "An active school license is required.",
+            "room_busy": "Wait for the existing room or pilot to end before enabling access.",
+        }[result]), 409
+    if result not in ("ok", "unchanged"):
+        return jsonify(error="Access could not be confirmed. Reload to check."), 503
+    if not request.is_json and request.accept_mimetypes.best != "application/json":
+        flash("School meeting access updated." if action == "on" else
+              "New joins are blocked. Active room shutdown has not yet been verified.", "success")
+        return redirect(url_for("super_admin.scanmeet_school_licenses", npsn=npsn) + "#ordinary-access", code=303)
+    return jsonify(ok=True, changed=result == "ok",
+                   room_shutdown_unverified=action == "off"), 202 if action == "off" else 200
+
+
 @super_bp.post("/scanmeet-schools/ordinary-pilot")
 @_sa_required
 @csrf_required
