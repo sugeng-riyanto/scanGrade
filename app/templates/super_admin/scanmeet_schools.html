@@ -41,6 +41,31 @@
       </form>
     </div>
   </section>
+  {% if general_configured %}
+  <section class="card p-6 space-y-3" aria-labelledby="ordinary-access-title">
+    <h2 id="ordinary-access-title" x-text="t('Akses rapat sekolah','School meeting access')"></h2>
+    {% if ordinary_active %}<p x-text="t('Akses rapat aktif','Meeting access active')"></p>{% else %}<p x-text="t('Akses rapat nonaktif','Meeting access inactive')"></p>{% endif %}
+    <p x-text="t('Hanya NPSN terpilih. Lisensi dan batas paket tetap berlaku.','Selected school only. License and package limits still apply.')"></p>
+    <form method="post" data-scanmeet-form class="space-y-3" action="{{ url_for('super_admin.scanmeet_ordinary_access') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="npsn" value="{{ school.npsn }}">
+      <label class="flex items-center gap-3 min-h-[44px]"><input type="checkbox" name="confirm" value="yes" required>
+        <span x-text="t('Saya mengonfirmasi perubahan khusus NPSN ini.','I confirm this change for this school only.')"></span>
+      </label>
+      <div class="flex flex-wrap items-end gap-3">
+        <label><span x-text="t('Keputusan akses','Access decision')"></span>
+          <select name="action" class="block min-h-[44px] rounded-xl border px-3" required>
+            <option value="">—</option>
+            <option value="grant" x-text="t('Aktifkan akses rapat','Enable meeting access')"></option>
+            <option value="revoke" x-text="t('Cabut akses rapat','Revoke meeting access')"></option>
+          </select>
+        </label>
+        <button class="btn btn-primary min-h-[44px]" type="submit" x-text="t('Simpan keputusan akses','Save access decision')"></button>
+      </div>
+      <p role="status" aria-live="polite" data-form-result></p>
+    </form>
+  </section>
+  {% endif %}
   {% if pilot_configured %}
   <section class="card p-6 space-y-3" aria-labelledby="ordinary-pilot-title">
     <h2 id="ordinary-pilot-title" x-text="t('Pilot rapat privat','Private meeting pilot')"></h2>
