@@ -1,10 +1,12 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
 
-from app.services.scanmeet_class_sfu import confirmed, dedicated_config
+from app.services import scanmeet_class_sfu
+from app.services.scanmeet_class_sfu import RoomProvider, confirmed, dedicated_config
 from app.services.scanmeet_class_worker import _run_one
 from tests.unit.scanmeet_package_fixtures import MemoryDB, Query
 
@@ -130,3 +132,23 @@ def test_successful_recheck_refreshes_health_without_reopening_room():
     provider.provision.assert_not_called()
     assert latest["media_health_at"] == NOW.isoformat()
     assert latest["media_ready_at"] == before["media_ready_at"]
+
+
+@pytest.mark.parametrize(("method", "args"), [
+    ("exists", (NAME,)), ("provision", (NAME, 8)), ("delete", (NAME,)),
+])
+def test_provider_bounds_each_operation_if_transport_does_not_time_out(monkeypatch, method, args):
+    finished = []
+
+    async def indefinitely_wait_for_provider(*_args):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            finished.append(True)
+
+    provider = RoomProvider(CONFIG)
+    monkeypatch.setattr(provider, "_" + method, indefinitely_wait_for_provider)
+    monkeypatch.setattr(scanmeet_class_sfu, "_MEDIA_OPERATION_TIMEOUT", 0.02)
+    with pytest.raises(TimeoutError):
+        getattr(provider, method)(*args)
+    assert finished == [True]

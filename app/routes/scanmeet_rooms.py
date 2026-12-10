@@ -14,7 +14,7 @@ from app.services import scanmeet_class_policy as policy
 from app.services import scanmeet_collaboration as collab
 from app.services import scanmeet_board as board
 from app.services import scanmeet_class_moderation as moderation
-from app.services.live_policy import participant_identity
+from app.services.live_policy import participant_identity, setting
 from app.utils.exam_window import parse_dt
 from app.services.scanmeet_class_media import issue_class_ticket, ready_for_admission
 from app.services.scanmeet_class_sfu import confirmed, dedicated_config
@@ -74,6 +74,9 @@ def _actor(db, user_id):
 
 def _enabled_school(db, school_id):
     if not school_id:
+        return False
+    scoped = packages.pilot_scope(db, setting(current_app.config, "SCANMEET_ORDINARY_PILOT_NPSN"))
+    if scoped is not None and scoped != school_id:
         return False
     row = _one(db.table("scanmeet_school_entitlements").select(
         "class_mode_enabled,enabled,status,valid_until,archived_at,class_pilot_until"
@@ -220,7 +223,12 @@ def create(db, actor):
     from app.routes.scanmeet_archives import enabled as archives_enabled
     if archives_enabled():
         payload["retention_managed"] = True
-    created = _rows(db.table("scanmeet_class_rooms").insert(payload))
+    try:
+        created = _rows(db.table("scanmeet_class_rooms").insert(payload))
+    except APIError as exc:
+        if exc.code == "23514" and exc.message == "scanmeet_pilot_schedule_closed":
+            abort(409)
+        raise
     if not created:
         abort(503)
     return redirect(url_for("scanmeet.rooms.detail", room_id=created[0]["id"]), code=303)
