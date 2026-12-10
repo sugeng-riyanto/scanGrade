@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ public_title }} | ScanMeet{% endblock %}
+{% block head_extra %}<meta name="robots" content="noindex,nofollow">{% endblock %}
+{% macro event_card() %}
+<section aria-labelledby="scanmeet-public-title" class="max-w-xl mx-auto p-4 sm:p-8">
+  <article class="card p-6 space-y-4">
+    <p class="font-bold text-primary-600">ScanMeet</p>
+    <h1 id="scanmeet-public-title" class="text-2xl font-extrabold text-surface-900 break-words">{{ public_title }}</h1>
+    <p class="text-surface-600">{{ scheduled_label }}</p>
+    <p class="text-surface-700" x-text="t('Halaman acara ini terbuka untuk umum. Untuk masuk rapat, masuk dengan akun yang mendapat undangan.','This event page is public. To join the meeting, sign in with the account that received the invitation.')">This event page is public. To join the meeting, sign in with the account that received the invitation.</p>
+    <a href="{{ join_path }}" class="btn btn-primary min-h-[44px]" x-text="t('Buka rapat','Open meeting')">Open meeting</a>
+  </article>
+</section>
+{% endmacro %}
+{% block content %}{{ event_card() }}{% endblock %}
+{% block content_noauth %}{{ event_card() }}{% endblock %}

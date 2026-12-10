@@ -4,6 +4,9 @@
 {% block head_extra %}<style>[data-package-code][hidden] { display: none; }</style>{% endblock %}
 {% block content %}
 <div class="space-y-6" data-scanmeet-management>
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p role="{{ 'status' if category == 'success' else 'alert' }}" class="card p-4 text-surface-800">{{ message }}</p>
+  {% endfor %}
   <header class="card p-6 md:p-8 flex flex-col md:flex-row gap-5 md:items-center md:justify-between">
     <div class="max-w-2xl space-y-3"><span class="inline-flex items-center gap-2 text-primary-600 text-sm font-extrabold"><i class="fas fa-video" aria-hidden="true"></i> ScanMeet</span><h1 class="text-2xl md:text-3xl font-extrabold text-surface-900" x-text="t('Pengawasan yang terkelola.','Supervision, under control.')"></h1><p class="text-surface-500" x-text="t('Atur paket, durasi sesi, dan akses sekolah dalam satu tempat. Aktivasi tetap berada di tangan Anda.','Manage packages, session duration, and school access in one place. You remain in control of activation.')"></p></div>
     <div class="flex flex-wrap gap-3 shrink-0"><a href="/scanmeet" class="btn btn-secondary min-h-[44px]"><i class="fas fa-tags" aria-hidden="true"></i><span x-text="t('Lihat penawaran','View offers')"></span></a><button type="button" class="btn btn-primary min-h-[44px]" data-open-dialog="scanmeet-find-school"><i class="fas fa-plus" aria-hidden="true"></i><span x-text="t('Kelola sekolah','Manage a school')"></span></button></div>
@@ -40,7 +43,28 @@
         <p class="text-sm text-surface-500" x-text="t('Satu ruang aktif per sekolah. Aktivasi mengganti paket sebelumnya; perpanjangan menambah masa berlaku paket yang sama. Premium tidak membatasi jumlah sesi selama masa berlaku.','One active room per school. Activation replaces the previous plan; extension adds validity to the same plan. Premium has no session-count limit during its validity.')"></p><label class="flex items-start gap-3 p-4 border border-surface-200 rounded-xl"><input type="checkbox" name="payment_verified" value="true" class="mt-1 w-5 h-5"><span class="text-sm text-surface-600" x-text="t('Saya telah memverifikasi pembayaran untuk paket berbayar. Trial tidak memerlukan pembayaran.','I have verified payment for a paid plan. No payment is required for a trial.')"></span></label><div class="flex flex-wrap gap-3 items-center"><button type="submit" class="btn btn-primary min-h-[48px]"><i class="fas fa-check" aria-hidden="true"></i><span x-text="t('Simpan keputusan','Save decision')"></span></button><span class="text-sm text-surface-500" x-text="t('Tidak ada penagihan otomatis','No automatic charges')"></span></div><p class="text-sm font-semibold" role="status" aria-live="polite" data-form-result></p>
       </form>
     </div>
+  </section>{% endif %}
+  {% if school and license.school_id and ordinary_rollout_configured %}
+  <section id="ordinary-access" class="card p-6 space-y-3" aria-labelledby="ordinary-access-title">
+    <h2 id="ordinary-access-title" x-text="t('Akses rapat biasa','Ordinary meeting access')">Ordinary meeting access</h2>
+    <p><strong>{{ school.npsn }}</strong> ? {% if ordinary_access %}ON{% else %}OFF{% endif %}</p>
+    <p x-text="t('Berlaku hanya untuk sekolah ini. Mematikan akses menolak peserta baru dan menjadwalkan penutupan ruang. Paket, tagihan, dan ujian tidak berubah.','Applies to this school only. Turning access off blocks new joins and queues room shutdown. Plans, billing, and exams do not change.')"></p>
+    <form method="post" class="space-y-3" action="{{ url_for('super_admin.scanmeet_ordinary_access') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="npsn" value="{{ school.npsn }}">
+      <input type="hidden" name="version" value="{{ license.updated_at or '' }}">
+      <label class="flex items-center min-h-[44px] gap-3"><input type="checkbox" name="confirm" value="yes" required>
+        <span x-text="t('Konfirmasi perubahan untuk sekolah ini','Confirm this change for this school')"></span>
+      </label>
+      {% if not ordinary_access and license.effective_status in ['active', 'trial'] %}
+      <button type="submit" name="action" value="on" class="btn btn-primary min-h-[44px]" x-text="t('Nyalakan akses','Turn access on')">Turn access on</button>
+      {% endif %}
+      {% if license.class_mode_enabled %}
+      <button type="submit" name="action" value="off" class="btn btn-secondary min-h-[44px]" x-text="t('Matikan akses','Turn access off')">Turn access off</button>
+      {% endif %}
+    </form>
   </section>
+  {% endif %}
   {% if pilot_configured %}
   <section class="card p-6 space-y-3" aria-labelledby="ordinary-pilot-title">
     <h2 id="ordinary-pilot-title" x-text="t('Pilot rapat privat','Private meeting pilot')"></h2>
@@ -65,6 +89,18 @@
     </form>
   </section>
   {% endif %}
+  {% if school and public_event_pages %}
+  <section class="card p-5 space-y-3">
+    <h2 x-text="t('Izin halaman acara publik','Public event page permission')">Public event page permission</h2>
+    <p x-text="t('Berlaku 14 hari untuk sekolah ini. Izin masuk ruang tidak berubah.','Valid for 14 days for this school. Room admission does not change.')"></p>
+    <form method="post" action="{{ url_for('super_admin.scanmeet_public_event_pages') }}" class="flex flex-wrap gap-3 items-center">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="npsn" value="{{ school.npsn }}">
+      <label><input type="checkbox" name="confirm" value="yes" required> <span x-text="t('Saya konfirmasi','I confirm')"></span></label>
+      <button name="action" value="grant" class="btn btn-primary min-h-[44px]" x-text="t('Izinkan','Allow')">Allow</button>
+      <button name="action" value="revoke" class="btn btn-secondary min-h-[44px]" x-text="t('Cabut dan tutup halaman','Revoke and close pages')">Revoke and close pages</button>
+    </form>
+  </section>
   {% endif %}
   <dialog id="scanmeet-find-school" class="rounded-2xl p-0 w-full max-w-lg bg-white text-surface-800 border border-surface-200 shadow-xl"><form method="get" class="p-6 space-y-5"><div class="flex items-center justify-between gap-3"><h2 class="text-xl font-extrabold" x-text="t('Kelola akses sekolah','Manage school access')"></h2><button type="button" data-close-dialog class="tap-44 rounded-lg" :aria-label="t('Tutup','Close')"><i class="fas fa-xmark" aria-hidden="true"></i></button></div><div><label for="npsn" class="block font-bold text-sm mb-2" x-text="t('NPSN sekolah','School identifier')"></label><input id="npsn" name="npsn" pattern="[0-9]{8}" minlength="8" maxlength="8" inputmode="numeric" autocomplete="off" required placeholder="69893227" class="w-full min-h-[48px] rounded-xl border border-surface-200 bg-white px-4"><p class="text-sm text-surface-500 mt-2" x-text="t('Gunakan delapan digit NPSN sekolah yang sudah terdaftar.','Use the eight-digit identifier of a registered school.')"></p></div><button type="submit" class="btn btn-primary min-h-[48px] w-full" x-text="t('Temukan sekolah','Find school')"></button></form></dialog>
 </div>

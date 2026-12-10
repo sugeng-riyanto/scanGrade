@@ -143,8 +143,16 @@ def commit_readers_state() -> dict:
     return {field: reading.get(field) for field in COMMIT_READERS_FIELDS}
 
 
-def create_app(env=None):
-    app = Flask(__name__)
+def _configure_backends(app, cfg):
+    supabase: Client = create_client(cfg.SUPABASE_URL, cfg.SUPABASE_SERVICE_KEY)
+    # Wrapped, so a keep-alive connection the server has already closed is retried
+    # instead of reaching a view as `Server disconnected` — see app/utils/supabase_retry.py.
+    app.extensions["supabase"] = RetryingClient(supabase)
+    app.extensions["supabase_auth"] = create_client(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY)
+
+
+def create_app(env=None, *, worker_only=False):
+    app = Flask(__name__, static_folder=None if worker_only else "static")
     cfg = get_config(env)
     app.config.from_object(cfg)
     cfg.validate()
@@ -239,6 +247,12 @@ def create_app(env=None):
     from app.utils.logger import setup_logging
     setup_logging(app)
 
+    if worker_only:
+        # The reconciler needs the same validated config and database client,
+        # not HTTP routes, browser middleware or the web app's schedulers.
+        _configure_backends(app, cfg)
+        return app
+
     # Sentry initialization
     if cfg.SENTRY_DSN:
         try:
@@ -318,11 +332,7 @@ def create_app(env=None):
         supports_credentials=True,
     )
 
-    supabase: Client = create_client(cfg.SUPABASE_URL, cfg.SUPABASE_SERVICE_KEY)
-    # Wrapped, so a keep-alive connection the server has already closed is retried
-    # instead of reaching a view as `Server disconnected` — see app/utils/supabase_retry.py.
-    app.extensions["supabase"] = RetryingClient(supabase)
-    app.extensions["supabase_auth"] = create_client(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY)
+    _configure_backends(app, cfg)
 
     _register_blueprints(app)
     _register_legacy_admin_urls(app)
