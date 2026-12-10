@@ -4,6 +4,9 @@
 {% block head_extra %}<style>[data-package-code][hidden] { display: none; }</style>{% endblock %}
 {% block content %}
 <div class="space-y-6" data-scanmeet-management>
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p role="{{ 'status' if category == 'success' else 'alert' }}" class="card p-4 text-surface-800">{{ message }}</p>
+  {% endfor %}
   <header class="card p-6 md:p-8 flex flex-col md:flex-row gap-5 md:items-center md:justify-between">
     <div class="max-w-2xl space-y-3"><span class="inline-flex items-center gap-2 text-primary-600 text-sm font-extrabold"><i class="fas fa-video" aria-hidden="true"></i> ScanMeet</span><h1 class="text-2xl md:text-3xl font-extrabold text-surface-900" x-text="t('Pengawasan yang terkelola.','Supervision, under control.')"></h1><p class="text-surface-500" x-text="t('Atur paket, durasi sesi, dan akses sekolah dalam satu tempat. Aktivasi tetap berada di tangan Anda.','Manage packages, session duration, and school access in one place. You remain in control of activation.')"></p></div>
     <div class="flex flex-wrap gap-3 shrink-0"><a href="/scanmeet" class="btn btn-secondary min-h-[44px]"><i class="fas fa-tags" aria-hidden="true"></i><span x-text="t('Lihat penawaran','View offers')"></span></a><button type="button" class="btn btn-primary min-h-[44px]" data-open-dialog="scanmeet-find-school"><i class="fas fa-plus" aria-hidden="true"></i><span x-text="t('Kelola sekolah','Manage a school')"></span></button></div>
