@@ -1009,35 +1009,41 @@
                         {# Per-pupil roster. Everyone in the chosen classes sits the
                            paper by default; a teacher unchecks only the exceptions.
                            The list is loaded on demand so the form stays small. #}
-                        <div x-data="examRoster('{{ exam.id if exam else '' }}')" x-init="init()" class="mt-4">
+                        <div id="exam-participants" x-data="examRoster('{{ exam.id if exam else '' }}', {{ (true if roster_locked or sitting_started else false)|tojson|forceescape }})" x-init="init()" class="mt-4">
                             <div class="flex items-center justify-between gap-2 mb-1">
-                                <label class="block text-sm font-extrabold text-slate-700" x-text="t('Murid yang ikut (opsional)','Students taking it (optional)')"></label>
+                                <label class="block text-sm font-extrabold text-slate-700" x-text="t('Peserta ujian','Exam participants')"></label>
                                 <span class="text-xs font-bold text-slate-500" x-show="total > 0"
                                       x-text="selected + ' / ' + total + ' ' + t('murid dipilih','students selected')"></span>
                             </div>
-                            <p class="text-xs text-slate-400 mb-2" x-text="t('Semua murid di kelas terpilih otomatis ikut. Hapus centang hanya untuk murid yang izin atau absen.','Every student in the chosen classes is included. Uncheck only those with permission or absent.')"></p>
-                            <input type="hidden" name="target_present" value="1">
+                            <p class="text-xs text-slate-400 mb-2" x-text="t('Centang murid yang ikut ujian ini. Ujian baru mengikuti pilihan peserta mapel sebagai awal; pilihan ini hanya berlaku untuk ujian ini.','Tick the pupils taking this exam. New exams start with subject participation; changes here only affect this exam.')"></p>
+                            <p x-show="locked" class="text-xs" x-text="t('Peserta dikunci karena waktu ujian sudah mulai.','Participants are locked because the exam has started.')"></p>
+                            <input type="hidden" name="target_present" value="1" :disabled="locked">
                             {# Only a roster that actually rendered may be read: without
                                this, an empty selection would look like "everyone
                                unchecked" and exclude the whole class. #}
-                            <input type="hidden" name="target_loaded" :value="classes.length > 0 ? '1' : ''">
-                            <p x-show="classes.length === 0" class="text-xs text-slate-400 italic" x-text="t('Pilih kelas dulu untuk melihat daftar murid.','Choose a class first to see its students.')"></p>
+                            <input type="hidden" name="target_loaded" :value="ready ? '1' : ''">
+                            <input type="hidden" name="target_roster_students" :value="ready ? rosterStudents() : ''">
+                            <p x-show="loading" role="status" class="text-xs" x-text="t('Memuat peserta…','Loading participants…')"></p>
+                            <p x-show="failed" role="status" class="text-xs text-red-700" x-text="t('Daftar peserta gagal dimuat. Muat ulang sebelum menyimpan pilihan.','Could not load participants. Reload before saving your selection.')"></p>
+                            <button type="button" x-show="failed" @click="load()" class="text-sm underline" x-text="t('Muat ulang','Reload')"></button>
+                            <p x-show="!loading && !failed && classes.length === 0" class="text-xs text-slate-400 italic" x-text="t('Pilih kelas dulu untuk melihat daftar murid.','Choose a class first to see its students.')"></p>
                             <div class="space-y-2">
                                 <template x-for="cls in classes" :key="cls.class_id">
                                     <details {% if not exam %}open{% endif %} class="rounded-xl border border-slate-200 bg-white"  {% if exam %}:open="classes.length === 1"{% endif %}>
                                         <summary class="cursor-pointer px-3 py-2 text-sm font-bold text-slate-700 flex items-center justify-between gap-2">
                                             <span x-text="cls.class_name + ' — ' + countIn(cls) + '/' + cls.students.length"></span>
-                                            <button type="button" class="text-xs text-primary-600 hover:underline shrink-0" @click.prevent="toggleClass(cls)" x-text="t('Pilih semua / kosongkan','Select all / clear')"></button>
+                                            <button type="button" class="text-xs text-primary-600 hover:underline shrink-0" :disabled="locked" @click.prevent="toggleClass(cls)" x-text="t('Pilih semua / kosongkan','Select all / clear')"></button>
                                         </summary>
                                         <div class="px-3 pb-3 space-y-0.5">
                                             <template x-for="s in cls.students" :key="s.student_id">
                                                 <div class="flex items-center gap-2 py-1">
                                                     <input type="checkbox" name="target_students" :value="s.student_id"
                                                            class="w-5 h-5 text-primary-600 border-slate-300 rounded focus:ring-primary-500"
-                                                           :checked="s.included" @change="s.included = $event.target.checked; recount()">
+                                                           :disabled="locked" x-model="s.included" @change="changeStudent(s, $event.target.checked)" :aria-label="s.full_name">
                                                     <span class="text-sm text-slate-700 flex-1 min-w-0 truncate" x-text="s.full_name"></span>
                                                     <span x-show="s.submitted" class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded shrink-0" x-text="t('sudah mengerjakan','submitted')"></span>
-                                                    <input type="text" x-show="!s.included" x-cloak x-model="s.reason"
+                                                    <input type="text" :readonly="locked" x-show="!s.included" x-cloak x-model="s.reason"
+                                                           @input="changeReason(s, $event.target.value)"
                                                            :name="'target_reason_' + s.student_id"
                                                            class="w-28 sm:w-40 px-2 py-1 text-xs border border-slate-200 rounded-lg focus:ring-primary-500"
                                                            :placeholder="t('izin / sakit','reason')">
@@ -3647,43 +3653,67 @@ function questionManager() {
 
 // The Target Classes roster: who, out of the chosen classes, actually sits the
 // paper. Everyone is included by default; the teacher unchecks the exceptions.
-function examRoster(examId) {
+function examRoster(examId, locked = false) {
     return {
-        examId: examId || '',
-        classes: [],
-        selected: 0,
-        total: 0,
+        examId: examId || '', locked,
+        classes: [], selected: 0, total: 0, loading: false, ready: false, failed: false,
+        revision: 0, changes: {}, subject: '',
         async load() {
-            const ids = Array.from(document.querySelectorAll('input[name="class_ids"]:checked')).map(c => c.value);
-            if (!ids.length) { this.classes = []; this.recount(); return; }
-            const params = new URLSearchParams();
+            const form = this.$el.closest('form');
+            const subject = form.querySelector('input[name="subject_id"]:checked')?.value || '';
+            const ids = Array.from(form.querySelectorAll('input[name="class_ids"]:checked')).map(c => c.value);
+            const revision = ++this.revision;
+            if (subject !== this.subject) { this.changes = {}; this.subject = subject; }
+            this.classes = []; this.recount();
+            this.ready = false; this.failed = false; this.loading = false;
+            if (!subject || !ids.length) return;
+            this.loading = true;
+            const params = new URLSearchParams({subject_id: subject});
             ids.forEach(id => params.append('class_id', id));
             if (this.examId) params.append('exam_id', this.examId);
             try {
-                const r = await fetch('/teacher/api/exam-roster?' + params.toString(), {headers: {'Accept': 'application/json'}});
-                if (!r.ok) { this.classes = []; this.recount(); return; }
-                const data = await r.json();
-                this.classes = (data.classes || []).map(c => ({
-                    class_id: c.class_id, class_name: c.class_name,
-                    students: (c.students || []).map(s => ({...s})),
+                const response = await fetch('/teacher/api/exam-roster?' + params, {headers: {'Accept': 'application/json'}});
+                const data = await response.json();
+                if (revision !== this.revision) return;
+                if (!response.ok || !Array.isArray(data.classes)) throw new Error();
+                this.classes = data.classes.map(c => ({
+                    ...c, students: c.students.map(s => ({...s, ...this.changes[s.student_id]})),
                 }));
                 this.recount();
-            } catch (e) { this.classes = []; this.recount(); }
+                this.ready = true;
+            } catch {
+                if (revision === this.revision) this.failed = true;
+            } finally {
+                if (revision === this.revision) this.loading = false;
+            }
+        },
+        rosterStudents() {
+            return this.classes.flatMap(c => c.students.map(s => s.student_id)).join(',');
         },
         recount() {
             this.total = this.classes.reduce((n, c) => n + c.students.length, 0);
             this.selected = this.classes.reduce((n, c) => n + c.students.filter(s => s.included).length, 0);
         },
         countIn(cls) { return cls.students.filter(s => s.included).length; },
-        toggleClass(cls) {
-            const all = cls.students.every(s => s.included);
-            cls.students.forEach(s => { s.included = !all; });
+        changeStudent(student, included) {
+            this.classes.forEach(c => c.students.forEach(s => { if (s.student_id === student.student_id) s.included = included; }));
+            this.changes[student.student_id] = {...this.changes[student.student_id], included};
             this.recount();
         },
+        changeReason(student, reason) {
+            this.changes[student.student_id] = {...this.changes[student.student_id], reason};
+        },
+        toggleClass(cls) {
+            const included = !cls.students.every(s => s.included);
+            cls.students.forEach(s => this.changeStudent(s, included));
+        },
         init() {
-            document.querySelectorAll('input[name="class_ids"]').forEach(cb =>
-                cb.addEventListener('change', () => this.load()));
-            if (document.querySelectorAll('input[name="class_ids"]:checked').length) this.load();
+            this.$el.closest('form').addEventListener('change', event => {
+                if (event.target.name === 'class_ids' || event.target.name === 'subject_id') {
+                    this.$nextTick(() => this.load());
+                }
+            });
+            this.load();
         },
     };
 }
@@ -3864,6 +3894,7 @@ function deleteExam(id) {
                 window.location.assign(data.redirect);
                 return;
             }
+            if (data.exam_id && idField) idField.value = data.exam_id;
             var field = data.field ? form.elements.namedItem(data.field) : null;
             showWarning(data.error || sgT('Ujian belum bisa dipublikasikan. Coba lagi.',
                 'Could not publish the exam. Try again.'), field?.getClientRects ? field : field?.[0]);

@@ -308,23 +308,67 @@ def _owned_draft(supabase, draft_id, school_id, user_id):
     return row
 
 
-def _sync_exam_targets(supabase, exam_id, class_ids, form):
-    """Write the per-pupil roster choices for a paper just created or edited.
+_TARGET_SAVE_FAILED = "Pilihan peserta belum tersimpan. Muat ulang daftar dan coba lagi."
 
-    Never raises: the exam row is already saved, and a failure to write the
-    *exceptions* must not turn a saved paper into a 500. A form with no target
-    section (an API caller, an older client) is left untouched.
-    """
+
+def _sync_exam_targets(supabase, exam_id, class_ids, form, *, year_id=None):
+    """Save explicit participant choices and acknowledge only a confirmed write."""
+    if not form.get("target_present"):
+        return {}
+    if form.get("target_roster_students") is not None and class_ids and not form.get("target_loaded"):
+        return {"error": "Daftar peserta belum dimuat. Muat ulang sebelum menyimpan."}
     try:
         sid = g.get("user_school_id")
-        year = ta_service.active_school_year(supabase, sid)
         return exam_targets.sync_from_form(
-            supabase, exam_id, sid, class_ids, form,
-            set_by=g.user_id, year_id=(year or {}).get("id"))
+            supabase, exam_id, sid, class_ids, form, set_by=g.user_id, year_id=year_id)
+    except ValueError as exc:
+        if str(exc) == "roster_changed":
+            return {"error": "Daftar kelas berubah. Muat ulang sebelum menyimpan peserta."}
+        if str(exc) == "no_participants":
+            return {"error": "Pilih minimal satu peserta sebelum memublikasikan."}
+        current_app.logger.warning("could not parse exam targets for %s", exam_id, exc_info=True)
+        return {"error": _TARGET_SAVE_FAILED}
     except Exception:
-        current_app.logger.warning("could not sync exam targets for %s", exam_id,
-                                   exc_info=True)
-        return {"skipped": True}
+        current_app.logger.warning("could not sync exam targets for %s", exam_id, exc_info=True)
+        return {"error": _TARGET_SAVE_FAILED}
+
+
+def _preserve_published_classes(old_classes, data, form, *, autosave):
+    """Only an explicit save may change the class audience of a published exam."""
+    if autosave or ("class_ids" not in form and not form.get("target_present")):
+        data["class_ids"] = old_classes
+    return set(old_classes) != set(map(str, data["class_ids"]))
+
+
+def _sync_before_class_change(db, exam_id, class_ids, form, *, year_id):
+    """Confirm the participant selection before publishing a new class audience."""
+    if (not form.get("target_present") or not form.get("target_loaded")
+            or form.get("target_roster_students") is None):
+        return {"error": "Muat daftar peserta sebelum menyimpan perubahan kelas."}
+    # This exam is already public. Validate a nonempty selection just as on publish.
+    validated = form.copy()
+    validated["action"] = "publish"
+    result = _sync_exam_targets(db, exam_id, class_ids, validated, year_id=year_id)
+    if result.get("skipped"):
+        return {"error": _TARGET_SAVE_FAILED}
+    return result
+
+
+def _target_save_refused(exam_id, message):
+    if _wants_json():
+        return jsonify(ok=False, exam_id=exam_id, error=message), 409
+    flash(message, "error")
+    return redirect(url_for("teacher.exam_detail", exam_id=exam_id) + "#exam-participants")
+
+
+def _activate_after_participants(db, exam_id, school_id, publication):
+    try:
+        result = (db.table("exams").update(publication).eq("id", exam_id)
+                  .eq("school_id", school_id).eq("status", "draft").execute())
+        return bool(result.data)
+    except Exception:
+        current_app.logger.exception("could not publish exam after participant save")
+        return False
 
 
 def _question_media_from_form(i):
@@ -1711,8 +1755,11 @@ def exam_form():
         data["total_points"] = points
     # Keep the new paper private until its credentials and matching Config Key exist.
     setup_seb = not draft_row and request.form.get("require_seb") == "true"
-    if setup_seb:
-        publish_state = {"status": data["status"], "is_published": data["is_published"]}
+    pending_publication = ({"status": data["status"], "is_published": data["is_published"]}
+                           if request.form.get("target_present") and data["is_published"] else None)
+    if setup_seb or pending_publication:
+        publish_state = ({"status": "draft", "is_published": False} if pending_publication
+                         else {"status": data["status"], "is_published": data["is_published"]})
         data.update(status="draft", is_published=False)
     try:
         if draft_row:
@@ -1775,7 +1822,12 @@ def exam_form():
         _invalidate_teacher_dashboard(teacher_id)
     if autosave:
         return jsonify({"ok": True, "exam_id": exam_id})
-    _sync_exam_targets(supabase, exam_id, class_ids, request.form)
+    targets = _sync_exam_targets(supabase, exam_id, class_ids, request.form, year_id=active_year_id)
+    if targets.get("error"):
+        return _target_save_refused(exam_id, targets["error"])
+    if pending_publication and not _activate_after_participants(
+            supabase, exam_id, school_id, pending_publication):
+        return _target_save_refused(exam_id, "Peserta tersimpan, tetapi ujian masih draf. Coba publikasikan lagi.")
     # The paper is now filed under a component; if the subject does not weight it,
     # say so while the teacher is still looking at the choice. Silent in the
     # non-gap cases (uncategorised, no policy) — see `_flash_weight_gap`.
@@ -1830,13 +1882,27 @@ def exam_roster():
     if not sid or not class_ids:
         return jsonify(empty)
 
+    from app.services import subject_participation
+    exam = None
+    if exam_id:
+        exam, refusal = _guard_exam(supabase, exam_id, columns="id,teacher_id,school_id,school_year_id,target_mode")
+        if refusal is not None:
+            return refusal
+    subject_id = request.args.get("subject_id") or ""
     year = ta_service.active_school_year(supabase, sid)
+    year_id = (exam or {}).get("school_year_id") or (year or {}).get("id")
     # A scoped teacher may only draw a roster from their own assigned classes —
     # the same line the write side enforces, since a page is not a guard.
     if assignments_service.is_scoped_role(g.get("user_role")):
-        allowed = ta_service.assigned_class_ids(
-            supabase, sid, g.user_id, (year or {}).get("name"))
-        if not {str(c) for c in class_ids} <= {str(c) for c in allowed}:
+        if subject_id:
+            unassigned = assignments_service.unassigned_class_ids(
+                supabase, g.user_id, sid, subject_id, class_ids, year_name=(year or {}).get("name"))
+        else:
+            # Older screens sent only a class. Retain the same-school assigned
+            # class check for them; only a subject/class pair can load defaults.
+            allowed = ta_service.assigned_class_ids(supabase, sid, g.user_id, (year or {}).get("name"))
+            unassigned = set(class_ids) - {str(cid) for cid in allowed}
+        if unassigned:
             return jsonify({"error": "Anda tidak ditugaskan untuk kelas terpilih"}), 403
 
     names = {}
@@ -1847,9 +1913,16 @@ def exam_roster():
     except Exception:
         current_app.logger.warning("roster: class names read failed", exc_info=True)
 
-    roster = exam_targets.roster_for_classes(
-        supabase, sid, class_ids, (year or {}).get("id"))
-    targets = exam_targets.targets_for_exam(supabase, exam_id) if exam_id else {}
+    if not set(class_ids) <= set(names):
+        return jsonify(error="Kelas tidak tersedia di sekolah ini."), 403
+    roster = exam_targets.roster_for_classes(supabase, sid, class_ids, year_id)
+    try:
+        targets = exam_targets.targets_for_exam(supabase, exam_id, strict=True)
+        excluded = (subject_participation.excluded_pairs(supabase, sid, year_id, subject_id, class_ids)
+                    if not exam_id and subject_id else set())
+    except Exception:
+        current_app.logger.exception("exam participant checklist unavailable")
+        return jsonify(error="Daftar peserta belum tersedia. Coba lagi."), 503
     submitted = exam_targets.submission_statuses(supabase, exam_id) if exam_id else {}
 
     grouped: dict = {}
@@ -1859,8 +1932,10 @@ def exam_roster():
         if not cid or not stu:
             continue
         target = targets.get(stu) or {}
-        # No row yet means "everyone" — the default the teacher then unchecks.
-        included = target.get("status") != exam_targets.EXCLUDED
+        if (exam or {}).get("target_mode") == "students":
+            included = target.get("status") == exam_targets.INCLUDED
+        else:
+            included = target.get("status") != exam_targets.EXCLUDED and (cid, stu) not in excluded
         grouped.setdefault(cid, []).append({
             "student_id": stu,
             "full_name": entry.get("full_name") or "-",
@@ -1946,6 +2021,9 @@ def exam_detail(exam_id):
                                classes_by_subject=classes_by_subject,
                                school_admin=g.get("user_role") == "admin_sekolah",
                                sitting_started=exam_management.has_sittings(supabase, exam_id),
+                               roster_locked=bool(exam_row.get("is_published") and
+                                   (not exam_window.parse_dt(exam_row.get("start_at")) or
+                                    exam_window.parse_dt(exam_row.get("start_at")) <= datetime.now(timezone.utc))),
                                saved_targets=saved_targets,
                                component_gap=component_gap,
                                recorded_violations=recorded_violation_count,
@@ -2192,6 +2270,21 @@ def exam_detail(exam_id):
         "grade_component_type_id": grade_component_id,
         "school_year_id": exam_row.get("school_year_id") or active_year_id,
     }
+    roster_locked = False
+    changed_classes = False
+    if exam_row.get("is_published"):
+        beginning = exam_window.parse_dt(exam_row.get("start_at"))
+        changed_classes = _preserve_published_classes(
+            exam_class_ids(exam_row), data, request.form, autosave=autosave)
+        if changed_classes or (not autosave and request.form.get("target_present")):
+            roster_locked = (beginning is None or beginning <= datetime.now(timezone.utc)
+                             or exam_management.has_sittings(supabase, exam_id))
+        if roster_locked and changed_classes:
+            return _exam_save_refused(autosave, "Kelas peserta tidak dapat diubah setelah ujian dimulai.")
+    pending_publication = (publication if request.form.get("target_present")
+                           and publication["is_published"] and not exam_row.get("is_published") else None)
+    if pending_publication:
+        data.update(status="draft", is_published=False)
     if points_changed:
         data["total_points"] = points
     if filing_school_id:
@@ -2210,9 +2303,20 @@ def exam_detail(exam_id):
         if not key:
             return _exam_save_refused(autosave, "seb_issue_failed")
         data["seb_config_key"] = key
+    if changed_classes:
+        # Access checks the exam's current class list before its per-pupil rows.
+        # Prepare the latter first: a failed participant save must not grant
+        # a newly selected class the old class-mode default.
+        targets = _sync_before_class_change(
+            supabase, exam_id, data["class_ids"], request.form,
+            year_id=exam_row.get("school_year_id") or active_year_id)
+        if targets.get("error"):
+            return _target_save_refused(exam_id, targets["error"])
     try:
         supabase.table("exams").update(data, returning="minimal").eq("id", exam_id).execute()
     except Exception:
+        if changed_classes:
+            return _target_save_refused(exam_id, "Perubahan kelas tidak tersimpan. Muat ulang dan coba lagi.")
         if "seb_config_key" in data:
             return _exam_save_refused(autosave, "seb_issue_failed")
         if points_changed or start_changed:
@@ -2242,7 +2346,14 @@ def exam_detail(exam_id):
                             "error": "Kunci tersimpan. Sebagian nilai belum diperbarui. Gunakan Hitung Ulang Nilai."}), 409
     if autosave:
         return jsonify({"ok": True, "exam_id": exam_id})
-    _sync_exam_targets(supabase, exam_id, class_ids, request.form)
+    if not roster_locked and not changed_classes:
+        targets = _sync_exam_targets(supabase, exam_id, data["class_ids"], request.form,
+                                     year_id=exam_row.get("school_year_id") or active_year_id)
+        if targets.get("error"):
+            return _target_save_refused(exam_id, targets["error"])
+    if pending_publication and not _activate_after_participants(
+            supabase, exam_id, g.get("user_school_id"), pending_publication):
+        return _target_save_refused(exam_id, "Peserta tersimpan, tetapi ujian masih draf. Coba publikasikan lagi.")
     # Same warning as the create door — a save that leaves the paper outside its
     # subject's weights is not silent, whichever door wrote it.
     _flash_weight_gap(grade_weighting.paper_weight_gap(
