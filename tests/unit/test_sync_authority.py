@@ -207,6 +207,24 @@ def sync(supa, monkeypatch, app, *, clock=None, light=True, payload=None):
     return resp.get_json(), status
 
 
+@pytest.mark.parametrize("role", ["guru", "admin_sekolah", "super_admin", "invigilator", None])
+def test_student_draft_is_not_a_staff_write_path(app, monkeypatch, role):
+    from flask import g
+
+    def unexpected_lock(*args, **kwargs):
+        pytest.fail("A staff session must not reach the student draft writer")
+
+    monkeypatch.setattr(api_module, "_redis_lock", unexpected_lock)
+    with app.test_request_context(
+        "/api/student/sync-draft", method="POST",
+        json={"exam_id": "fixture", "answers": {"0": "A"}},
+    ):
+        g.user_id, g.user_role = "fixture-staff", role
+        response, status = api_module.student_sync_draft.__wrapped__()
+    assert status == 403
+    assert response.get_json()["saved"] is False
+
+
 # ── 1. the deadline is the server's, and past it the write is refused ────────
 
 class TestTheDeadlineIsTheServers:

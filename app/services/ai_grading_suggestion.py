@@ -54,6 +54,7 @@ _STATUS_MESSAGES = {
     "no_key": "Belum ada API key AI yang aktif. Atur di Pengaturan AI.",
     "not_essay": "Soal ini bukan soal esai, jadi tidak dikoreksi AI.",
     "no_answer": "Tidak ada jawaban teks untuk soal ini.",
+    "handwriting": "Jawaban memuat tulisan tangan. Periksa gambar di halaman koreksi; AI teks tidak melihatnya.",
     "timeout": "Layanan AI tidak menjawab tepat waktu. Coba lagi sebentar lagi.",
     "rate": "Kuota API AI sedang penuh. Tunggu beberapa saat atau gunakan key lain.",
     "auth": "Kunci API AI ditolak. Periksa kembali key di Pengaturan AI.",
@@ -91,6 +92,11 @@ def _mapping(value):
             return {}
         return parsed if isinstance(parsed, dict) else {}
     return {}
+
+
+def requires_visual_review(entry) -> bool:
+    """The text-only provider cannot see a handwriting attachment."""
+    return bool(isinstance(entry, dict) and entry.get("ink_inserts"))
 
 
 def answer_text_of(entry) -> str:
@@ -405,7 +411,10 @@ def run_suggestion(supabase, suggestion_id) -> dict:
         supabase.table(TABLE).update({"poin_maks": maximum}).eq("id", suggestion_id).execute()
 
         answers = _mapping(submission.get("answers"))
-        text = answer_text_of(answers.get(str(question_index)))
+        entry = answers.get(str(question_index))
+        if requires_visual_review(entry):
+            return _fail(supabase, suggestion_id, _STATUS_MESSAGES["handwriting"], code="handwriting")
+        text = answer_text_of(entry)
         if not text.strip():
             return _fail(supabase, suggestion_id, _STATUS_MESSAGES["no_answer"],
                          code="no_answer")

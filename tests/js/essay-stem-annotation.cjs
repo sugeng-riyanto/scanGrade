@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {JSDOM} = require('jsdom');
 const template = fs.readFileSync('app/templates/student/take_exam.html', 'utf8');
 const source = template.slice(template.indexOf('        stemDraftText(i, draft) {'), template.indexOf('        insertSymbol(i, text) {'));
-const dom = new JSDOM('<main><div id="official-question">Original question</div></main>');
+const dom = new JSDOM('<main><div id="official-question">Original question</div><div id="answer" contenteditable="true">Awal</div></main>', {runScripts:'outside-only'});
 const document = dom.window.document;
 const window = dom.window;
 const methods = eval('({' + source + '})');
@@ -32,19 +32,25 @@ try {
         html:'E=mc²<br>ΔH &lt; 0<br>&lt;img src=x onerror=alert(1)&gt;'
     }]);
     assert.equal(document.getElementById('official-question').textContent, originalQuestion.text);
-    const editor = {getClientRects: () => [1]};
-    window.SGEssayEditor = {};
-    ctx.essayTarget = () => ({el:editor});
-    const entered = [];
-    ctx.runEssayCommand = (question, fn) => {
-        assert.equal(question,0);
-        return fn(editor, {
-            insertText: (el,line) => { assert.equal(el,editor); entered.push(line); return true; },
-            lineBreak: el => { assert.equal(el,editor); entered.push('BR'); return true; },
-        });
+    const editor = document.getElementById('answer');
+    editor.getClientRects = () => [1]; // JSDOM has no layout.
+    window.eval(fs.readFileSync('app/static/js/essay-ink.js', 'utf8'));
+    let remembered = false;
+    window.SGEssayEditor = {remember: el => { assert.equal(el,editor); remembered = true; }};
+    ctx.essayTarget = () => ({el:editor,pIdx:0});
+    ctx.onParagraphInput = (q,p,el) => {
+        assert.deepEqual([q,p,el],[0,0,editor]);
+        saved += 1;
     };
-    assert.equal(ctx.insertStemDraft(0, 'E=mc²\n\nΔH < 0'), true);
-    assert.deepEqual(entered, ['E=mc²','BR','BR','ΔH < 0']);
+    const caret = document.createRange();
+    caret.selectNodeContents(editor);
+    caret.collapse(false);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(caret);
+    assert.equal(ctx.insertStemDraft(0, 'E=mc²\n\nΔH < 0', true), true);
+    assert.equal(editor.innerHTML, 'Awal<br>E=mc²<br><br>ΔH &lt; 0');
+    assert.equal(remembered, true);
+    assert.equal(saved, 2);
     ctx.essayMode[0] = 'canvas';
     assert.equal(ctx.insertStemDraft(0, 'cannot be implicitly saved on the overlay'), false);
     ctx.submitted = true;

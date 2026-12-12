@@ -10,3 +10,12 @@
 .sg-graph-resize { right: 0; bottom: 0; width: 44px; height: 44px; border: 2px solid #0961c5; border-radius: 10px;
                    background: #fff; color: #173e68; font-size: 20px; cursor: nwse-resize; }
 .sg-graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+
+/* These corner controls are rendered only in the teacher's unsaved preview.
+   Keep the inside clear for dragging even when a graph is very small. */
+.sg-preview-graph-hint { margin: 4px 0; font-size: .82rem; color: var(--text); }
+.sg-preview-graph-resize { width: min(44px, 42%); height: min(44px, 42%);
+                           min-inline-size: 0; min-block-size: 0; padding: 0; line-height: 1; }
+.sg-preview-graph-resize[data-corner="nw"], .sg-preview-graph-resize[data-corner="ne"] { top: 0; bottom: auto; }
+.sg-preview-graph-resize[data-corner="nw"], .sg-preview-graph-resize[data-corner="sw"] { left: 0; right: auto; }
+.sg-preview-graph-resize[data-corner="ne"], .sg-preview-graph-resize[data-corner="sw"] { cursor: nesw-resize; }

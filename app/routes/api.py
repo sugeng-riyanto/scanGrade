@@ -1152,7 +1152,7 @@ def _get_exam_cached(exam_id, supabase):
         flask_g._exam_cache[exam_id] = supabase.table("exams").select(
             "id,duration_minutes,total_questions,answer_key,question_types,"
             "question_weights,question_scoring,max_attempts,publish_mode,is_published,status,"
-            "start_at,end_at,auto_submit_on_window_end"
+            "start_at,end_at,auto_submit_on_window_end,allow_graphing,allow_original_ink"
         ).eq("id", exam_id).single().execute().data
     return flask_g._exam_cache[exam_id]
 
@@ -1162,6 +1162,9 @@ def _get_exam_cached(exam_id, supabase):
 @open_year_required("exam_id")
 def student_sync_draft():
     """Sync student draft — lightweight MCQ/text every 20s, canvas every 60s."""
+    # Staff use teacher-owned editing and preview routes, never pupil sittings.
+    if g.get("user_role") != "murid":
+        return jsonify({"saved": False, "denied": True, "error": "student_role_required"}), 403
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"saved": False, "error": "invalid_draft"}), 400
@@ -1177,25 +1180,24 @@ def student_sync_draft():
     # path and the page routes cannot drift apart again — and it DENIES on error.
     # The previous version wrapped the whole check in `except Exception: pass`,
     # so a failed lookup let the write through, which is the opposite of a check.
-    if g.get("user_role") == "murid":
-        from app.utils.auth import get_supabase as _gs
-        _sb = _gs()
-        # The two SEB columns ride along on a read this path already makes, so the
-        # observation below costs no round trip — and it happens *before* any
-        # decision on this request, which is what makes it evidence about the save
-        # rather than about a save that happened to be allowed anyway.
-        _exam_check = row_or_none(
-            _sb.table("exams").select("school_id, class_ids, target_mode, is_published, status,"
-                                      " require_seb, seb_config_key")
-            .eq("id", exam_id).maybe_single().execute()
-        )
-        seb_service.observe_save_key(
-            _exam_check or {}, exam_id, request.url,
-            request.headers.get(seb_config_key.CONFIG_KEY_HEADER), "sync-draft")
-        allowed, _why = exam_sitting_allowed(_sb, _exam_check or {}, exam_id, g.user_id)
-        if not allowed:
-            current_app.logger.warning("sync-draft denied: exam %s user %s", exam_id, g.user_id)
-            return jsonify({"saved": False, "at": int(time.time()), "denied": True})
+    from app.utils.auth import get_supabase as _gs
+    _sb = _gs()
+    # The two SEB columns ride along on a read this path already makes, so the
+    # observation below costs no round trip — and it happens *before* any
+    # decision on this request, which is what makes it evidence about the save
+    # rather than about a save that happened to be allowed anyway.
+    _exam_check = row_or_none(
+        _sb.table("exams").select("school_id, class_ids, target_mode, is_published, status,"
+                                  " require_seb, seb_config_key")
+        .eq("id", exam_id).maybe_single().execute()
+    )
+    seb_service.observe_save_key(
+        _exam_check or {}, exam_id, request.url,
+        request.headers.get(seb_config_key.CONFIG_KEY_HEADER), "sync-draft")
+    allowed, _why = exam_sitting_allowed(_sb, _exam_check or {}, exam_id, g.user_id)
+    if not allowed:
+        current_app.logger.warning("sync-draft denied: exam %s user %s", exam_id, g.user_id)
+        return jsonify({"saved": False, "at": int(time.time()), "denied": True})
     lock_key = f"sync:{g.user_id}:{exam_id}"
     rlock = _redis_lock(lock_key)
     if not rlock:
@@ -1211,6 +1213,7 @@ def student_sync_draft():
     try:
         from app.utils.auth import get_supabase
         from app.services.exam_graph_answers import preserve_page_graphs, sanitize_graph_answers
+        from app.services.essay_ink import sanitize_essay_ink_answers
         supabase = get_supabase()
         # Use cached exam fetch — avoids duplicate queries when many students sync simultaneously
         exam_data = _get_exam_cached(exam_id, supabase)
@@ -1312,7 +1315,10 @@ def student_sync_draft():
                         pass
             # The order this write leaves behind. The next sync must carry it (or
             # a later one), so an older payload replayed afterwards is refused.
-            answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"))
+            answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"),
+                                             enabled=(exam_data or {}).get("allow_graphing") is not False)
+            answers = sanitize_essay_ink_answers(answers, (exam_data or {}).get("question_types"),
+                                                 enabled=(exam_data or {}).get("allow_original_ink") is True)
             stored_rev = _next_revision(sub, incoming_rev)
             if isinstance(answers, dict):
                 answers[DRAFT_REV_KEY] = stored_rev
@@ -1367,7 +1373,10 @@ def student_sync_draft():
             # reconciliation on later syncs — never the origin.
             started_at_dt = server_iso
             stored_rev = 1
-            answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"))
+            answers = sanitize_graph_answers(answers, (exam_data or {}).get("question_types"),
+                                             enabled=(exam_data or {}).get("allow_graphing") is not False)
+            answers = sanitize_essay_ink_answers(answers, (exam_data or {}).get("question_types"),
+                                                 enabled=(exam_data or {}).get("allow_original_ink") is True)
             if isinstance(answers, dict):
                 answers["_device_info"] = {
                     "user_agent": request.headers.get("User-Agent", ""),
@@ -2469,6 +2478,8 @@ def _queue_one(*, submission, exam, question_index, answer_override=None,
 
     answers = _answers_of(exam.get("_answers"))
     entry = answers.get(str(question_index))
+    if suggestions.requires_visual_review(entry):
+        return None, "handwriting"
     text = answer_override if answer_override is not None else suggestions.answer_text_of(entry)
     if not clean_answer_text(text).strip():
         return None, "no_answer"
@@ -2541,6 +2552,8 @@ def ai_grade_essay():
         return jsonify({"error": "Soal ini tidak punya bobot poin"}), 400
     if reason == "no_answer":
         return jsonify({"error": "Tidak ada jawaban teks untuk dikoreksi"}), 400
+    if reason == "handwriting":
+        return jsonify({"error": "Jawaban memuat tulisan tangan. Periksa gambar di halaman koreksi; AI teks tidak melihatnya."}), 400
 
     if reason == "queued" and not _enqueue(row["id"]):
         _broker_down(row["id"])
