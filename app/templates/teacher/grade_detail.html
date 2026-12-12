@@ -5,6 +5,7 @@
 {% set fb_comments = feedback.get('comments', {}) %}
 {% set fb_overlay = feedback.get('overlay_pages', {}) %}
 {% block title %}Koreksi - ScanGrade{% endblock %}
+{% block body_class %}sg-grading{% endblock %}
 {% block page_title %}Koreksi{% endblock %}
 {% block head_extra %}
 <link rel="stylesheet" href="{{ asset_v('css/teacher-language-tools.css') }}">
@@ -22,6 +23,24 @@
    sheet because the ink drawn on it is dark, and `--paper-ink` is what the
    annotation box reads, so a text box on that sheet cannot come out white on
    white. */
+body.sg-grading .sg-content { max-width: none; margin-inline: 0; }
+.grade-essay { container-type: inline-size; }
+.grade-essay-layout { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
+.grade-ai { min-width: 0; align-self: start; overflow-wrap: anywhere; }
+.grade-ai-width { display: none; }
+@container (min-width: 850px) {
+    .grade-essay-layout.is-side:has(.grade-ai details[open]) {
+        grid-template-columns: minmax(0, 1fr) min(var(--grade-ai-width), 42%);
+    }
+    .is-side .grade-ai { position: sticky; top: 5rem; max-height: calc(100dvh - 6rem); overflow: auto; }
+    .is-side .grade-ai-width { display: flex; flex-wrap: wrap; }
+}
+.grade-answer-text { font-size: var(--grade-answer-size); overflow-wrap: anywhere; }
+.grade-paper-scroll { overflow-x: auto; }
+.grade-paper-view:fullscreen { overflow: auto; background: var(--bg-card); }
+.grade-paper-view:fullscreen .grade-paper-controls {
+    position: sticky; top: 0; z-index: var(--sg-layer-header); background: var(--bg-card);
+}
 .pdf-container { background: var(--bg-subtle); min-height: 50vh; }
 .q-btn { transition: all 0.2s; font-weight: 700; }
 .q-btn:hover { transform: scale(1.08); }
@@ -111,12 +130,26 @@
 {% endblock %}
 {% from "shared/_pdf_page_reader.html" import page_reader %}
 {% block content %}
+<div x-data="gradeReading()" :style="{'--grade-answer-size': answerSize + 'px', '--grade-ai-width': aiWidth + 'px'}">
 <div x-data="gradeApp()" x-init="init()">
     {# `flex-wrap` is the whole point of this row on a phone. Five controls
        (Auto-save, calculator, AI-essay, Print, Save) are ~309 px wide, and
        beside a title block they made the card 465 px inside a 341 px box — so
        `main` scrolled sideways by 107 px and the teacher had to drag the page
        to reach Simpan. Measured at 375 px: wrap takes the overflow 107 → 0. #}
+    <div class="flex flex-wrap items-center gap-2 mb-3 no-print">
+        <label for="grade-answer-size" class="text-sm font-bold">Ukuran teks jawaban</label>
+        <button type="button" class="tap-44 px-2 border rounded-lg" aria-label="Perkecil teks" @click="answerSize = Math.max(14, answerSize - 2)">A−</button>
+        <input id="grade-answer-size" type="range" min="14" max="32" step="2" x-model.number="answerSize">
+        <button type="button" class="tap-44 px-2 border rounded-lg" aria-label="Perbesar teks" @click="answerSize = Math.min(32, answerSize + 2)">A+</button>
+        <button type="button" class="tap-44 px-2 underline" @click="answerSize = 18">Reset</button>
+        <output class="text-sm tabular-nums" for="grade-answer-size" x-text="answerSize + ' px'"></output>
+        <label for="grade-ai-position" class="text-sm font-bold">Posisi Saran AI</label>
+        <select id="grade-ai-position" class="tap-44 px-2 border rounded-lg bg-white" x-model="aiPosition">
+            <option value="side">Sidebar kanan</option>
+            <option value="below">Di bawah jawaban</option>
+        </select>
+    </div>
     <div class="bg-white rounded-2xl shadow-lg shadow-stone-200/60 p-3 mb-3 sticky-topbar flex flex-wrap items-center gap-x-3 gap-y-2 justify-between border border-stone-100">
         <div class="flex items-center gap-3 min-w-0 flex-1">
             <a href="/teacher/results?exam_id={{ exam_id }}" class="text-stone-400 hover:text-orange-500 text-lg p-1.5 hover:bg-orange-50 rounded-xl transition no-print">
@@ -388,7 +421,7 @@
                                 <div class="grid grid-cols-2 gap-3">
                                     <div class="p-4 rounded-xl border-2 {% if q_partly %}bg-amber-50 border-amber-200{% elif is_correct %}bg-emerald-50 border-emerald-200{% else %}bg-red-50 border-red-200{% endif %} min-w-0">
                                         <p class="text-xs font-bold text-stone-500 mb-1">Jawaban Siswa</p>
-                                        <p dir="auto" class="sg-language-text font-extrabold break-words {% if q_kind(qtype) == 'choice' %}text-2xl{% else %}text-sm leading-relaxed{% endif %} {% if q_partly %}text-amber-700{% elif is_correct %}text-emerald-700{% else %}text-red-700{% endif %}">{{ q_answer_text(qtype, student_ans) or '-' }}</p>
+                                        <p dir="auto" class="grade-answer-text sg-language-text font-extrabold break-words leading-relaxed {% if q_partly %}text-amber-700{% elif is_correct %}text-emerald-700{% else %}text-red-700{% endif %}">{{ q_answer_text(qtype, student_ans) or '-' }}</p>
                                     </div>
                                     <div class="p-4 rounded-xl border-2 bg-emerald-50 border-emerald-200 min-w-0">
                                         <p class="text-xs font-bold text-stone-500 mb-1">Kunci Jawaban</p>
@@ -487,8 +520,9 @@
                 </div>
 
                 {% elif q_is_essay(qtype) %}
-                <div x-show="allAnswers || currentQ === {{ i }}" style="display:none" class="mb-3" id="grade-card-{{ i }}"
+                <div x-show="allAnswers || currentQ === {{ i }}" style="display:none" class="mb-3 grade-essay" id="grade-card-{{ i }}"
                      x-data="gradeQuestion({{ i }})" x-init="qInit()">
+                    <div class="grade-essay-layout" :class="{'is-side': aiPosition === 'side'}">
                     <div class="bg-white rounded-2xl shadow-lg shadow-stone-200/60 overflow-hidden border border-stone-100">
                         <div class="flex items-center gap-2 px-4 py-2.5 border-b text-xs font-bold
                             {% if qtype == 'essay_text' %}bg-gradient-to-r from-amber-50 to-orange-50 text-amber-700{% else %}bg-gradient-to-r from-emerald-50 to-teal-50 text-emerald-700{% endif %}">
@@ -547,9 +581,20 @@
                             </button>
                         </div>
 
-                        <div class="p-0">
+                        <section class="grade-paper-view" x-ref="paperView"
+                                 @fullscreenchange="paperFullscreen = document.fullscreenElement === $refs.paperView">
+                            <div class="grade-paper-controls flex flex-wrap items-center gap-2 px-4 py-2 no-print" x-show="hasPaper">
+                                <button type="button" class="tap-44 px-2 border rounded-lg" aria-label="Perkecil halaman" @click="paperZoom = Math.max(100, paperZoom - 25)">−</button>
+                                <output class="text-sm tabular-nums" aria-label="Zoom halaman" x-text="paperZoom + '%'"></output>
+                                <button type="button" class="tap-44 px-2 border rounded-lg" aria-label="Perbesar halaman" @click="paperZoom = Math.min(250, paperZoom + 25)">+</button>
+                                <button type="button" class="tap-44 px-2 underline" @click="paperZoom = 100">Pas lebar</button>
+                                <button type="button" class="tap-44 px-2 underline" x-show="$refs.paperView.requestFullscreen"
+                                        @click="togglePaperFullscreen()" x-text="paperFullscreen ? 'Keluar layar penuh' : 'Layar penuh'"></button>
+                                <span class="text-sm" role="status" x-text="paperViewMessage"></span>
+                            </div>
+                            <div class="grade-paper-scroll" :style="{'--grade-paper-width': paperZoom + '%'}">
                             {% if pdf_pages|length > 0 %}
-                            <div class="full-canvas-wrap" :class="{'is-annotating': mode !== 'pan'}" :id="'grade-area-' + qIdx">
+                            <div class="full-canvas-wrap" style="width: var(--grade-paper-width, 100%)" :class="{'is-annotating': mode !== 'pan'}" :id="'grade-area-' + qIdx">
                                 {% for p in range(pdf_pages|length) %}
                                 <img x-show="page === {{ p+1 }}" :id="'grade-pdf-' + qIdx + '-' + {{ p }}"
                                      src="{{ pdf_pages[p] }}" loading="lazy" decoding="async" alt="PDF page {{ p+1 }}"
@@ -704,7 +749,7 @@
                             {% set s_canvases = {} %}
                             {% for pn, pd in s_pages.items() %}{% if pd is mapping and pd.get('canvas') %}{% if s_canvases.update({pn: pd.get('canvas')}) %}{% endif %}{% endif %}{% endfor %}
                             {% if s_canvases %}
-                            <div class="full-canvas-wrap" :class="{'is-annotating': mode !== 'pan'}" :id="'grade-area-' + {{ i }}">
+                            <div class="full-canvas-wrap" style="width: var(--grade-paper-width, 100%)" :class="{'is-annotating': mode !== 'pan'}" :id="'grade-area-' + {{ i }}">
                                 {% for pn, sdata in s_canvases.items() %}
                                 <img x-show="page === {{ pn|int + 1 }}" :id="'grade-pdf-' + {{ i }} + '-{{ pn }}'"
                                      src="{{ sdata }}" alt="Jawaban siswa hal {{ pn|int + 1 }}">
@@ -720,7 +765,8 @@
                             </div>
                             {% endif %}
                             {% endif %}
-                        </div>
+                            </div>
+                        </section>
 
                         {% set photos_by_question = feedback.get('paper_images', {}) or {} %}
                         {% if submission.answers.get('_paper_submission') or photos_by_question.get('-1') or photos_by_question.get(i|string) %}
@@ -739,7 +785,7 @@
                             {% set student_text = essay_answer_text(ans_raw) %}
                             {% if student_text %}
                             <div class="w-full flex items-start gap-3">
-                                <div class="flex-1 p-3 bg-blue-50 rounded-lg border border-blue-200">
+                                <div class="min-w-0 flex-1 p-3 bg-blue-50 rounded-lg border border-blue-200">
                                     <div class="flex items-center justify-between mb-1">
                                         <span class="text-[10px] font-extrabold text-blue-700"><i class="fas fa-align-left mr-1"></i>Jawaban Siswa:</span>
                                         <div class="flex gap-1">
@@ -755,10 +801,10 @@
                                        teacher marking a five-paragraph essay was reading a
                                        third of it and a band where the rest should be, with
                                        nothing on screen saying so — the marking page is the
-                                       one place the answer has to be complete. The box
-                                       scrolls; the count beside it is how a truncation would
+                                       one place the answer has to be complete. The count
+                                       beside it is how a truncation would
                                        be visible if one ever came back. #}
-                                    <div class="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed max-h-72 overflow-y-auto">{{ student_text }}</div>
+                                    <div class="grade-answer-text text-slate-700 whitespace-pre-wrap leading-relaxed">{{ student_text }}</div>
                                     <p class="text-[10px] text-slate-400 mt-1">{{ student_text|length }} karakter</p>
                                     <!-- OCR Canvas Result Area (hidden by default) -->
                                     <div :id="'ocr-area-' + {{ i }}" class="hidden mt-2">
@@ -775,22 +821,6 @@
                                 </div>
                             </div>
                             {% endif %}
-                            {% endif %}
-                            {% if q_is_essay(qtype) %}
-                            {# Saran AI: di panel koreksi yang sudah ada, bukan halaman lain.
-                               Skor di sini adalah POIN soal; tombol "Terapkan" mengisi field
-                               nilai guru dengan persentasenya, dan guru tetap menyimpan
-                               sendiri. Tidak ada nilai yang ditulis dari panel ini. #}
-                            <div class="w-full mt-2 rounded-xl border border-violet-200 bg-violet-50 p-2.5" data-ai-panel="{{ i }}">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span class="text-[10px] font-extrabold text-violet-700"><i class="fas fa-robot mr-1"></i>Saran AI</span>
-                                    <span id="ai-status-{{ i }}" class="text-[10px] font-bold text-violet-500">Belum diminta</span>
-                                    <button type="button" onclick="requestAiSuggestion({{ i }})"
-                                            class="ml-auto text-[10px] font-bold px-2 py-1 rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition"
-                                            id="ai-request-{{ i }}">Minta saran</button>
-                                </div>
-                                <div id="ai-body-{{ i }}" class="mt-1.5 text-[11px] text-slate-700"></div>
-                            </div>
                             {% endif %}
                             {# The box is a percentage and the question is worth {{ qweight }}
                                points, and for a long time the label said neither: it read
@@ -815,6 +845,23 @@
                                    class="flex-1 px-3 py-1.5 border-2 border-stone-200 rounded-xl text-xs font-bold focus:border-orange-500"
                                    @input="commentEdited" @keydown.enter.prevent="saveAndGoNext()">
                         </div>
+                    </div>
+                        <aside class="grade-ai no-print rounded-xl border border-violet-200 bg-violet-50 p-2.5" data-ai-panel="{{ i }}" aria-label="Saran AI soal {{ i+1 }}">
+                            <details open>
+                                <summary class="cursor-pointer font-bold text-sm">Saran AI · Soal {{ i+1 }}</summary>
+                                <label class="grade-ai-width items-center gap-2 text-xs mt-2">
+                                    Lebar panel
+                                    <input type="range" min="280" max="520" step="10" x-model.number="aiWidth">
+                                </label>
+                                <div class="flex flex-wrap items-center gap-2 mt-2">
+                                    <span id="ai-status-{{ i }}" class="text-[10px] font-bold text-violet-500">Belum diminta</span>
+                                    <button type="button" onclick="requestAiSuggestion({{ i }})"
+                                            class="ml-auto text-[10px] font-bold px-2 py-1 rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition"
+                                            id="ai-request-{{ i }}">Minta saran</button>
+                                </div>
+                                <div id="ai-body-{{ i }}" class="mt-2 text-sm text-slate-700"></div>
+                            </details>
+                        </aside>
                     </div>
                 </div>
                 {% endif %}
@@ -886,6 +933,7 @@
             </div>
         </div>
     </div>
+</div>
 </div>
 {% endblock %}
 
@@ -977,6 +1025,26 @@ function sgCanvasForPage(pages, page) {
     if (!pages) return null;
     const pd = pages[String(page - 1)];
     return (pd && pd.canvas) ? pd : null;
+}
+
+function gradeReading() {
+    const key = 'scangrade.grade-reading';
+    const defaults = {answerSize: 18, aiWidth: 360, aiPosition: 'side'};
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+    const bounded = (value, min, max, fallback) =>
+        Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+    return {
+        answerSize: bounded(saved?.answerSize, 14, 32, defaults.answerSize),
+        aiWidth: bounded(saved?.aiWidth, 280, 520, defaults.aiWidth),
+        aiPosition: saved?.aiPosition === 'below' ? 'below' : defaults.aiPosition,
+        init() {
+            for (const setting of Object.keys(defaults)) this.$watch(setting, () => {
+                const {answerSize, aiWidth, aiPosition} = this;
+                try { localStorage.setItem(key, JSON.stringify({answerSize, aiWidth, aiPosition})); } catch {}
+            });
+        },
+    };
 }
 
 function gradeApp() {
@@ -1084,6 +1152,23 @@ function gradeApp() {
 function gradeQuestion(qIdx) {
     return {
         qIdx, page: 1, paperPages: PDF_PAGES,
+        paperZoom: 100, paperFullscreen: false, paperViewMessage: '',
+        async togglePaperFullscreen() {
+            this.paperViewMessage = '';
+            try {
+                if (document.fullscreenElement === this.$refs.paperView) {
+                    await document.exitFullscreen();
+                } else {
+                    await this.$refs.paperView.requestFullscreen();
+                }
+            } catch {
+                this.paperViewMessage = 'Layar penuh tidak tersedia.';
+            }
+        },
+        get hasPaper() {
+            return PDF_LEN > 0 || Object.values(STUDENT_ANSWERS[this.qIdx]?.pages || {})
+                .some(page => page?.canvas);
+        },
         get totalPages() {
             const pages = Object.keys(STUDENT_ANSWERS[this.qIdx]?.pages || {}).filter(k => /^\d{1,3}$/.test(k));
             return PDF_LEN || Math.max(1, ...pages.map(k => Number(k) + 1));

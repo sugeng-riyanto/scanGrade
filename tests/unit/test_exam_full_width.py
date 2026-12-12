@@ -119,18 +119,24 @@ class TestTheExamPageUncapsItsOwnColumn:
                     % match.group(1).strip())
 
     def test_no_other_template_asks_for_the_hook(self):
-        """Only the base layout and the three explicitly scoped pages use the hook."""
+        """Only the base layout and the four explicitly scoped pages use the hook."""
         users = sorted(
             path.relative_to(TEMPLATES).as_posix()
             for path in TEMPLATES.rglob("*.html")
             if "sg-content" in path.read_text(encoding="utf-8", errors="replace"))
         assert users == [
-            "base.html", "student/take_exam.html", "teacher/answer_keys.html", "teacher/grade_question.html",
+            "base.html", "student/take_exam.html", "teacher/answer_keys.html",
+            "teacher/grade_detail.html", "teacher/grade_question.html",
         ], (
             "unexpected template using the content hook: %s" % users)
         answer_keys = (TEMPLATES / "teacher/answer_keys.html").read_text(encoding="utf-8")
         assert re.findall(r"([^{}\n]+\.sg-content)\s*\{([^{}]+)\}", answer_keys) == [
             (".answer-key-page .sg-content", "max-width:none"),
+        ]
+        detail = (TEMPLATES / "teacher/grade_detail.html").read_text(encoding="utf-8")
+        assert "{% block body_class %}sg-grading{% endblock %}" in detail
+        assert re.findall(r"([^{}\n]+\.sg-content)\s*\{([^{}]+)\}", detail) == [
+            ("body.sg-grading .sg-content", " max-width: none; margin-inline: 0; "),
         ]
         grading = (TEMPLATES / "teacher/grade_question.html").read_text(encoding="utf-8")
         assert re.findall(r"([^{}\n]+\.sg-content)\s*\{([^{}]+)\}", grading) == [
