@@ -301,7 +301,7 @@
       if (tracks.children[index] !== row.tile) tracks.insertBefore(row.tile, tracks.children[index] || null);
     });
     tracks.hidden = !onPage.length;
-    tracks.dataset.cols = String(Math.min(Math.ceil(Math.sqrt(onPage.length)) || 1, desktop?.matches ? 4 : tablet?.matches ? 3 : 2));
+    tracks.dataset.cols = String(Math.min(Math.ceil(Math.sqrt(onPage.length)) || 1, root.dataset.floating === 'true' ? 2 : desktop?.matches ? 4 : tablet?.matches ? 3 : 2));
     if (gallery.empty) gallery.empty.hidden = !!onPage.length;
   };
   const refreshSubscriptions = () => {
@@ -313,7 +313,7 @@
     const carried = new Set(ordered);
     present.forEach((participant) => { if (!carried.has(participant)) ordered.push(participant); });
     const oldFirst = pageAnchor;
-    const newSize = desktop?.matches ? 16 : tablet?.matches ? 9 : 4;
+    const newSize = root.dataset.floating === 'true' ? 4 : desktop?.matches ? 16 : tablet?.matches ? 9 : 4;
     if (pageSize && pageSize !== newSize && ordered.includes(oldFirst)) page = Math.floor(ordered.indexOf(oldFirst) / newSize);
     pageSize = newSize;
     pageCount = Math.max(1, Math.ceil(ordered.length / pageSize));
@@ -648,6 +648,7 @@
   }
   gallery.prev?.addEventListener('click', () => { if (page > 0) { page--; refreshSubscriptions(); } });
   gallery.next?.addEventListener('click', () => { if (page < pageCount - 1) { page++; refreshSubscriptions(); } });
+  root.addEventListener('sg-scanmeet-window-change', () => queueGallery(room));
   for (const breakpoint of [desktop, tablet]) breakpoint?.addEventListener?.('change', () => queueGallery(room));
   const languageObserver = new MutationObserver(() => queueGallery(room));
   languageObserver.observe(document.documentElement, {attributes: true, attributeFilter: ['lang']});
