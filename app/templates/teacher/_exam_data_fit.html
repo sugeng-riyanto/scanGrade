@@ -1,0 +1,62 @@
+{% set fit_policy = graph_fit_policy|default({}) %}
+<link rel="stylesheet" href="{{ asset_v('css/exam-graph-fit.css') }}">
+<script src="{{ asset_v('js/exam-graph-fit.js') }}"></script>
+<script src="{{ asset_v('js/exam-graph-fit-panel.js') }}"></script>
+<details class="sg-fit-panel" data-sg-fit-panel
+         data-allow-linear="{{ 'true' if fit_policy.get('linear') else 'false' }}"
+         data-allow-quadratic="{{ 'true' if fit_policy.get('quadratic') else 'false' }}"
+         x-init="window.SgGraphFitPanel?.install($el, () => graphMode === 'desmos' ? graphApi : null, source => prepareGraphAnswer(source))">
+    <summary x-text="t('Data & garis terbaik','Data & best fit')"></summary>
+    <div class="sg-fit-body">
+        <p x-text="t('Masukkan pasangan x dan y. Titik ukur ditandai ×; garis atau kurva hanya ditampilkan pada rentang data.','Enter paired x and y values. Measured points are marked ×; a line or curve is shown only within the measured range.')"></p>
+        <div class="sg-fit-editor">
+            <div class="sg-fit-scroll">
+                <table class="sg-fit-table">
+                    <caption class="sr-only" x-text="t('Tabel pasangan data','Paired data table')"></caption>
+                    <thead><tr>
+                        <th scope="col"><span class="sr-only" x-text="t('Baris','Row')"></span></th>
+                        <th scope="col">x</th><th scope="col">y</th>
+                        <th scope="col"><span class="sr-only" x-text="t('Tindakan','Action')"></span></th>
+                    </tr></thead>
+                    <tbody data-fit-rows></tbody>
+                </table>
+            </div>
+            <div class="sg-fit-actions">
+                <button type="button" data-fit-add x-text="t('Tambah baris','Add row')"></button>
+                {% if preview %}
+                <details class="sg-fit-paste">
+                    <summary x-text="t('Tempel dari spreadsheet','Paste from spreadsheet')"></summary>
+                    <label>
+                        <span x-text="t('Tempel dua kolom (tab atau titik koma; untuk CSV berkoma gunakan desimal titik).','Paste two columns (tab or semicolon; comma-separated CSV uses decimal points).')"></span>
+                        <textarea data-fit-paste rows="3" maxlength="32000" spellcheck="false"></textarea>
+                    </label>
+                    <button type="button" data-fit-import x-text="t('Tambahkan baris tempelan','Append pasted rows')"></button>
+                </details>
+                {% endif %}
+            </div>
+        </div>
+        <label class="sg-fit-picker">
+            <span x-text="t('Model','Model')"></span>
+            <select data-fit-model>
+                <option value="raw" x-text="t('Titik ukur saja','Measured points only')"></option>
+                <option value="linear" {% if not fit_policy.get('linear') %}disabled hidden{% endif %}
+                        x-text="t('Garis terbaik (linear)','Best-fit line (linear)')"></option>
+                <option value="quadratic" {% if not fit_policy.get('quadratic') %}disabled hidden{% endif %}
+                        x-text="t('Kurva terbaik (kuadratik)','Best-fit curve (quadratic)')"></option>
+            </select>
+        </label>
+        <button type="button" class="sg-fit-run" data-fit-run x-text="t('Tampilkan grafik data','Plot data')"></button>
+        <p data-fit-status role="status" aria-live="polite" aria-atomic="true"></p>
+        <output class="sg-fit-result" data-fit-result hidden aria-live="polite"></output>
+        <div class="sg-fit-legend" data-fit-legend hidden :aria-label="t('Legenda','Legend')">
+            <span><b aria-hidden="true">×</b> <span x-text="t('Titik ukur','Measured points')"></span></span>
+            <span data-fit-legend-curve hidden><b aria-hidden="true">━</b> <span x-text="t('Hasil fit','Fitted model')"></span></span>
+        </div>
+        <div class="sg-fit-local" data-fit-local hidden>
+            <p x-text="t('Grafik data lokal','Local data chart')"></p>
+            <svg viewBox="0 0 420 220" role="img"></svg>
+            <button type="button" data-fit-insert-local x-show="isEssayCurrent && canvasDraw[currentQ]" :disabled="graphCapturing"
+                    x-text="t('Sisipkan grafik data ke jawaban','Insert data chart on answer sheet')"></button>
+        </div>
+    </div>
+</details>

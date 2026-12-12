@@ -42,7 +42,7 @@ from app.services.question_types import (
     objective_result, question_kind, scheme_in,
 )
 from app.services.essay_text import essay_answer_text
-from app.services import exam_management, exam_scoring
+from app.services import exam_graph_policy, exam_management, exam_scoring
 from app.services import mark_scheme
 from app.services import assignments as assignments_service
 from app.services import exam_media
@@ -278,7 +278,7 @@ def _exam_publish_refusal(title, subject_id, class_ids, count, question_types, a
     return _exam_save_refused(False, message)
 
 
-def _owned_draft(supabase, draft_id, school_id, user_id):
+def _owned_draft(supabase, draft_id, school_id, user_id, *, with_fit=False):
     """The caller's own un-published draft with this id, or ``None``.
 
     Autosave is a create-then-update loop: the first save mints the row, every
@@ -289,12 +289,18 @@ def _owned_draft(supabase, draft_id, school_id, user_id):
     """
     if not draft_id:
         return None
+    columns = "id,teacher_id,school_id,status,is_published"
+    if with_fit:
+        columns += "," + ",".join(exam_graph_policy.FIELDS.values())
     try:
-        rows = (supabase.table("exams")
-                .select("id,teacher_id,school_id,status,is_published")
+        rows = (supabase.table("exams").select(columns)
                 .eq("id", draft_id).limit(1).execute().data or [])
     except Exception:
         current_app.logger.warning("draft lookup failed for %s", draft_id, exc_info=True)
+        if with_fit:
+            # A schema or network failure must not turn an autosave into a
+            # second exam, or silently throw away the saved checkbox state.
+            raise
         return None
     row = rows[0] if rows else None
     if not row:
@@ -1684,7 +1690,11 @@ def exam_form():
     # A draft save writes the row the page already holds; a paper never saved mints
     # one. `_owned_draft` decides, so a `draft_id` naming another school's paper —
     # or a published one — is ignored rather than written.
-    draft_row = _owned_draft(supabase, draft_id, g.get("user_school_id"), teacher_id)
+    try:
+        draft_row = _owned_draft(supabase, draft_id, g.get("user_school_id"), teacher_id,
+                                 with_fit=request.form.get(exam_graph_policy.FORM_MARKER) == "1")
+    except Exception:
+        return _exam_save_refused(autosave, exam_graph_policy.SAVE_FAILED)
     # A paper's school is decided when it is minted, and this door cannot move it. Not a
     # promise, an arrangement: `school_id` above comes from `filing_school_for_request`,
     # which answers the school this request is *verified* in and refuses a form field
@@ -1699,6 +1709,8 @@ def exam_form():
     # the paper is actually filed under — see `filing_school_for_request` above.
     if school_admin and draft_id and not draft_row:
         return _deny(NO_EXAM_ACCESS, _wants_json())
+    graph_fit_changes = exam_graph_policy.changed_fields(request.form, draft_row)
+    data.update(graph_fit_changes)
     if not draft_row:
         allowed, refusal = check_feature_limit(school_id, "create_exam")
         if not allowed:
@@ -1727,7 +1739,10 @@ def exam_form():
             # paper died on `UnboundLocalError` — measured, not theorised: the
             # calendar suite's "inside the window" case reaches exactly this line.
             exam_id = res.data[0]["id"]
-    except Exception:
+    except Exception as exc:
+        if graph_fit_changes:
+            return _exam_save_refused(autosave, exam_graph_policy.LOCKED
+                if "exam_graph_fit_locked" in str(exc) else exam_graph_policy.SAVE_FAILED)
         if "total_points" in data:
             return _exam_save_refused(autosave, "Total poin gagal disimpan.")
         for key in ["question_weights", "question_texts", "question_stimuli", "anti_cheat_enabled", "penalty_per_violation", "max_violations", "auto_submit_on_max", "fullscreen_required", "randomize_questions", "randomize_options", "watermark_name", "block_copy_paste", "block_right_click", "block_screenshot", "allow_calculator", "lock_pending_resume", "resume_code_limit", "grade_component_type_id", "school_year_id", "subject_id", "class_ids", "start_at", "end_at", "assessment_period_id", "auto_submit_on_window_end", "is_template", "source_exam_id", "max_attempts", "publish_mode", "question_pages", "question_cognitive"]:
@@ -2129,12 +2144,15 @@ def exam_detail(exam_id):
     points_changed = points != old_points
     old_end = exam_window.parse_dt(exam_row.get("end_at"))
     old_duration = int(exam_row.get("duration_minutes") or 0)
+    graph_fit_changes = exam_graph_policy.changed_fields(request.form, exam_row)
     duration_shortened = duration_minutes > 0 and (old_duration <= 0 or duration_minutes < old_duration)
     window_shortened = auto_submit_on_window_end and _end_dt and (
         not exam_row.get("auto_submit_on_window_end") or not old_end
         or _end_dt < old_end.replace(second=0, microsecond=0)
     )
-    if (start_changed or points_changed or duration_shortened or window_shortened) and exam_management.has_sittings(supabase, exam_id):
+    if (start_changed or points_changed or duration_shortened or window_shortened or graph_fit_changes) and exam_management.has_sittings(supabase, exam_id):
+        if graph_fit_changes:
+            return _exam_save_refused(autosave, exam_graph_policy.LOCKED)
         if duration_shortened or window_shortened:
             message = "Siswa sudah mulai mengerjakan. Waktu ujian hanya dapat diperpanjang."
         elif start_changed:
@@ -2192,6 +2210,7 @@ def exam_detail(exam_id):
         "grade_component_type_id": grade_component_id,
         "school_year_id": exam_row.get("school_year_id") or active_year_id,
     }
+    data.update(graph_fit_changes)
     if points_changed:
         data["total_points"] = points
     if filing_school_id:
@@ -2212,7 +2231,10 @@ def exam_detail(exam_id):
         data["seb_config_key"] = key
     try:
         supabase.table("exams").update(data, returning="minimal").eq("id", exam_id).execute()
-    except Exception:
+    except Exception as exc:
+        if graph_fit_changes:
+            return _exam_save_refused(autosave, exam_graph_policy.LOCKED
+                if "exam_graph_fit_locked" in str(exc) else exam_graph_policy.SAVE_FAILED)
         if "seb_config_key" in data:
             return _exam_save_refused(autosave, "seb_issue_failed")
         if points_changed or start_changed:
@@ -2620,6 +2642,7 @@ def exam_preview_paper(exam_id):
         "student/take_exam.html",
         preview=True,
         exam=safe_exam,
+        graph_fit_policy=exam_graph_policy.effective(exam),
         # The switches the page reads even in preview (they are interpolated as
         # bare numbers, so leaving them out would be a broken script rather than a
         # missing detail). They describe the paper's policy, which is exactly what
