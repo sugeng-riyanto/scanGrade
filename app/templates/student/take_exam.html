@@ -1092,6 +1092,9 @@ html.dark body.sg-exam[data-exam-tone] .sg-content { background: var(--bg-subtle
                 <button type="button" @click="closeGraph()" class="text-surface-400 hover:text-surface-800 text-sm" :aria-label="t('Tutup grafik','Close graph')">&times;</button>
             </div>
         </div>
+        {% if exam.get('allow_calculator') and (preview or graph_fit_policy is defined) %}
+        {% include 'teacher/_exam_data_fit.html' %}
+        {% endif %}
         <!-- The keyless plot's controls. Desmos brings its own expression bar and
              keypad; this one is the page's, so it is markup here: every string is a
              `t()` pair like the rest of the paper, and the buttons are 44px because
@@ -7385,14 +7388,14 @@ function examApp(duration, totalQ) {
             holder.addEventListener('pointercancel', done);
             holder.addEventListener('lostpointercapture', done);
         },
-        async prepareGraphAnswer() {
+        async prepareGraphAnswer(sourceOverride) {
             const question = this.currentQ, page = this.page;
             const tools = window.SGGraphObjects;
             if (!tools || !this.graphPaperActive(question) || this.graphCapturing) return;
             this.graphCapturing = true;
             this.graphCaptureFailed = false;
             try {
-                const raster = await this.graphApi.snapshot();
+                const raster = await (typeof sourceOverride === 'function' ? sourceOverride() : this.graphApi.snapshot());
                 if (!this.graphPaperActive(question) || this.page !== page) return;
                 const source = tools.capture(raster);
                 if (!source) throw new Error('Graph image does not fit the portable limit');
