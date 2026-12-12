@@ -52,3 +52,65 @@
         #fff calc(66.667% + .5px) 100%);
 }
 .sg-stem-ink-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sg-stem-ink-history button { display: inline-flex; align-items: center; gap: .35rem; white-space: normal; }
+.sg-stem-ink-history button svg { flex: none; }
+.sg-stem-ink-history-hint { margin: 0; }
+
+.sg-essay-sheet .sg-essay-para { white-space: pre-wrap; }
+
+/* Retain the storage marker in innerText, without showing it to the writer.
+ * The visible handwriting is an indivisible, deletable contenteditable chip. */
+.sg-answer-ink-chip,
+.sg-answer-ink-image {
+    display: inline-block;
+    max-inline-size: 100%;
+    margin-inline: 0.15em;
+    vertical-align: middle;
+}
+.sg-answer-ink-chip .sg-answer-ink-marker {
+    font-size: 0;
+    line-height: 0;
+}
+.sg-answer-ink-chip img,
+.sg-answer-ink-image {
+    width: auto;
+    max-height: 9rem;
+    object-fit: contain;
+    border-radius: .2rem;
+}
+.sg-answer-ink-chip img { display: inline-block; max-width: 100%; }
+
+/* The canvas uses one fixed dark pen colour. Lighten those strokes to match
+ * dark paper without painting a background or changing the saved drawing. */
+@media screen {
+    .dark .sg-answer-ink-chip img,
+    .dark .sg-answer-ink-image { filter: invert(1); }
+}
+
+.sg-stem-ink-copy,
+.sg-stem-ink-insert-error { margin: 0; }
+.sg-stem-ink-history button { justify-content: center; padding-inline: .4rem; }
+.sg-stem-ink-insert-row { align-items: center; }
+.sg-stem-ink-insert-error { flex-basis: 100%; }
+.sg-stem-ink select {
+    min-height: 44px;
+    max-width: 100%;
+    border: 1px solid var(--border-strong);
+    border-radius: .38rem;
+    padding: .25rem .45rem;
+    background: var(--bg-subtle);
+    color: var(--text);
+}
+.sg-stem-ink-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.sg-stem-ink-options { border-top: 1px solid var(--border-strong); }
+.sg-stem-ink-options summary { padding: .65rem 0; cursor: pointer; }
+.sg-stem-ink-options-body { display: grid; min-width: 0; gap: .55rem; }
+
+.sg-stem-ink-pad:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

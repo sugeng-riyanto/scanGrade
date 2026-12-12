@@ -67,7 +67,7 @@
             <select id="student-select" class="w-full px-4 py-3 sm:py-3.5 border-2 border-surface-200 rounded-xl text-sm font-bold focus:border-primary-500 transition">
                 <option value="">-- Pilih Siswa --</option>
                 {% for s in students %}
-                <option value="{{ s.id }}">{{ s.full_name or s.id[:8] }} {% if s.phone %}({{ s.phone }}){% endif %}</option>
+                <option value="{{ s.id }}">{{ s.full_name or s.id[:8] }}</option>
                 {% endfor %}
             </select>
         </div>

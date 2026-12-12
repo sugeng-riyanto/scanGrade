@@ -70,7 +70,7 @@ def exam(**over):
     return base
 
 
-STUDENT = {"school_id": "school-A", "class_id": "class-7A"}
+STUDENT = {"role": "murid", "school_id": "school-A", "class_id": "class-7A"}
 
 
 # ── result_released ──────────────────────────────────────────────
@@ -112,6 +112,13 @@ class TestExamSittingAllowed:
             FakeSupabase(STUDENT), exam(status="draft"), "exam-1", "stu-1")
         assert allowed is False
 
+    def test_staff_and_unclassified_profiles_are_not_pupils(self):
+        for role in ("guru", "admin_sekolah", "principal", "super_admin", None):
+            allowed, reason = exam_sitting_allowed(
+                FakeSupabase(dict(STUDENT, role=role)),
+                exam(class_ids=["class-7A"]), "exam-1", "stu-1")
+            assert not allowed and "murid" in reason.lower()
+
     def test_another_school_is_denied(self):
         allowed, reason = exam_sitting_allowed(
             FakeSupabase(STUDENT), exam(school_id="school-B"), "exam-1", "stu-1")
@@ -127,7 +134,7 @@ class TestExamSittingAllowed:
     def test_a_student_with_no_class_is_denied_a_class_assigned_exam(self):
         """No class on file is not a wildcard — it must not match every class."""
         allowed, _ = exam_sitting_allowed(
-            FakeSupabase({"school_id": "school-A", "class_id": None}),
+            FakeSupabase(dict(STUDENT, class_id=None)),
             exam(class_ids=["class-7A"]), "exam-1", "stu-1")
         assert allowed is False
 
@@ -221,7 +228,7 @@ class TestClassAssignment:
             for klass in ("class-7A", None):
                 want = class_assignment_allows(exam(class_ids=ids), klass)
                 got, reason = exam_sitting_allowed(
-                    FakeSupabase({"school_id": "school-A", "class_id": klass}),
+                    FakeSupabase(dict(STUDENT, class_id=klass)),
                     exam(class_ids=ids), "exam-1", "stu-1")
                 assert got is want, (ids, klass, got, want, reason)
 

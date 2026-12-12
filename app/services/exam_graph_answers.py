@@ -59,7 +59,7 @@ def _valid_ink(ink):
         return False
 
 
-def sanitize_graph_answers(answers, question_types):
+def sanitize_graph_answers(answers, question_types, *, enabled=True):
     """Strip invalid/new metadata without dropping handwriting or the answer.
 
     Operates after the light-save preserve/merge so the eight-object cap includes
@@ -85,6 +85,10 @@ def sanitize_graph_answers(answers, question_types):
             continue
         for page, obj in pages.items():
             if not isinstance(obj, dict) or not any(key in obj for key in GRAPH_KEYS):
+                continue
+            if not enabled:
+                for key in GRAPH_KEYS:
+                    obj.pop(key, None)
                 continue
             graphs, ink = obj.get("graph_objects"), obj.get("graph_ink")
             index = str(page)

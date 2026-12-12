@@ -72,7 +72,7 @@ def _text_boxes(pages: Any) -> str:
     return "\n".join(typed)
 
 
-def essay_answer_text(answer: Any) -> str:
+def essay_answer_text(answer: Any, *, keep_ink_markers: bool = False) -> str:
     """The pupil's whole answer as plain text; `""` when there is none.
 
     Plain text, never markup: the editor stores `innerHTML` beside the text for
@@ -103,6 +103,9 @@ def essay_answer_text(answer: Any) -> str:
     # paragraph existed — the marking page showed the paragraph and the AI was
     # asked to mark an answer missing half of what the pupil wrote.
     boxes = _text_boxes(answer.get("pages")).strip()
+    if typed and not keep_ink_markers and answer.get("ink_inserts"):
+        from app.services.essay_ink import essay_ink_plain_text
+        typed = essay_ink_plain_text(answer, typed)
     if typed and boxes:
         return typed + PARAGRAPH_JOIN + boxes
     if typed:

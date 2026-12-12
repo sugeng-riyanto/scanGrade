@@ -95,7 +95,8 @@ def test_controls_use_current_essay_writer_and_are_local():
     partial = (ROOT / "app/templates/student/_stem_ink.html").read_text(encoding="utf-8")
     assert "include \"student/_stem_ink.html\"" in form
     assert "asset_v('js/stem-ink.js')" in form
-    assert "insertStemDraft(i, notation)" in partial
+    assert "insertStemDraft(i, notation, stemsOwnLine ===" in partial
+    assert "insertStemHandwriting(i, $refs.notationPad, strokes" in partial
     assert "qKind(i) === 'essay'" in partial
     assert partial.count("<canvas ") == 1
     assert "insertStemAnnotation(i, notation)" in partial
@@ -208,5 +209,170 @@ def test_basic_chemistry_geometry_keeps_case_digits_and_ambiguity():
     state.guessInk();
     assert.equal(state.notation,'H₂O');
     assert.equal(state.inserted,false);
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_canvas_history_replays_pointer_strokes_and_undoes_clear_without_erasing_typed_text():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {component} = require(process.argv[1]);
+    const state = component({auto: false});
+    const canvas = {width:864,height:288,setPointerCapture(){},
+        getBoundingClientRect(){return {left:10,top:20,width:360,height:120};},
+        getContext(){return {beginPath(){},moveTo(){},lineTo(){},stroke(){},clearRect(){}};}};
+    state.$refs = {notationPad:canvas};
+    const evt = x => ({pointerId:1,button:0,currentTarget:canvas,clientX:x,clientY:35});
+    const stroke = x => {state.startInk(evt(x));state.moveInk(evt(x+12));state.endInk(evt(x+12));};
+    const snapshot = () => JSON.stringify(state.strokes);
+    stroke(20); const one = snapshot();
+    stroke(70); const both = snapshot();
+    state.undoInk(); assert.equal(snapshot(),one);
+    state.redoInk(); assert.equal(snapshot(),both);
+    state.draft = 'E = mc²'; state.editDraft(); state.inserted = true;
+    state.clearInk(); assert.equal(state.strokes.length,0);
+    assert.equal(state.draft,'E = mc²');
+    assert.equal(state.inserted,true, 'same typed equation must not re-enable duplicate insertion');
+    state.undoInk(); assert.equal(snapshot(),both);
+    state.redoInk(); assert.equal(state.strokes.length,0);
+    state.undoInk(); state.undoInk(); assert.equal(snapshot(),one);
+    stroke(100); const branched = snapshot();
+    assert.equal(state.futureInk.length,0);
+    state.redoInk(); assert.equal(snapshot(),branched);
+    state.startInk(evt(150));
+    const active = snapshot();
+    state.undoInk(); state.redoInk(); state.clearInk();
+    assert.equal(snapshot(),active);
+    state.endInk(evt(150));
+    assert.equal(state.draft,'E = mc²');
+    canvas.getClientRects = () => [1];
+    const beforeKeys = snapshot();
+    const key = (key, extra={}) => {
+        let stopped = 0;
+        state.canvasKey({key, target:canvas, currentTarget:canvas,
+            preventDefault(){stopped++;}, stopPropagation(){stopped++;}, ...extra});
+        return stopped;
+    };
+    assert.equal(key('z',{ctrlKey:true,target:{}}),0);
+    assert.equal(key('z',{ctrlKey:true,isComposing:true}),0);
+    assert.equal(key('z',{ctrlKey:true,altKey:true}),0);
+    assert.equal(key('z'),0);
+    assert.equal(snapshot(),beforeKeys);
+    assert.equal(key('Delete'),2); assert.equal(state.strokes.length,0);
+    assert.equal(key('z',{ctrlKey:true}),2); assert.equal(snapshot(),beforeKeys);
+    assert.equal(key('y',{ctrlKey:true}),2); assert.equal(state.strokes.length,0);
+    assert.equal(key('z',{metaKey:true}),2); assert.equal(snapshot(),beforeKeys);
+    assert.equal(key('z',{metaKey:true,shiftKey:true}),2); assert.equal(state.strokes.length,0);
+    canvas.getClientRects = () => [];
+    assert.equal(key('z',{ctrlKey:true}),0); assert.equal(state.strokes.length,0);
+    assert.equal(state.draft,'E = mc²');
+    const auto = component(); auto.$refs = state.$refs;
+    auto.startInk(evt(20)); auto.moveInk(evt(70)); auto.endInk(evt(70)); auto.guessInk();
+    const autoDraft = auto.draft;
+    assert.notEqual(autoDraft,'');
+    auto.clearInk(); assert.equal(auto.draft,'');
+    auto.undoInk(); assert.equal(auto.draft,autoDraft);
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_three_lane_near_touching_equations_remain_editable_literal_transcriptions():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {component,transcribe,recognize} = require(process.argv[1]);
+    // Independently sketched polylines; no real student image or sample input.
+    const draw=(glyph,x,y,w,h)=>glyph.map(s=>s.map(([u,v])=>[x+u*w,y+v*h]));
+    const two=[[[0,.22],[.14,.05],[.43,0],[.78,.04],[.94,.20],[.83,.38],[.56,.57],[.19,.83],[.04,.98],[.60,1],[1,.95]]];
+    const x=[[[0,0],[.42,.40],[.81,.83],[1,1]],[[.94,.05],[.65,.48],[.30,.78],[.12,.99]]];
+    const plus=[[[0,.52],[.50,.53],[1,.47]],[[.48,0],[.50,.42],[.55,1]]];
+    const one=[[[.0,.23],[.64,0],[.73,.37],[.80,.73],[.83,1]]];
+    const E=[[[.04,0],[.03,.45],[0,1]],[[.04,.04],[.56,.01],[1,0]],[[.02,.48],[.50,.48],[.85,.44]],[[.02,.96],[.50,.95],[1,1]]];
+    const equals=[[[0,.04],[.50,.01],[1,0]],[[.08,1],[.60,.99],[1,.94]]];
+    const m=[[[0,1],[.01,.11],[.12,.03],[.25,0],[.40,.10],[.48,.46],[.49,.98],[.49,.47],[.58,.11],[.74,.02],[.88,.09],[.97,.42],[1,.98]]];
+    const c=[[[1,.13],[.77,.00],[.44,.03],[.18,.20],[.04,.44],[0,.64],[.14,.86],[.44,1],[.78,.96],[.96,.81]]];
+    const rows=[
+    [...draw(two,.08,.07,.11,.12),...draw(x,.192,.10,.048,.089),...draw(plus,.242,.104,.082,.083),...draw(one,.327,.072,.044,.119)],
+    [...draw(x,.09,.480,.06,.088),...draw(two,.145,.435,.044,.052)],
+    [...draw(E,.08,.742,.105,.114),...draw(equals,.188,.779,.073,.033),...draw(m,.263,.772,.097,.085),...draw(c,.363,.781,.061,.075),...draw(two,.420,.754,.034,.043)]
+    ];
+    const expected = '2x+1\nx²\nE=mc²';
+    assert.equal(transcribe(rows.flat(),'multiline').first,expected);
+    assert.equal(transcribe(rows.map((r,i)=>i === 2 ? r.slice(0,-1) : r).flat(),'multiline').first,
+        '2x+1\nx²\nE=mc', 'do not add the missing raised digit from a known equation');
+    const shiftedRow = dy => rows.flatMap((row, i) => i ? row :
+        row.map(stroke => stroke.map(([x,y]) => [x,y+dy])));
+    assert.equal(transcribe(shiftedRow(.16),'multiline').first,expected,
+        'a shallow overhang stays with the same equation, without clipping ink');
+    assert(transcribe(shiftedRow(.215),'multiline').first.includes('□'),
+        'substantial overlaps are not assigned to a row confidently');
+    let exact = 0;
+    for (const size of [.65,.8,1,1.20]) for (const tilt of [-.10,-.04,.04,.10])
+    for (const aspect of [.72,.90,1.10]) for (const drift of [-.025,0,.025]) {
+        const styled = rows.flatMap((row,index) => row.map((stroke,j) => stroke.map(([x,y],i) => {
+            const center = (index+.5)/3;
+            return [.06+x*size*aspect+tilt*(y-center)*size+.0008*Math.cos(i+j),
+                center+(y-center)*size+drift+.001*Math.sin(i+j)];
+        })));
+        const actual = transcribe(styled,'multiline').first;
+        if (actual === expected) exact++;
+        else assert(actual.includes('□'), 'a varied style should not silently turn an equals-sign into an arrow');
+    }
+    assert(exact >= 30, 'conservative rejection must not erase all normal recognition');
+    const pi = [[[2,2],[9,2]],[[4,2],[3,8]],[[7,2],[7,8]]];
+    assert.equal(recognize(pi),'π','a true pi is not a four-stroke open E');
+    const w = 390, h = 130;
+    const canvas = {width:864,height:288,setPointerCapture(){},
+        getBoundingClientRect(){return {left:20,top:45,width:w,height:h};},
+        getContext(){return {beginPath(){},moveTo(){},lineTo(){},stroke(){},clearRect(){}};}};
+    for (const scale of [.72,.86,1,1.18]) for (const jitter of [0,.001]) {
+        const styled = rows.flatMap((row,l) => row.map((stroke,j)=>stroke.map(([x,y],i)=>{
+            const center=(l+.5)/3;
+            return [.035+x*scale+(y-center)*.025+Math.sin(i+j)*jitter,
+                center+(y-center)*scale+Math.cos(i+j)*jitter];
+        }).reverse()).reverse());
+        const state = component({auto:false});
+        state.$refs={notationPad:canvas};
+        state.structure='multiline';
+        const pointer=([x,y])=>({pointerId:7,button:0,currentTarget:canvas,
+            clientX:20+x*w/3,clientY:45+y*h});
+        for (const stroke of styled) {
+            state.startInk(pointer(stroke[0]));
+            for (const p of stroke.slice(1)) state.moveInk(pointer(p));
+            state.endInk(pointer(stroke.at(-1)));
+        }
+        state.toggleAutoDetect();
+        assert.equal(state.notation,expected,`scale ${scale}, jitter ${jitter}`);
+    }
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_fraction_preserves_positioned_digits_on_both_rows():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {component, transcribe} = require(process.argv[1]);
+    const draw = (glyph, x, y, w, h) => glyph.map(s => s.map(([u,v]) => [x+u*w,y+v*h]));
+    const x = [[[0,0],[.42,.40],[.81,.83],[1,1]],[[.94,.05],[.65,.48],[.30,.78],[.12,.99]]];
+    const two = [[[0,.22],[.14,.05],[.43,0],[.78,.04],[.94,.20],[.83,.38],[.56,.57],
+        [.19,.83],[.04,.98],[.60,1],[1,.95]]];
+    const numerator = [...draw(x,.20,.235,.08,.115), ...draw(two,.29,.175,.06,.067)];
+    const bar = [[.12,.45],[.50,.45]];
+    const denominator = y => [...draw(x,.20,.59,.08,.115), ...draw(two,.29,y,.055,.07)];
+    const fraction = y => [...numerator,bar,...denominator(y)];
+    assert.deepEqual(transcribe(fraction(.54),'fraction'), {first:'x²',second:'x²'});
+    assert.deepEqual(transcribe(fraction(.67),'fraction'), {first:'x²',second:'x₂'});
+    assert.deepEqual(transcribe(fraction(.64),'fraction'), {first:'x²',second:'x2'});
+    assert.deepEqual(transcribe(fraction(.59),'fraction'), {first:'x²',second:'x□'});
+    const state = component();
+    state.structure = 'fraction';
+    state.strokes = fraction(.59);
+    state.guessInk();
+    assert.equal(state.notation, '', 'ambiguous digit placement is not insertable');
+    state.editDraft();
+    state.second = 'x²';
+    assert.equal(state.notation, '(x²) / (x²)', 'manual correction enables an explicit insert');
     """
     subprocess.run([NODE, "-e", code, str(JS)], check=True)

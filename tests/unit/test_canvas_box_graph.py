@@ -171,14 +171,14 @@ class TestTheGraph:
         assert "graphKey: {{ (config.get('DESMOS_API_KEY') or '')|tojson }}" in text
         assert "DESMOS_API_KEY" in (ROOT / "app" / "config.py").read_text(encoding="utf-8")
 
-    def test_the_panel_is_behind_the_calculator_switch(self):
+    def test_scientific_calculator_and_graph_are_behind_separate_switches(self):
         text = page_text()
-        start = text.index('<template x-if="antiCheat.allow_calculator">')
-        end = text.index("</template>", start)
-        assert "toggleGraph()" in text[start:end], (
-            "the graph is a calculator: the teacher's one switch decides both"
-        )
-        assert 'x-show="showGraph && !submitted && !showExamAgreement"' in text
+        for permission, action in (("pupilTools.allow_graphing", "toggleGraph()"),
+                                   ("antiCheat.allow_calculator", "toggleCalculator")):
+            start = text.index('<template x-if="' + permission + '">')
+            end = text.index("</template>", start)
+            assert action in text[start:end]
+        assert 'x-show="pupilTools.allow_graphing && showGraph && !submitted && !showExamAgreement"' in text
 
     def test_the_script_is_fetched_on_the_first_press_only(self):
         text = page_text()
