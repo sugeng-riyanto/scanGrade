@@ -178,10 +178,10 @@ def browser_launch(browser, port, profile):
         "--hide-scrollbars",
         "--force-device-scale-factor=1",
         "--disable-features=Translate",
-        "about:blank",
     ]
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         argv.append("--no-sandbox")
+    argv.append("about:blank")
     env = dict(os.environ)
     env["HOME"] = profile
     return argv, env
