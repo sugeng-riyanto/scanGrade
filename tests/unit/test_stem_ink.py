@@ -210,3 +210,46 @@ def test_basic_chemistry_geometry_keeps_case_digits_and_ambiguity():
     assert.equal(state.inserted,false);
     """
     subprocess.run([NODE, "-e", code, str(JS)], check=True)
+
+
+@pytest.mark.skipif(not NODE, reason="Node.js not installed")
+def test_canvas_history_replays_pointer_strokes_and_undoes_clear_without_erasing_typed_text():
+    code = r"""
+    const assert = require('node:assert/strict');
+    const {component} = require(process.argv[1]);
+    const state = component({auto: false});
+    const canvas = {width:864,height:288,setPointerCapture(){},
+        getBoundingClientRect(){return {left:10,top:20,width:360,height:120};},
+        getContext(){return {beginPath(){},moveTo(){},lineTo(){},stroke(){},clearRect(){}};}};
+    state.$refs = {notationPad:canvas};
+    const evt = x => ({pointerId:1,button:0,currentTarget:canvas,clientX:x,clientY:35});
+    const stroke = x => {state.startInk(evt(x));state.moveInk(evt(x+12));state.endInk(evt(x+12));};
+    const snapshot = () => JSON.stringify(state.strokes);
+    stroke(20); const one = snapshot();
+    stroke(70); const both = snapshot();
+    state.undoInk(); assert.equal(snapshot(),one);
+    state.redoInk(); assert.equal(snapshot(),both);
+    state.draft = 'E = mc²'; state.editDraft(); state.inserted = true;
+    state.clearInk(); assert.equal(state.strokes.length,0);
+    assert.equal(state.draft,'E = mc²');
+    assert.equal(state.inserted,true, 'same typed equation must not re-enable duplicate insertion');
+    state.undoInk(); assert.equal(snapshot(),both);
+    state.redoInk(); assert.equal(state.strokes.length,0);
+    state.undoInk(); state.undoInk(); assert.equal(snapshot(),one);
+    stroke(100); const branched = snapshot();
+    assert.equal(state.futureInk.length,0);
+    state.redoInk(); assert.equal(snapshot(),branched);
+    state.startInk(evt(150));
+    const active = snapshot();
+    state.undoInk(); state.redoInk(); state.clearInk();
+    assert.equal(snapshot(),active);
+    state.endInk(evt(150));
+    assert.equal(state.draft,'E = mc²');
+    const auto = component(); auto.$refs = state.$refs;
+    auto.startInk(evt(20)); auto.moveInk(evt(70)); auto.endInk(evt(70)); auto.guessInk();
+    const autoDraft = auto.draft;
+    assert.notEqual(autoDraft,'');
+    auto.clearInk(); assert.equal(auto.draft,'');
+    auto.undoInk(); assert.equal(auto.draft,autoDraft);
+    """
+    subprocess.run([NODE, "-e", code, str(JS)], check=True)
