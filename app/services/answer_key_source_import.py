@@ -259,8 +259,8 @@ def read_workbook_source(raw, exam):
                 raise ValueError("XLSX memuat terlalu banyak baris.")
             if header is None:
                 titles = [str(cell.value or "").strip().casefold().replace("_", " ") for cell in row]
-                nbr = [i for i, title in enumerate(titles) if title in {"nomor soal", "nomor", "no.", "no", "question", "question number"}]
-                ans = [i for i, title in enumerate(titles) if title in {"kunci jawaban", "jawaban", "answer", "answer key", "kunci / jawaban acuan"}]
+                nbr = [i for i, title in enumerate(titles) if title in {"nomor soal", "nomor", "no.", "no", "no soal", "no. soal", "question", "question number"}]
+                ans = [i for i, title in enumerate(titles) if title in {"kunci jawaban", "kunci", "jawaban", "answer", "answer key", "kunci / jawaban acuan"}]
                 if len(nbr) == len(ans) == 1:
                     header = (nbr[0], ans[0])
                 elif row_no == 4:
@@ -269,10 +269,16 @@ def read_workbook_source(raw, exam):
             number, cell = row[header[0]], row[header[1]]
             if number.value is None and cell.value is None:
                 continue
-            if type(number.value) is not int or not 1 <= number.value <= len(types):
+            # A teacher's ordinary workbook may format explicit numbers as text.
+            # Do not infer numbering from row order or accept formulas/decimals.
+            n = number.value
+            if isinstance(n, str) and number.data_type not in ("f", "e"):
+                n = n.strip()
+                if re.fullmatch(r"[0-9]{1,4}", n):
+                    n = int(n)
+            if type(n) is not int or not 1 <= n <= len(types):
                 issues.append(f"Baris {row_no}: nomor soal tidak cocok.")
                 continue
-            n = number.value
             index = str(n - 1)
             if n in seen:
                 issues.append(f"Soal {n}: nomor berulang.")
