@@ -84,6 +84,57 @@ def test_xlsx_simple_headers_but_never_executable_formula():
     assert result.answers == {"0": "C"} and "rumus Excel" in result.issues[0]
 
 
+@pytest.mark.parametrize("header", [("Nomor Soal", "Kunci Jawaban"), ("No.", "Kunci"), ("No. Soal", "Kunci")])
+def test_xlsx_explicit_numbers_stored_as_text_are_not_dropped(header):
+    book = Workbook()
+    book.active.append(header)
+    book.active.append((" 1 ", "C"))
+    book.active.append(("02", "Synthetic geography rubric"))
+    book.active.append((3, "B"))
+    blob = BytesIO()
+    book.save(blob)
+    result = sources.read_workbook_source(blob.getvalue(), EXAM)
+    assert result.answers == {"0": "C", "1": "Synthetic geography rubric", "2": "B"}
+    assert not result.issues
+
+
+def test_xlsx_number_normalization_keeps_formula_and_duplicate_guards():
+    book = Workbook()
+    book.active.append(("No.", "Kunci"))
+    book.active.append((1, "C"))
+    book.active.append(("01", "A"))
+    book.active.append(("=1+1", "Synthetic rubric"))
+    book.active.append(("3.0", "B"))
+    blob = BytesIO()
+    book.save(blob)
+    result = sources.read_workbook_source(blob.getvalue(), EXAM)
+    assert len(result.issues) == 3
+    assert any("berulang" in issue for issue in result.issues)
+    assert set(result.answers) == {"0"}
+
+
+def test_xlsx_text_number_preview_produces_review_controls_without_writing(app):
+    from app.routes import teacher
+    book = Workbook()
+    book.active.append(("No.", "Kunci"))
+    book.active.append(("1", "C"))
+    blob = BytesIO()
+    book.save(blob)
+    blob.seek(0)
+    with app.test_request_context("/teacher/exams/exam/answer-keys", method="POST", data={
+        "xlsx_action": "source_preview", "workbook": (blob, "synthetic-geography.xlsx"),
+    }):
+        g.user_id = "teacher"
+        g.user_role = "guru"
+        g.user_email, g.tz_offset, g.show = "t@example.test", 7, {}
+        # A preview must work without any database writer.
+        reply = teacher._answer_key_workbook_post(None, EXAM)
+    assert 'name="include" value="0"' in reply
+    assert 'name="ticket"' in reply
+    assert 'name="source_reviewed"' in reply
+    assert "synthetic-geography.xlsx" in reply
+
+
 def test_new_preview_never_writes_and_apply_uses_only_checked_signed_answers(app, monkeypatch):
     from app.routes import teacher
 
